@@ -6,15 +6,13 @@
   <img alt="EUGENEICKS" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/eugeneicks-dark.svg" width="100%">
 </picture>
 
-<h1>EUGENEICKS</h1>
+<br/>
 
-<p><b>Comedic wave-survival game for iPhone, iPad, and the web built with TypeScript, Phaser, and Capacitor</b></p>
-
-<p><a href="https://ndabney562.github.io/eugeneicks/"><b>Play Live</b></a> · <code>TypeScript · Phaser 3.90 · SwiftUI · Game Center</code></p>
-
-<p><a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
+<p><a href="https://ndabney562.github.io/eugeneicks/"><b>Play Live</b></a> · <code>TypeScript · Phaser 3.90 · SwiftUI · Game Center</code> · <a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
 
 </div>
+
+<br/>
 
 <br/>
 
@@ -133,10 +131,12 @@ The code is under the [MIT License](LICENSE). The poster, app icon, and characte
 
 ## Connected Projects
 
-| Project | Relationship | Links |
-|---|---|---|
-| **World Simulator** | Continuous-scale Earth simulation (Rust + Unity 6) | [Live](https://ndabney562.github.io/world-simulator/) · [Repository](https://github.com/ndabney562/world-simulator) |
-| **Auto AI Gen** | Multi-model autonomous AI engineering control plane | [Repository](https://github.com/ndabney562/auto-ai-gen) |
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top"><b>World Simulator</b><br/><sub>Continuous-scale Earth simulation (Rust + Unity 6)</sub><br/><a href="https://ndabney562.github.io/world-simulator/"><b>Live</b></a> · <a href="https://github.com/ndabney562/world-simulator">Repository</a></td>
+    <td width="50%" valign="top"><b>Auto AI Gen</b><br/><sub>Multi-model autonomous AI engineering control plane</sub><br/><a href="https://github.com/ndabney562/auto-ai-gen">Repository</a></td>
+  </tr>
+</table>
 
 <br/>
 
