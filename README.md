@@ -14,8 +14,6 @@
 
 <br/>
 
-<br/>
-
 It ships two ways from this one repo:
 
 - **iPhone app (`ios/`):** a SwiftUI shell with the game bundled inside. It works offline and adds haptics, a native Settings sheet, and Game Center.
@@ -131,12 +129,8 @@ The code is under the [MIT License](LICENSE). The poster, app icon, and characte
 
 ## Connected Projects
 
-<table width="100%">
-  <tr>
-    <td width="50%" valign="top"><b>World Simulator</b><br/><sub>Continuous-scale Earth simulation (Rust + Unity 6)</sub><br/><a href="https://ndabney562.github.io/world-simulator/"><b>Live</b></a> · <a href="https://github.com/ndabney562/world-simulator">Repository</a></td>
-    <td width="50%" valign="top"><b>Auto AI Gen</b><br/><sub>Multi-model autonomous AI engineering control plane</sub><br/><a href="https://github.com/ndabney562/auto-ai-gen">Repository</a></td>
-  </tr>
-</table>
+- **World Simulator** — Continuous-scale Earth simulation (Rust + Unity 6) · [**Live**](https://ndabney562.github.io/world-simulator/) · [Repository](https://github.com/ndabney562/world-simulator)
+- **Auto AI Gen** — Multi-model autonomous AI engineering control plane · [Repository](https://github.com/ndabney562/auto-ai-gen)
 
 <br/>
 
