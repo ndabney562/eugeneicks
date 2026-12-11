@@ -1,11 +1,22 @@
-# EUGENEICKS
+<div align="center">
 
-A comedic wave-survival game for iPhone where Dr. Eugene and his Pals battle germs in an urgent care clinic that has seen better days. **[Play on the web](https://ndabney562.github.io/eugeneicks/)** (in Safari: **Share → Add to Home Screen**).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/eugeneicks-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/eugeneicks-light.svg">
+  <img alt="EUGENEICKS" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/banners/eugeneicks-dark.svg" width="100%">
+</picture>
 
-![Phaser](https://img.shields.io/badge/Engine-Phaser%203.90-059669?style=flat-square&labelColor=0F172A)
-![TypeScript](https://img.shields.io/badge/Web-TypeScript%20%2B%20Vite-059669?style=flat-square&labelColor=0F172A)
-![iOS](https://img.shields.io/badge/iOS-SwiftUI%20%2B%20Game%20Center-059669?style=flat-square&labelColor=0F172A)
-![License](https://img.shields.io/badge/License-MIT%20(Code)-059669?style=flat-square&labelColor=0F172A)
+<h1>EUGENEICKS</h1>
+
+<p><b>Comedic wave-survival game for iPhone, iPad, and the web built with TypeScript, Phaser, and Capacitor</b></p>
+
+<p><a href="https://ndabney562.github.io/eugeneicks/"><b>Play Live</b></a> · <code>TypeScript · Phaser 3.90 · SwiftUI · Game Center</code></p>
+
+<p><a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
+
+</div>
+
+<br/>
 
 It ships two ways from this one repo:
 
@@ -117,3 +128,26 @@ The game uses no paid hosting or backend. The public link is [EUGENEICKS](https:
 ## License
 
 The code is under the [MIT License](LICENSE). The poster, app icon, and characters are not covered by it.
+
+<br/>
+
+## Connected Projects
+
+| Project | Relationship | Links |
+|---|---|---|
+| **World Simulator** | Continuous-scale Earth simulation (Rust + Unity 6) | [Live](https://ndabney562.github.io/world-simulator/) · [Repository](https://github.com/ndabney562/world-simulator) |
+| **Auto AI Gen** | Multi-model autonomous AI engineering control plane | [Repository](https://github.com/ndabney562/auto-ai-gen) |
+
+<br/>
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-light.svg">
+  <img alt="" src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/dividers/rule-dark.svg" width="100%">
+</picture>
+
+<sub>Part of <a href="https://github.com/ndabney562">Noah Dabney (@ndabney562)</a> · Editorial Engineering Studio</sub>
+
+</div>
