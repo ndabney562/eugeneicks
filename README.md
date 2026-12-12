@@ -12,6 +12,9 @@
 
 </div>
 
+> [!TIP]
+> **TL;DR:** A comedic urgent-care wave-survival game built with TypeScript and Phaser 3.90—playable in your browser or offline on iPhone/iPad with Game Center.
+
 <br/>
 
 It ships two ways from this one repo:
