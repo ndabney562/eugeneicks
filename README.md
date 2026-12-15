@@ -22,9 +22,9 @@ It ships two ways from this one repo:
 - **iPhone app (`ios/`):** a SwiftUI shell with the game bundled inside. It works offline and adds haptics, a native Settings sheet, and Game Center.
 - **Web:** hosted at [ndabney562.github.io/eugeneicks](https://ndabney562.github.io/eugeneicks/).
 
-| Title screen | In a shift | Settings sheet (dark) |
+| Title Screen | Waiting Room Wave | Boss: Crystal the Practice Manager |
 |---|---|---|
-| <img src="docs/screenshots/title.jpg" width="260" alt="The title screen"> | <img src="docs/screenshots/game.jpg" width="260" alt="A shift in the waiting room"> | <img src="docs/screenshots/settings-dark.png" width="260" alt="Settings in dark mode"> |
+| <img src="docs/screenshots/title-hero.jpg" width="280" alt="EUGENEICKS title screen"> | <img src="docs/screenshots/spray-wave.jpg" width="280" alt="Spraying germ waves in the waiting room"> | <img src="docs/screenshots/boss-crystal.jpg" width="280" alt="Boss encounter with Crystal the Practice Manager"> |
 
 ## Features
 
