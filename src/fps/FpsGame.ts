@@ -27,15 +27,19 @@ import { fpsAudio } from './audio';
 import {
   loadCareerStats,
   recordShiftStats,
+  purchaseArmoryUpgrade,
+  awardCmeCredits,
   loadPrefs,
   savePrefs,
   loadShiftCheckpoint,
   saveShiftCheckpoint,
   clearShiftCheckpoint,
   getTodaysShift,
+  type ArmoryUpgradeId,
   type DailyShiftId,
   fpsHaptics,
 } from './persistence';
+import { hasNativeHost, postNativeMessage } from '../core/platform';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'defib', 'gelLauncher'];
 
@@ -140,6 +144,9 @@ export class FpsGame {
   private readonly todaysShift = getTodaysShift();
   private readonly weaponHitCounts = new Map<string, number>();
   private toxicTickTimer = 0;
+  private readonly flashlight: THREE.SpotLight;
+  private triageZone: { mesh: THREE.Mesh; pos: THREE.Vector3; holdTime: number; durationLeft: number } | null = null;
+  private ownedArmory = new Set<ArmoryUpgradeId>();
 
   // Input state
   private readonly keys = new Set<string>();
@@ -174,23 +181,33 @@ export class FpsGame {
     this.renderer.shadowMap.enabled = this.ultraQuality;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x070f15);
-    this.scene.fog = new THREE.FogExp2(0x071016, 0.032);
+    this.scene.background = new THREE.Color(0x060c12);
+    this.scene.fog = new THREE.FogExp2(0x060e14, 0.028);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.28;
+    this.scene.environmentIntensity = 0.45;
     pmrem.dispose();
 
-    const hemi = new THREE.HemisphereLight(0x9ec5e8, 0x101c24, 0.46);
+    const hemi = new THREE.HemisphereLight(0x9ec5e8, 0x0b151c, 0.34);
     this.scene.add(hemi);
 
     this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 100);
     this.scene.add(this.camera);
+
+    // Camera-mounted Tactical Flashlight for crisp specular highlights & real-time depth shadows
+    this.flashlight = new THREE.SpotLight(0xe0f2fe, 3.8, 26, Math.PI * 0.24, 0.52, 1.35);
+    this.flashlight.position.set(0.14, -0.08, 0);
+    this.flashlight.target.position.set(0, -0.1, -8);
+    this.flashlight.castShadow = this.ultraQuality;
+    this.flashlight.shadow.mapSize.set(1024, 1024);
+    this.flashlight.shadow.bias = -0.0008;
+    this.camera.add(this.flashlight);
+    this.camera.add(this.flashlight.target);
 
     this.viewModel = new WeaponViewModel();
     this.camera.add(this.viewModel.root);
@@ -199,9 +216,9 @@ export class FpsGame {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      this.ultraQuality ? 0.22 : 0.13,
-      0.38,
-      1.22,
+      this.ultraQuality ? 0.32 : 0.18,
+      0.45,
+      0.92,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -228,6 +245,11 @@ export class FpsGame {
         this.dailyShiftEnabled = !this.dailyShiftEnabled;
         return this.dailyShiftEnabled;
       },
+      onPurchaseArmory: (id) => {
+        const res = purchaseArmoryUpgrade(id);
+        this.refreshTitleMeta();
+        return res;
+      },
       onPalChange: (palId) => {
         this.palId = palId;
         this.persistPrefs();
@@ -235,8 +257,9 @@ export class FpsGame {
       onQualityChange: (ultra) => {
         this.ultraQuality = ultra;
         this.renderer.shadowMap.enabled = ultra;
+        this.flashlight.castShadow = ultra;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, ultra ? 2 : 1.5));
-        this.bloomPass.strength = ultra ? 0.22 : 0.13;
+        this.bloomPass.strength = ultra ? 0.32 : 0.18;
         this.persistPrefs();
       },
       onSensitivityChange: (sens) => {
@@ -320,10 +343,12 @@ export class FpsGame {
     this.playerPitch = -0.02;
     this.playerVelY = 0;
     this.grounded = true;
-    this.maxHp = this.palId === 'lucien' ? 130 : 100;
+    const stats = loadCareerStats();
+    this.ownedArmory = new Set(stats.armoryUpgrades ?? []);
+    this.maxHp = (this.palId === 'lucien' ? 130 : 100) + (this.ownedArmory.has('titaniumScrubs') ? 25 : 0);
     this.hp = this.maxHp;
     this.timeSinceDamage = 99;
-    this.copays = 100;
+    this.copays = this.ownedArmory.has('expressTriage') ? 250 : 100;
     this.roundRepairCopays = 0;
     this.score = 0;
     this.kills = 0;
@@ -350,9 +375,10 @@ export class FpsGame {
     this.powerups.clearAll();
     this.clinic.resetBarricades();
     this.clinic.resetSystems();
-    this.decoyCount = 2;
+    this.decoyCount = this.ownedArmory.has('bioReserve') ? 3 : 2;
     this.eeSwitchesFlipped = 0;
     this.eeCompleted = false;
+    this.clearTriageZone();
     this.meleeCooldown = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
@@ -585,6 +611,11 @@ export class FpsGame {
     this.pendingSpawns = queue;
     this.spawnTimer = roundNum === 1 ? 1.05 : isSwarm ? 0.72 : 0.95;
     this.betweenRoundTimer = 0;
+
+    this.clearTriageZone();
+    if (roundNum >= 3 && roundNum % 3 === 0 && !isBoss) {
+      this.spawnTriageZone();
+    }
   }
 
   private bindInputs(): void {
@@ -614,6 +645,7 @@ export class FpsGame {
       if (e.code === 'KeyF') this.trySinusPurge();
       if (e.code === 'KeyG') this.tryThrowDecoy();
       if (e.code === 'KeyV') this.tryMeleeWipe();
+      if (e.code === 'KeyI') this.viewModel.triggerInspect();
       if (e.code === 'KeyM') this.hud.toggleMinimap();
       if (e.code === 'KeyQ') this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length);
       if (e.code.startsWith('Digit')) {
@@ -1088,8 +1120,9 @@ export class FpsGame {
     if (this.instaKillTimer > 0) return germ.def.boss ? 3.0 : 999;
     const palBoss = this.palId === 'ken' && germ.def.boss ? 1.25 : 1.0;
     const doubleDose = this.ownedPerks.has('doubleDose') ? 1.35 : 1.0;
+    const armoryDmg = this.ownedArmory.has('pressurizedNozzle') ? 1.2 : 1.0;
     const statCrit = isCrit && this.ownedPerks.has('statShot') ? 1.3 : 1.0;
-    return palBoss * doubleDose * statCrit;
+    return palBoss * doubleDose * armoryDmg * statCrit;
   }
 
   private fireActiveWeapon(): void {
@@ -1507,6 +1540,16 @@ export class FpsGame {
       clearShiftCheckpoint();
       const cmeEarned = Math.max(1, this.round * 2 + Math.floor(this.kills / 10));
       const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak, cmeEarned);
+      if (hasNativeHost()) {
+        postNativeMessage({
+          type: 'fpsGameOver',
+          round: this.round,
+          score: this.score,
+          kills: this.kills,
+          cmeEarned,
+          totalCme: rec.stats.cmeCredits,
+        });
+      }
       if (document.pointerLockElement) document.exitPointerLock();
       this.hud.showGameOver(this.lastDeathNote, this.round, this.kills, this.score, this.bestStreak, {
         isNewBestScore: rec.isNewBestScore,
@@ -1885,6 +1928,7 @@ export class FpsGame {
     this.updateClinicTraps(dt);
     this.updateScribeDrone(dt);
     this.updateBossMechanics(dt);
+    this.updateTriageZone(dt);
 
     this.enemies.update(
       dt,
@@ -2345,6 +2389,59 @@ export class FpsGame {
           }
         }
       }
+    }
+  }
+
+  private spawnTriageZone(): void {
+    const candidates = [
+      new THREE.Vector3(7.6, 0, 22.8),
+      new THREE.Vector3(16.4, 0, 8.2),
+      new THREE.Vector3(24.8, 0, 12.4),
+    ];
+    const pos = candidates[Math.floor(Math.random() * candidates.length)];
+    const mesh = new THREE.Mesh(
+      new THREE.RingGeometry(1.75, 2.1, 32),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(pos.x, pos.y + 0.04, pos.z);
+    this.scene.add(mesh);
+    this.triageZone = { mesh, pos, holdTime: 0, durationLeft: 26 };
+    this.hud.pushFeed('CODE-BLUE TRIAGE: HOLD THE CYAN RING (10s) FOR +$300 & +5 CME!', 'gold');
+  }
+
+  private clearTriageZone(): void {
+    if (!this.triageZone) return;
+    this.scene.remove(this.triageZone.mesh);
+    this.triageZone.mesh.geometry.dispose();
+    (this.triageZone.mesh.material as THREE.Material).dispose();
+    this.triageZone = null;
+  }
+
+  private updateTriageZone(dt: number): void {
+    const tz = this.triageZone;
+    if (!tz) return;
+    tz.durationLeft -= dt;
+    const pulse = 1 + Math.sin(this.elapsed * 6) * 0.05;
+    tz.mesh.scale.setScalar(pulse);
+
+    const d = Math.hypot(this.playerPos.x - tz.pos.x, this.playerPos.z - tz.pos.z);
+    if (d <= 2.2) {
+      tz.holdTime += dt;
+      if (tz.holdTime >= 10) {
+        this.clearTriageZone();
+        this.copays += 300;
+        this.score += 500;
+        awardCmeCredits(5);
+        this.hud.popCopays(300);
+        fpsAudio.playPowerUp(false);
+        fpsHaptics.success();
+        this.hud.showBanner('TRIAGE COMPLETE', '+$300 COPAYS • +5 CME CREDITS', 2.4);
+        return;
+      }
+    }
+    if (tz.durationLeft <= 0) {
+      this.clearTriageZone();
     }
   }
 

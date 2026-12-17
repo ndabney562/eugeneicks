@@ -4,6 +4,7 @@ export interface PbrTextureSet {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 }
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -28,6 +29,49 @@ function finalizeTexture(
   if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** Convert a grayscale height/bump canvas into a crisp tangent-space RGB normal map. */
+function bumpToNormalCanvas(bumpCanvas: HTMLCanvasElement, strength = 2.4): HTMLCanvasElement {
+  const w = bumpCanvas.width;
+  const h = bumpCanvas.height;
+  const srcCtx = bumpCanvas.getContext('2d')!;
+  const src = srcCtx.getImageData(0, 0, w, h).data;
+  const [outC, outCtx] = makeCanvas(w, h);
+  const outImg = outCtx.createImageData(w, h);
+  const dst = outImg.data;
+
+  const sample = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return src[(wy * w + wx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const nz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, nz);
+
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 3] = 255;
+    }
+  }
+  outCtx.putImageData(outImg, 0, 0);
+  return outC;
 }
 
 /** Deterministic pseudo-random for crisp repeatable procedural grain. */
@@ -120,6 +164,7 @@ export function createFloorTextures(tintHex = 0xdbece8, repeatX = 12, repeatY = 
     map: finalizeTexture(albedoC, repeatX, repeatY, true),
     roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
     bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.8), repeatX, repeatY, false),
   };
 }
 
@@ -171,6 +216,7 @@ export function createWallTextures(repeatX = 4): PbrTextureSet {
     map: finalizeTexture(albedoC, repeatX, 1, true),
     roughnessMap: finalizeTexture(roughC, repeatX, 1, false),
     bumpMap: finalizeTexture(bumpC, repeatX, 1, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.6), repeatX, 1, false),
   };
 }
 
@@ -214,6 +260,7 @@ export function createWoodTexture(repeatX = 2, repeatY = 1): PbrTextureSet {
     map: finalizeTexture(albedoC, repeatX, repeatY, true),
     roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
     bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.2), repeatX, repeatY, false),
   };
 }
 
@@ -245,6 +292,7 @@ export function createFabricTexture(baseHex = '#2c4252', repeatX = 2, repeatY = 
     map: finalizeTexture(albedoC, repeatX, repeatY, true),
     roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
     bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 1.8), repeatX, repeatY, false),
   };
 }
 
@@ -286,7 +334,64 @@ export function createCeilingTextures(repeatX = 16, repeatY = 10): PbrTextureSet
     map: finalizeTexture(albedoC, repeatX, repeatY, true),
     roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
     bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.5), repeatX, repeatY, false),
   };
+}
+
+/** Gritty outdoor ambulance-bay asphalt with painted hazard striping. */
+export function createAsphaltTextures(repeatX = 4, repeatY = 3): PbrTextureSet {
+  const size = 256;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const [bumpC, bCtx] = makeCanvas(size, size);
+
+  aCtx.fillStyle = '#1f262b';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(210,210,210)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(128,128,128)';
+  bCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 1200; i++) {
+    const x = hash2(i, 1.7) * size;
+    const y = hash2(5.3, i) * size;
+    const v = Math.round(90 + hash2(i, 8.9) * 80);
+    aCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.16)';
+    aCtx.fillRect(x, y, 2, 2);
+    bCtx.fillStyle = `rgb(${v},${v},${v})`;
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  return {
+    map: finalizeTexture(albedoC, repeatX, repeatY, true),
+    roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
+    bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 3.0), repeatX, repeatY, false),
+  };
+}
+
+/** Organic bumpy normal texture for 3D microbes & bosses. */
+export function createOrganicNormalTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = 'rgb(128,128,128)';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 160; i++) {
+    const x = hash2(i, 2.1) * size;
+    const y = hash2(8.4, i) * size;
+    const r = 6 + hash2(i, 6.7) * 18;
+    const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
+    const peak = i % 3 === 0 ? 235 : 40;
+    grad.addColorStop(0, `rgba(${peak},${peak},${peak},0.75)`);
+    grad.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finalizeTexture(bumpToNormalCanvas(c, 3.2), 2, 2, false);
 }
 
 /** Organic bumpy bump+roughness texture for 3D microbes & bosses. */

@@ -1,6 +1,13 @@
 import type { WeaponState } from './weapons';
 import { getEffectiveEquipment, getPackAPunchName, getTierLabel } from './weapons';
-import type { DailyShiftMeta, FpsCareerStats, FpsPrefs } from './persistence';
+import {
+  ARMORY_UPGRADES,
+  loadCareerStats,
+  type ArmoryUpgradeId,
+  type DailyShiftMeta,
+  type FpsCareerStats,
+  type FpsPrefs,
+} from './persistence';
 import {
   fetchOnlineLeaderboard,
   getSavedPlayerName,
@@ -63,6 +70,7 @@ export interface HudCallbacks {
   onQuitToTitle: () => void;
   onDifficultyChange: (diff: 'walkIn' | 'urgent' | 'trauma') => void;
   onDailyShiftToggle: () => boolean;
+  onPurchaseArmory: (id: ArmoryUpgradeId) => { ok: boolean; stats: FpsCareerStats };
   onPalChange: (palId: string) => void;
   onQualityChange: (ultra: boolean) => void;
   onSensitivityChange: (sens: number) => void;
@@ -148,6 +156,9 @@ export class FpsHud {
   private readonly dailyShiftBtn: HTMLButtonElement;
   private readonly leaderboardBackdrop: HTMLDivElement;
   private readonly leaderboardListEl: HTMLDivElement;
+  private readonly armoryBackdrop: HTMLDivElement;
+  private readonly armoryCmeEl: HTMLDivElement;
+  private readonly armoryListEl: HTMLDivElement;
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
   private readonly mapBtn: HTMLButtonElement;
@@ -334,6 +345,7 @@ export class FpsHud {
 
           <div class="title-right-pills">
             <a href="?mode=2d" class="pill-btn icon-pill">2D CLASSIC</a>
+            <button class="pill-btn icon-pill" id="title-armory-btn">🔧 ARMORY</button>
             <button class="pill-btn icon-pill" id="title-ranks-btn">🏆 RANKS</button>
             <button class="pill-btn icon-pill" id="title-mute-btn">SFX ON</button>
             <button class="pill-btn icon-pill" id="title-settings-btn">⚙ SETTINGS</button>
@@ -432,6 +444,16 @@ export class FpsHud {
           <button class="p-row p-primary" id="lb-close-btn">CLOSE</button>
         </div>
       </div>
+
+      <!-- CME ARMORY MODAL -->
+      <div class="armory-backdrop" hidden>
+        <div class="pause-panel armory-panel">
+          <div class="pause-header">CME ARMORY</div>
+          <div class="armory-cme">0 CME CREDITS</div>
+          <div class="armory-list"></div>
+          <button class="p-row p-primary" id="armory-close-btn">DONE</button>
+        </div>
+      </div>
     `;
     container.appendChild(this.root);
 
@@ -498,6 +520,9 @@ export class FpsHud {
     this.dailyShiftBtn = this.root.querySelector('#title-shift-btn')!;
     this.leaderboardBackdrop = this.root.querySelector('.leaderboard-backdrop')!;
     this.leaderboardListEl = this.root.querySelector('.lb-list')!;
+    this.armoryBackdrop = this.root.querySelector('.armory-backdrop')!;
+    this.armoryCmeEl = this.root.querySelector('.armory-cme')!;
+    this.armoryListEl = this.root.querySelector('.armory-list')!;
     this.minimapCanvas = this.root.querySelector('.hud-minimap')!;
     this.minimapCtx = this.minimapCanvas.getContext('2d')!;
     this.mapBtn = this.root.querySelector('#hud-map-btn')!;
@@ -568,6 +593,20 @@ export class FpsHud {
     });
     this.root.querySelector('#lb-close-btn')!.addEventListener('click', () => {
       this.leaderboardBackdrop.hidden = true;
+    });
+    this.root.querySelector('#title-armory-btn')!.addEventListener('click', () => {
+      this.renderArmoryModal(loadCareerStats());
+      this.armoryBackdrop.hidden = false;
+    });
+    this.root.querySelector('#armory-close-btn')!.addEventListener('click', () => {
+      this.armoryBackdrop.hidden = true;
+    });
+    this.armoryListEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('[data-armory-id]') as HTMLElement | null;
+      if (!btn) return;
+      const id = btn.dataset.armoryId as ArmoryUpgradeId;
+      const res = this.callbacks.onPurchaseArmory(id);
+      this.renderArmoryModal(res.stats);
     });
 
     this.goSubmitBtn.addEventListener('click', () => {
@@ -712,6 +751,22 @@ export class FpsHud {
           `<div class="lb-row"><span>#${idx + 1} ${s.name}</span><b>R${s.round} • ${s.score.toLocaleString()}</b></div>`,
       )
       .join('');
+  }
+
+  private renderArmoryModal(stats: FpsCareerStats): void {
+    const cme = stats.cmeCredits ?? 0;
+    const owned = new Set(stats.armoryUpgrades ?? []);
+    this.armoryCmeEl.textContent = `${cme} CME CREDITS AVAILABLE`;
+    this.armoryListEl.innerHTML = ARMORY_UPGRADES.map((u) => {
+      const isOwned = owned.has(u.id);
+      const canBuy = !isOwned && cme >= u.cost;
+      return `<div class="armory-row">
+        <div class="armory-info"><strong>${u.name}</strong><small>${u.desc}</small></div>
+        <button class="armory-buy ${isOwned ? 'owned' : ''}" data-armory-id="${u.id}" ${!canBuy ? 'disabled' : ''}>
+          ${isOwned ? 'OWNED' : `${u.cost} CME`}
+        </button>
+      </div>`;
+    }).join('');
   }
 
   private async handleSubmitScore(): Promise<void> {
@@ -1212,7 +1267,7 @@ export class FpsHud {
     const spanWorldX = 47.5;
     const mapX = (wx: number) => pad + ((wx - minWorldX) / spanWorldX) * (cw - pad * 2);
     const sx = (cw - pad * 2) / spanWorldX;
-    const sz = (ch - pad * 2) / 28.0;
+    const sz = (ch - pad * 2) / 36.0;
 
     ctx.clearRect(0, 0, cw, ch);
     ctx.fillStyle = 'rgba(7, 19, 25, 0.86)';
@@ -1687,12 +1742,27 @@ const HUD_CSS = `
 }
 
 /* EUGENEICKS-STYLE PAUSE & SETTINGS PANELS */
-.settings-backdrop, .pause-overlay, .gameover-overlay, .leaderboard-backdrop {
+.settings-backdrop, .pause-overlay, .gameover-overlay, .leaderboard-backdrop, .armory-backdrop {
   position: fixed; inset: 0; pointer-events: auto; z-index: 30;
   display: grid; place-items: center; padding: 14px;
   background: rgba(6, 17, 21, 0.74); backdrop-filter: blur(8px);
 }
-.settings-backdrop[hidden], .pause-overlay[hidden], .gameover-overlay[hidden], .leaderboard-backdrop[hidden] { display: none; }
+.settings-backdrop[hidden], .pause-overlay[hidden], .gameover-overlay[hidden], .leaderboard-backdrop[hidden], .armory-backdrop[hidden] { display: none; }
+.armory-cme { font-size: 12px; font-weight: 900; color: #fde047; letter-spacing: 1px; }
+.armory-list { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.armory-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 8px; background: #14333b; border: 1px solid #224b55;
+}
+.armory-info { display: flex; flex-direction: column; }
+.armory-info strong { font-size: 11px; color: #fff; }
+.armory-info small { font-size: 10px; color: #94a3b8; }
+.armory-buy {
+  cursor: pointer; padding: 6px 10px; border-radius: 7px; border: 1px solid #38bdf8;
+  background: #0ea5e9; color: #042f2e; font-size: 10px; font-weight: 950; white-space: nowrap;
+}
+.armory-buy:disabled { opacity: 0.45; cursor: default; }
+.armory-buy.owned { background: #10b981; border-color: #6ee7b7; color: #042f2e; opacity: 1; }
 .shift-pill.active { background: rgba(250, 204, 21, 0.22); border-color: #facc15; color: #fde047; }
 .go-submit-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-bottom: 4px; }
 .go-name-input {
