@@ -3,8 +3,12 @@
 - **Goal:** Take EUGENEICKS from "works" to an App Store-ready iPhone and iPad game, and keep closing the gaps in
   `docs/COMPETITIVE.md` in order, one PR each. Owner: Noah. Ask him before anything creative, irreversible or
   public-facing. Standing order "always merge": merge green PRs without asking.
-- **Done:** 2026-11-04, PR #23 merged (109ff4d): the offline PWA sound check (`tests/e2e/pwa.spec.ts`) now waits 30 s on
-  WebKit. CI `build-and-smoke-test` passed on both runs (a cancelled duplicate push run was re-run to pass).
+- **Done:** 2026-12-17, PRs #28–#31 merged (Waves 2–5 of the 3D CoD: Zombies–style Urgent-Care FPS, `ffa3b69` on `main`):
+  - **PR #28 (Wave 2):** Main Power Switch, UV-C & X-Ray Clinic Traps, Rotating Bosses, 3-Switch Protocol Omega Easter Egg, Bio-Decoys, AI Scribe Drone, Classic 2D mode preserved via `?mode=2d`.
+  - **PR #29 (Wave 3):** Quick Melee / Sanitizing Wipe (`V` + touch `WIPE`, +$130 Copays), camera pitch-kick + FOV punch, 3D microbe HP bars, doorway-aware BFS pathfinding, `$650` Upstairs Wing + 18-step 3D stairwell, **Ionizer 9000** Wonder Weapon, signature boss mechanics, adaptive synth score, UTC Daily Shifts, CME Credits, and online Leaderboard modal/submit.
+  - **PR #30 (Wave 4):** 3D Graphics & Lighting Overhaul (Sobel tangent-space `normalMap`s, camera-mounted Tactical Flashlight `SpotLight` with 1024×1024 shadows, ACES Filmic exposure `1.08`, bloom, 3D door jambs, dispensers & IV stands), `$550` **Ambulance Bay** wing, **CME Armory** meta-progression, **Code-Blue Triage** hold-zone objectives, and Weapon Inspect (`I`).
+  - **PR #31 (Wave 5):** Exterior starlit night-sky & volumetric streetlights in the Ambulance Bay, pooled dynamic explosion point-light flashes, distinct 3D boss crowns/halos, and Native iOS 3D mode + `fpsGameOver` Game Center bridge (`BridgeMessage.swift`, `GameStore.swift`).
+  - **Earlier (2026-11-04, PR #23 merged, 109ff4d):** the offline PWA sound check (`tests/e2e/pwa.spec.ts`) now waits 30 s on WebKit. CI `build-and-smoke-test` passed on both runs.
   - 2026-11-03: App Store Connect record created (Noah); Claude uploaded Game Center (34 achievements, 3 leaderboards).
   - 2026-11-02: the game moved to a fresh public repo, `ndabney562/eugeneicks`, with one starting commit. Noah wanted
     the game's former name and Eugene's real surname gone everywhere (locally and online). Eugene has no surname in
@@ -81,18 +85,13 @@
   - 5. [Assigned: Noah] Delete the old app from the iPhone (its bundle ID changed, so the new build installs alongside).
 - **Blockers:** Cloudflare deploys and GitHub repo deletion are blocked for Claude (auto-mode check, missing `delete_repo` scope); Noah runs those.
   GitHub's macOS runners are short on capacity: iOS CI run 41485107835 was never picked up (no code failure).
-- **Last test result:** GitHub CI `build-and-smoke-test` passed on PR #23 (109ff4d, 2026-11-04, both runs). Latest local
-  run recorded: 2026-11-03, Noah's Mac, `feat/jaykwellen-slower-feet`: test:all (unit 223/223, regression 178), smoke 207/0.
-  - 2026-11-03, Noah's Mac, `feat/accessibility`: test:all (typecheck, unit 223/223, build, bundle, regression 178
-    passed across Chromium + WebKit), smoke 207/0. No `ios/` changes.
-  - 2026-11-03, Noah's Mac, PR #6 merged with main: test:all (typecheck, unit 221/221, build, bundle, regression
-    Chromium 83 + WebKit 83 passed), smoke 207/0, `swift test` 38/38, `xcodebuild test` 5 passed, 1 skipped.
-  - 2026-11-02, Noah's Mac, PR #4 (tabs): typecheck, unit 206/206, build, bundle, regression 162 passed, smoke
-    207/0; PR #3 (feet): unit 213/213, regression 164, smoke 207/0. No `ios/` changes since the first commit.
-  - 2026-11-02, Noah's Mac, before the first commit: typecheck OK; build OK; unit, smoke and Playwright regression all
-    passed; `swift test` EugeneicksKit 29/29; `xcodebuild test` UI tests 5 passed, 1 skipped (screenshots).
-- **Last commit hash:** afd2e71 (main, HEAD; the HANDOFF update after PR #23, which merged as 109ff4d).
-- **Model + timestamp:** claude-haiku-5-5 (Haiku 5.5), 2026-11-05T00:13:46-0500.
+- **Last test result:** 2026-12-17, Noah's Mac, `main` (`ffa3b69`):
+  - `npm run test:typecheck && npm run test:unit && npm run build && npm run test:bundle && npm run verify:bundle`: passed (`37/37` unit files, `223/223` tests, `7/7` bundle tests, `55` files / `4417 KB`).
+  - `swift test --package-path ios/EugeneicksKit`: passed (`38/38` tests, 0 failures).
+  - `npx playwright test tests/e2e/fps3d.spec.ts tests/e2e/native.spec.ts`: passed (`12/12` across Chromium + WebKit).
+  - `xcodebuild build -project ios/Eugeneicks.xcodeproj -scheme Eugeneicks -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO`: `BUILD SUCCEEDED`.
+- **Last commit hash:** ffa3b69 (main, HEAD; Wave 5 PR #31).
+- **Model + timestamp:** gemini-4-neon (Gemini 4 Neon), 2026-12-17T18:47:00-0500.
 
 ## Read first
 - CLAUDE.md, AGENTS.md, PROJECT.md, docs/ROADMAP.md, docs/MY_CONTRIBUTIONS.md, docs/APP-STORE.md.
