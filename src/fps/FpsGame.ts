@@ -32,6 +32,8 @@ import {
   loadShiftCheckpoint,
   saveShiftCheckpoint,
   clearShiftCheckpoint,
+  getTodaysShift,
+  type DailyShiftId,
   fpsHaptics,
 } from './persistence';
 
@@ -131,6 +133,13 @@ export class FpsGame {
   private scribeDrone: { mesh: THREE.Group; timer: number; fireCooldown: number; orbitAngle: number } | null = null;
   private eeSwitchesFlipped = 0;
   private eeCompleted = false;
+  private meleeCooldown = 0;
+  private recoilPitchKick = 0;
+  private fovPunch = 0;
+  private dailyShiftEnabled = false;
+  private readonly todaysShift = getTodaysShift();
+  private readonly weaponHitCounts = new Map<string, number>();
+  private toxicTickTimer = 0;
 
   // Input state
   private readonly keys = new Set<string>();
@@ -215,6 +224,10 @@ export class FpsGame {
         this.difficulty = diff;
         this.persistPrefs();
       },
+      onDailyShiftToggle: () => {
+        this.dailyShiftEnabled = !this.dailyShiftEnabled;
+        return this.dailyShiftEnabled;
+      },
       onPalChange: (palId) => {
         this.palId = palId;
         this.persistPrefs();
@@ -264,6 +277,7 @@ export class FpsGame {
     });
 
     this.hud.applySavedPrefs(savedPrefs);
+    this.hud.setDailyShiftMeta(this.todaysShift, this.dailyShiftEnabled);
     this.refreshTitleMeta();
     this.resetPlayerState();
     this.bindInputs();
@@ -339,6 +353,11 @@ export class FpsGame {
     this.decoyCount = 2;
     this.eeSwitchesFlipped = 0;
     this.eeCompleted = false;
+    this.meleeCooldown = 0;
+    this.recoilPitchKick = 0;
+    this.fovPunch = 0;
+    this.weaponHitCounts.clear();
+    this.toxicTickTimer = 0;
     this.clearDecoy();
     this.clearScribeDrone();
     for (const inter of this.clinic.interactables) {
@@ -564,7 +583,7 @@ export class FpsGame {
     }
 
     this.pendingSpawns = queue;
-    this.spawnTimer = roundNum === 1 ? 1.4 : isSwarm ? 0.85 : 1.1;
+    this.spawnTimer = roundNum === 1 ? 1.05 : isSwarm ? 0.72 : 0.95;
     this.betweenRoundTimer = 0;
   }
 
@@ -594,6 +613,7 @@ export class FpsGame {
       if (e.code === 'KeyE') this.tryInteract();
       if (e.code === 'KeyF') this.trySinusPurge();
       if (e.code === 'KeyG') this.tryThrowDecoy();
+      if (e.code === 'KeyV') this.tryMeleeWipe();
       if (e.code === 'KeyM') this.hud.toggleMinimap();
       if (e.code === 'KeyQ') this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length);
       if (e.code.startsWith('Digit')) {
@@ -644,7 +664,7 @@ export class FpsGame {
     });
   }
 
-  private handleTouchAction(act: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy'): void {
+  private handleTouchAction(act: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee'): void {
     fpsAudio.unlock();
     if (act === 'fireStart') this.isFiring = true;
     else if (act === 'fireEnd') this.isFiring = false;
@@ -655,6 +675,7 @@ export class FpsGame {
     else if (act === 'interact') this.tryInteract();
     else if (act === 'purge') this.trySinusPurge();
     else if (act === 'decoy') this.tryThrowDecoy();
+    else if (act === 'melee') this.tryMeleeWipe();
     else if (act === 'swap') this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length);
   }
 
@@ -689,6 +710,64 @@ export class FpsGame {
     fpsHaptics.light();
   }
 
+  private isDailyShift(id: DailyShiftId): boolean {
+    return this.dailyShiftEnabled && this.todaysShift.id === id;
+  }
+
+  private getScoreMult(): number {
+    if (this.isDailyShift('fluSeason')) return 1.25;
+    if (this.isDailyShift('shortStaffed')) return 1.5;
+    return 1.0;
+  }
+
+  private tryMeleeWipe(): void {
+    if (this.mode !== 'playing' || this.meleeCooldown > 0) return;
+    this.meleeCooldown = 0.52;
+    this.viewModel.triggerMeleeSlash();
+    this.cameraShake = Math.max(this.cameraShake, 0.08);
+    this.fovPunch = Math.max(this.fovPunch, 2.2);
+
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).setY(0).normalize();
+    const cosCone = Math.cos((55 * Math.PI) / 180);
+    const dmg = 65 * (this.isDailyShift('fullMoon') ? 2.0 : 1.0);
+    let hitAny = false;
+
+    for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+      const g = this.enemies.enemies[i];
+      if (!g.alive) continue;
+      const dx = g.position.x - this.playerPos.x;
+      const dz = g.position.z - this.playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      const vertDelta = Math.abs(g.position.y - (this.playerPos.y - PLAYER_EYE_HEIGHT));
+      if (dist > 2.45 + g.radius || vertDelta > 1.8) continue;
+      const dir = dist > 0.01 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone();
+      if (dist > 0.5 && forward.dot(dir) < cosCone) continue;
+      const checkX = g.breachState !== 'chasing' && g.window ? g.window.insidePos.x : g.position.x;
+      const checkZ = g.breachState !== 'chasing' && g.window ? g.window.insidePos.z : g.position.z;
+      if (!hasLineOfSightXZ(this.playerPos.x, this.playerPos.z, checkX, checkZ, this.clinic.colliders)) continue;
+
+      hitAny = true;
+      const hitPos = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.6, g.position.z);
+      const res = this.enemies.damageGerm(
+        g,
+        dmg * this.getBossMult(g),
+        'melee',
+        dir,
+        240,
+        true,
+        this.elapsed,
+        false,
+      );
+      this.particles.spawnBurst(hitPos, 0x7fffd4, 10, 0.35);
+      this.onHitFeedback(res.killed, false, hitPos, res.dealt, res.blocked);
+      if (res.killed) this.handleGermKilled(g, false, true);
+    }
+
+    fpsAudio.playMeleeWipe(hitAny);
+    if (hitAny) fpsHaptics.heavy();
+    else fpsHaptics.light();
+  }
+
   private trySinusPurge(): void {
     if (this.purgeCharge < 1.0) return;
     this.purgeCharge = 0;
@@ -710,7 +789,11 @@ export class FpsGame {
         if (g.def.armor) g.flippedUntil = nowSec + g.def.armor.flipMs / 1000;
         const bossMult = this.palId === 'ken' && g.def.boss ? 1.25 : 1.0;
         const res = this.enemies.damageGerm(g, 38 * bossMult, 'purge', dir, 180, true, nowSec, false);
-        this.spawnDamageNumAt(new THREE.Vector3(g.position.x, g.hitHeight * 0.72, g.position.z), res.dealt, res.killed, false, res.blocked);
+        if (g.def.id === 'methicillin' && g.adaptedWeaponId) {
+          g.adaptedWeaponId = null;
+          if (g.mrsaShieldMesh) g.mrsaShieldMesh.visible = false;
+        }
+        this.spawnDamageNumAt(new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.72, g.position.z), res.dealt, res.killed, false, res.blocked);
         if (res.killed) this.handleGermKilled(g, false);
       }
     }
@@ -768,7 +851,8 @@ export class FpsGame {
       if (!active || active.tier >= 2) return null;
       return { label: inter.label, cost: active.tier === 0 ? 500 : 1000 };
     }
-    return { label: inter.label, cost: inter.cost };
+    const costMult = this.isDailyShift('shortStaffed') && (inter.kind === 'door' || inter.kind === 'crate') ? 1.4 : 1.0;
+    return { label: inter.label, cost: Math.round(inter.cost * costMult) };
   }
 
   private tryInteract(): void {
@@ -830,19 +914,21 @@ export class FpsGame {
             if (pid === 'vitaminJug') { this.maxHp += 60; this.hp = this.maxHp; }
           }
         }
-        const active = this.weapons[this.activeWeaponIdx];
-        if (active) {
-          active.tier = 2;
-          const up = getEffectiveEquipment(active.id, 2);
-          active.maxMag = up.capacity;
-          active.maxReserve = up.reserve;
-          active.mag = up.capacity;
-          active.reserve = up.reserve;
-          this.syncViewModel();
+        const ionizer = this.makeWeaponState('ionizer9000', 2);
+        const existingIon = this.weapons.findIndex((w) => w.id === 'ionizer9000');
+        if (existingIon !== -1) {
+          this.weapons[existingIon] = ionizer;
+          this.activeWeaponIdx = existingIon;
+        } else if (this.weapons.length < 2) {
+          this.weapons.push(ionizer);
+          this.activeWeaponIdx = this.weapons.length - 1;
+        } else {
+          this.weapons[this.activeWeaponIdx] = ionizer;
         }
+        this.syncViewModel();
         this.particles.spawnShockwave(this.playerPos, 0xe879f9, 14, 0.65);
-        this.hud.showBanner('PROTOCOL OMEGA', 'ALL PERKS + TIER 2 WEAPON + $1,000 COPAYS!', 4.0);
-        this.hud.pushFeed('CLINIC LOCKDOWN EASTER EGG COMPLETE!', 'gold');
+        this.hud.showBanner('PROTOCOL OMEGA', 'ALL PERKS + IONIZER 9000-X + $1,000 COPAYS!', 4.0);
+        this.hud.pushFeed('PROTOCOL OMEGA: IONIZER 9000-X UNLOCKED!', 'gold');
       } else {
         this.hud.showBanner(`LOCKDOWN SWITCH ${this.eeSwitchesFlipped}/3`, 'FIND ALL 3 SWITCHES TO TRIGGER PROTOCOL OMEGA', 2.4);
         this.hud.pushFeed(`LOCKDOWN OVERRIDE ${this.eeSwitchesFlipped}/3`, 'gold');
@@ -943,9 +1029,12 @@ export class FpsGame {
     if (inter.kind === 'crate') {
       const ownedIds = new Set(this.weapons.map((w) => w.id));
       const pool = CRATE_WEAPONS.filter((id) => !ownedIds.has(id));
-      const pick = pool.length > 0
-        ? pool[Math.floor(Math.random() * pool.length)]
-        : CRATE_WEAPONS[Math.floor(Math.random() * CRATE_WEAPONS.length)];
+      const jackpot = !ownedIds.has('ionizer9000') && Math.random() < 0.18;
+      const pick = jackpot
+        ? 'ionizer9000'
+        : pool.length > 0
+          ? pool[Math.floor(Math.random() * pool.length)]
+          : CRATE_WEAPONS[Math.floor(Math.random() * CRATE_WEAPONS.length)];
       this.clinic.triggerCrateRoll(inter.id, 2.2);
       fpsAudio.playCrateRoll();
       fpsHaptics.medium();
@@ -1018,6 +1107,8 @@ export class FpsGame {
     this.fireCooldown = (def.fireIntervalMs / 1000) * rofMult;
     this.viewModel.triggerRecoil(w.id);
     this.cameraShake = Math.max(this.cameraShake, w.id === 'bleachSoaker' ? 0.045 : 0.028);
+    this.recoilPitchKick = Math.min(0.055, this.recoilPitchKick + (w.id === 'bleachSoaker' || w.id === 'gelLauncher' ? 0.018 : 0.0085));
+    this.fovPunch = Math.min(4.0, this.fovPunch + (w.id === 'bleachSoaker' || w.id === 'ionizer9000' ? 1.8 : 0.9));
     fpsAudio.playWeaponFire(w.id, w.tier);
     fpsHaptics.light(85);
 
@@ -1092,6 +1183,53 @@ export class FpsGame {
       return;
     }
 
+    if (w.id === 'ionizer9000') {
+      const hits = this.findGermsInRay(this.camera.position, forward, rangeM, 0.55, 1);
+      const primaryPoint = hits.length > 0
+        ? hits[0].point
+        : this.camera.position.clone().addScaledVector(forward, rangeM);
+      this.particles.spawnBeam(muzzle, primaryPoint, 0xe879f9, 0.045, 0.14);
+      this.particles.spawnBeam(muzzle, primaryPoint, 0x22d3ee, 0.02, 0.12);
+
+      if (hits.length > 0) {
+        const primary = hits[0].germ;
+        const arcTargets: Array<{ germ: Germ3D; point: THREE.Vector3; isCrit: boolean }> = [
+          { germ: primary, point: hits[0].point, isCrit: hits[0].isCrit },
+        ];
+        const center = new THREE.Vector3(primary.position.x, primary.position.y + primary.hitHeight * 0.58, primary.position.z);
+        for (const candidate of this.enemies.enemies) {
+          if (!candidate.alive || candidate.uid === primary.uid || arcTargets.length >= 4) continue;
+          if (candidate.position.distanceTo(primary.position) <= 3.8) {
+            const cPt = new THREE.Vector3(candidate.position.x, candidate.position.y + candidate.hitHeight * 0.58, candidate.position.z);
+            this.particles.spawnBeam(center, cPt, 0x22d3ee, 0.028, 0.15);
+            arcTargets.push({ germ: candidate, point: cPt, isCrit: false });
+          }
+        }
+        this.particles.spawnShockwave(primary.position, 0xe879f9, 3.8, 0.25);
+
+        for (const t of arcTargets) {
+          if (t.germ.def.id === 'methicillin' && t.germ.adaptedWeaponId) {
+            t.germ.adaptedWeaponId = null;
+            if (t.germ.mrsaShieldMesh) t.germ.mrsaShieldMesh.visible = false;
+          }
+          const res = this.enemies.damageGerm(
+            t.germ,
+            def.damage * 3.2 * this.getBossMult(t.germ, t.isCrit),
+            w.id,
+            forward,
+            def.knockback,
+            true,
+            this.elapsed,
+            t.isCrit,
+          );
+          this.particles.spawnBurst(t.point, 0xf0abfc, 8, 0.3);
+          this.onHitFeedback(res.killed, res.crit, t.point, res.dealt, res.blocked);
+          if (res.killed) this.handleGermKilled(t.germ, res.crit);
+        }
+      }
+      return;
+    }
+
     if (w.id === 'uvWand') {
       const maxTargets = (def.pierce ?? 3) + 1;
       const hits = this.findGermsInRay(this.camera.position, forward, rangeM, 0.42, maxTargets);
@@ -1141,12 +1279,14 @@ export class FpsGame {
       : this.camera.position.clone().addScaledVector(forward, Math.min(rangeM, 14));
     this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
 
+    const round1SquirtBoost = w.id === 'squirtBottle' && this.round === 1 ? 1.35 : 1.0;
     for (const h of hits) {
       const eff = def.effectiveness[h.germ.def.tag] ?? 1;
       const pelletMult = Math.max(1, def.dropletsPerShot * 0.72);
+      this.trackBossWeaponHit(h.germ, w.id);
       const res = this.enemies.damageGerm(
         h.germ,
-        def.damage * pelletMult * eff * this.getBossMult(h.germ, h.isCrit),
+        def.damage * pelletMult * eff * round1SquirtBoost * this.getBossMult(h.germ, h.isCrit),
         w.id,
         forward,
         def.knockback,
@@ -1154,6 +1294,13 @@ export class FpsGame {
         this.elapsed,
         h.isCrit,
       );
+      if (h.germ.def.id === 'diamond' && h.germ.tractorActiveTimer > 0) {
+        h.germ.tractorDamageTaken += res.dealt;
+        if (h.germ.tractorDamageTaken >= 35) {
+          h.germ.tractorActiveTimer = 0;
+          this.hud.pushFeed('MANDATORY MEETING INTERRUPTED!', 'mint');
+        }
+      }
       this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : 8, 0.28);
       this.onHitFeedback(res.killed, res.crit, h.point, res.dealt, res.blocked);
       if (res.killed) this.handleGermKilled(h.germ, res.crit);
@@ -1171,13 +1318,13 @@ export class FpsGame {
     for (const g of this.enemies.enemies) {
       if (!g.alive) continue;
       // Check against enemy vertical capsule (head at ~0.82*hitHeight, torso at ~0.52*hitHeight)
-      const center = new THREE.Vector3(g.position.x, g.hitHeight * 0.62, g.position.z);
+      const center = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.62, g.position.z);
       const toCenter = center.clone().sub(origin);
       const proj = toCenter.dot(dir);
       if (proj < 0.2 || proj > maxDist) continue;
       const closest = origin.clone().addScaledVector(dir, proj);
       const horizDist = Math.hypot(closest.x - g.position.x, closest.z - g.position.z);
-      const inVert = closest.y >= 0.05 && closest.y <= g.hitHeight + 0.22;
+      const inVert = closest.y >= g.position.y + 0.05 && closest.y <= g.position.y + g.hitHeight + 0.22;
       const hitRad = g.radius + extraRadius;
 
       if (inVert && horizDist <= hitRad) {
@@ -1185,7 +1332,7 @@ export class FpsGame {
         const checkX = g.breachState !== 'chasing' && g.window ? g.window.insidePos.x : g.position.x;
         const checkZ = g.breachState !== 'chasing' && g.window ? g.window.insidePos.z : g.position.z;
         if (hasLineOfSightXZ(origin.x, origin.z, checkX, checkZ, this.clinic.colliders)) {
-          const isCrit = closest.y >= g.hitHeight * 0.72;
+          const isCrit = closest.y >= g.position.y + g.hitHeight * 0.72;
           results.push({ germ: g, dist: proj, point: closest, isCrit });
         }
       }
@@ -1221,16 +1368,17 @@ export class FpsGame {
     }
   }
 
-  private handleGermKilled(germ: Germ3D, wasHeadshot = false): void {
+  private handleGermKilled(germ: Germ3D, wasHeadshot = false, wasMelee = false): void {
     this.kills++;
     this.streak++;
     this.bestStreak = Math.max(this.bestStreak, this.streak);
     this.streakTimer = 4.2;
+    this.fovPunch = Math.min(4.5, this.fovPunch + (wasMelee ? 2.4 : 1.4));
 
-    const doubleMult = this.doubleCopaysTimer > 0 ? 2 : 1;
-    const baseKillCopays = germ.def.boss ? 250 : wasHeadshot ? 100 : 60;
-    const earnedCopays = baseKillCopays * doubleMult;
-    this.score += earnedCopays;
+    const doubleMult = (this.doubleCopaysTimer > 0 ? 2 : 1) * (this.isDailyShift('fluSeason') ? 1.25 : 1);
+    const baseKillCopays = germ.def.boss ? 250 : wasMelee ? 130 : wasHeadshot ? 100 : 60;
+    const earnedCopays = Math.round(baseKillCopays * doubleMult);
+    this.score += Math.round(earnedCopays * this.getScoreMult());
     this.copays += earnedCopays;
     this.hud.popCopays(earnedCopays);
     const purgeGain = 0.085 * (this.ownedPerks.has('statShot') ? 2.0 : 1.0);
@@ -1238,6 +1386,8 @@ export class FpsGame {
 
     if (germ.def.boss) {
       this.hud.pushFeed(`ELIMINATED ${germ.def.name.toUpperCase()} +$${earnedCopays}`, 'gold');
+    } else if (wasMelee) {
+      this.hud.pushFeed(`SANITIZING WIPE KILL +$${earnedCopays}`, 'gold');
     } else if (wasHeadshot) {
       this.hud.pushFeed(`HEADSHOT +$${earnedCopays}`, 'gold');
     } else if (this.streak === 5 || this.streak === 10 || this.streak % 15 === 0) {
@@ -1250,7 +1400,7 @@ export class FpsGame {
       if (dropped) fpsAudio.playSpatialPowerUpSpawn(dropped.position);
     }
 
-    const center = new THREE.Vector3(germ.position.x, germ.hitHeight * 0.55, germ.position.z);
+    const center = new THREE.Vector3(germ.position.x, germ.position.y + germ.hitHeight * 0.55, germ.position.z);
     this.particles.spawnBurst(center, germ.def.color, germ.def.boss ? 36 : 16, germ.def.boss ? 1.0 : 0.48);
     if (germ.breachState === 'chasing') {
       this.particles.spawnSplatter(germ.position, germ.def.color, germ.def.boss ? 1.9 : Math.max(0.7, germ.radius * 2.0));
@@ -1260,11 +1410,9 @@ export class FpsGame {
       const hpScale = (1 + (this.round - 1) * 0.12) * DIFFICULTY_CFG[this.difficulty].hpMult;
       for (let i = 0; i < germ.def.splitInto.count; i++) {
         const ang = (i / germ.def.splitInto.count) * Math.PI * 2;
-        const spawnPos = new THREE.Vector3(
-          germ.position.x + Math.cos(ang) * 0.8,
-          0,
-          germ.position.z + Math.sin(ang) * 0.8,
-        );
+        const sx = germ.position.x + Math.cos(ang) * 0.8;
+        const sz = germ.position.z + Math.sin(ang) * 0.8;
+        const spawnPos = new THREE.Vector3(sx, this.clinic.getFloorHeightAt(sx, sz), sz);
         this.enemies.spawn(germ.def.splitInto.id, spawnPos, hpScale, null);
       }
     }
@@ -1355,14 +1503,21 @@ export class FpsGame {
       this.isFiring = false;
       this.isAds = false;
       fpsAudio.setAmbienceActive(false);
+      fpsAudio.updateMusic(0, 'off');
       clearShiftCheckpoint();
-      const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak);
+      const cmeEarned = Math.max(1, this.round * 2 + Math.floor(this.kills / 10));
+      const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak, cmeEarned);
       if (document.pointerLockElement) document.exitPointerLock();
       this.hud.showGameOver(this.lastDeathNote, this.round, this.kills, this.score, this.bestStreak, {
         isNewBestScore: rec.isNewBestScore,
         isNewBestRound: rec.isNewBestRound,
         bestRound: rec.stats.bestRound,
         bestScore: rec.stats.bestScore,
+        cmeEarned,
+        totalCme: rec.stats.cmeCredits,
+        difficulty: this.difficulty,
+        palName: PAL_NAMES[this.palId] ?? 'Eugene',
+        mode: this.isDailyShift('fluSeason') ? 'fluSeason' : 'standard',
       });
     }
   }
@@ -1444,7 +1599,7 @@ export class FpsGame {
 
     for (const g of this.enemies.enemies) {
       if (!g.alive) continue;
-      const target = new THREE.Vector3(g.position.x, g.hitHeight * 0.72, g.position.z);
+      const target = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.72, g.position.z);
       const toTarget = target.sub(this.camera.position);
       const dist = toTarget.length();
       if (dist < 0.8 || dist > maxDist) continue;
@@ -1460,7 +1615,7 @@ export class FpsGame {
 
     const dx = bestGerm.position.x - this.playerPos.x;
     const dz = bestGerm.position.z - this.playerPos.z;
-    const dy = bestGerm.hitHeight * 0.72 - this.playerPos.y;
+    const dy = bestGerm.position.y + bestGerm.hitHeight * 0.72 - this.playerPos.y;
     const horizDist = Math.max(0.01, Math.hypot(dx, dz));
     const desiredYaw = Math.atan2(-dx, -dz);
     const desiredPitch = THREE.MathUtils.clamp(Math.atan2(dy, horizDist), -1.1, 1.1);
@@ -1515,14 +1670,20 @@ export class FpsGame {
     const isSprinting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
       && forwardIn > 0.2 && !this.isAds;
 
+    this.toxicTickTimer = Math.max(0, this.toxicTickTimer - dt);
     let puddleSlow = 1.0;
     for (const pud of this.particles.puddles) {
       if (pud.isFriendly) continue;
       const dx = this.playerPos.x - pud.position.x;
       const dz = this.playerPos.z - pud.position.z;
-      if (dx * dx + dz * dz <= pud.radius * pud.radius) {
+      const dy = Math.abs(this.playerPos.y - PLAYER_EYE_HEIGHT - pud.position.y);
+      if (dy < 1.5 && dx * dx + dz * dz <= pud.radius * pud.radius) {
         puddleSlow = Math.min(puddleSlow, pud.slowFactor);
         this.mucusFlash = Math.max(this.mucusFlash, 0.35);
+        if (pud.dps > 0 && this.toxicTickTimer <= 0) {
+          this.toxicTickTimer = 0.5;
+          this.applyPlayerDamage(pud.dps * 0.5, 'Inhaled Patient Zero toxic cough cloud.', true, pud.position);
+        }
       }
     }
 
@@ -1541,19 +1702,26 @@ export class FpsGame {
     this.playerPos.x += this.playerVelXZ.x * dt;
     this.playerPos.z += this.playerVelXZ.y * dt;
 
+    const jumpVel = this.isDailyShift('fullMoon') ? 4.9 * 1.35 : 4.9;
     if (this.keys.has('Space') && this.grounded) {
-      this.playerVelY = 4.9;
+      this.playerVelY = jumpVel;
       this.grounded = false;
     }
     this.playerVelY -= 16.5 * dt;
     this.playerPos.y += this.playerVelY * dt;
-    if (this.playerPos.y <= PLAYER_EYE_HEIGHT) {
-      this.playerPos.y = PLAYER_EYE_HEIGHT;
+
+    resolveCircleColliders(this.playerPos, 0.44, this.clinic.colliders);
+
+    const floorY = this.clinic.getFloorHeightAt(this.playerPos.x, this.playerPos.z);
+    const eyeFloor = floorY + PLAYER_EYE_HEIGHT;
+    if (this.grounded && eyeFloor > this.playerPos.y && eyeFloor - this.playerPos.y < 0.78) {
+      this.playerPos.y = eyeFloor;
+    }
+    if (this.playerPos.y <= eyeFloor) {
+      this.playerPos.y = eyeFloor;
       this.playerVelY = 0;
       this.grounded = true;
     }
-
-    resolveCircleColliders(this.playerPos, 0.44, this.clinic.colliders);
 
     fpsAudio.updateListener(this.playerPos, this.playerYaw, this.playerPitch);
     const horizSpeed = this.playerVelXZ.length();
@@ -1634,6 +1802,7 @@ export class FpsGame {
     const targetLocked = this.findGermsInRay(this.camera.position, forwardAim, activeRangeM, 0.46, 1).length > 0;
     const wantsAutoFire = Boolean(this.autoFireEnabled && activeW && !this.isFiring && !this.isReloading && targetLocked);
 
+    this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if ((this.isFiring || wantsAutoFire) && this.fireCooldown <= 0) {
       this.fireActiveWeapon();
@@ -1655,7 +1824,7 @@ export class FpsGame {
           const hpScale = (1 + (this.round - 1) * 0.16) * DIFFICULTY_CFG[this.difficulty].hpMult;
           this.enemies.spawn(nextId, chosen.outsidePos, hpScale, chosen);
         }
-        this.spawnTimer = Math.max(0.75, 2.3 - this.round * 0.1);
+        this.spawnTimer = Math.max(0.58, 1.45 - (this.round - 1) * 0.1);
       }
     } else if (this.enemies.enemies.length === 0) {
       if (this.betweenRoundTimer <= 0) {
@@ -1708,12 +1877,14 @@ export class FpsGame {
     }
 
     const activeBoss = this.enemies.enemies.find((e) => e.alive && e.def.boss) ?? null;
+    fpsAudio.updateMusic(dt, activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic');
     this.clinic.update(dt, this.elapsed, Boolean(activeBoss), this.isSwarmRound);
     this.powerups.update(dt, this.elapsed, this.playerPos, (kind, pos) => this.handlePowerUpCollected(kind, pos));
-    this.particles.update(dt, (p) => this.handleProjectileImpact(p));
+    this.particles.update(dt, (p) => this.handleProjectileImpact(p), this.clinic.getFloorHeightAt);
     this.updateDecoy(dt);
     this.updateClinicTraps(dt);
     this.updateScribeDrone(dt);
+    this.updateBossMechanics(dt);
 
     this.enemies.update(
       dt,
@@ -1725,10 +1896,15 @@ export class FpsGame {
       (killedGerm) => this.handleGermKilled(killedGerm, false),
       (win) => fpsAudio.playBoardRip(win.breachPos),
       this.activeDecoy?.landed ? this.activeDecoy.pos : null,
+      this.clinic.unlockedRooms,
+      this.clinic.getFloorHeightAt,
+      this.isDailyShift('fluSeason') ? 1.3 : 1.0,
     );
     this.dustPoints.rotation.y = this.elapsed * 0.015;
 
-    const targetFov = this.isAds ? 56 : isSprinting ? 79 : 74;
+    this.recoilPitchKick = THREE.MathUtils.lerp(this.recoilPitchKick, 0, Math.min(1, dt * 15));
+    this.fovPunch = THREE.MathUtils.lerp(this.fovPunch, 0, Math.min(1, dt * 12));
+    const targetFov = (this.isAds ? 56 : isSprinting ? 79 : 74) + this.fovPunch;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
       this.camera.updateProjectionMatrix();
@@ -1741,7 +1917,7 @@ export class FpsGame {
     this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y + shakeY, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.playerYaw;
-    this.camera.rotation.x = this.playerPitch;
+    this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick, -1.25, 1.25);
 
     const reloadProg = this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0;
     this.viewModel.update(dt, inputLen, isSprinting, this.isAds, this.isReloading, reloadProg);
@@ -2047,6 +2223,129 @@ export class FpsGame {
     );
     this.onHitFeedback(res.killed, false, targetPos, res.dealt, res.blocked);
     if (res.killed) this.handleGermKilled(best, false);
+  }
+
+  private trackBossWeaponHit(germ: Germ3D, weaponId: string): void {
+    if (germ.def.id !== 'methicillin') return;
+    if (germ.adaptedWeaponId && weaponId !== germ.adaptedWeaponId) {
+      germ.adaptedWeaponId = null;
+      if (germ.mrsaShieldMesh) germ.mrsaShieldMesh.visible = false;
+      this.hud.pushFeed('MRSA SHIELD BROKEN BY WEAPON SWAP!', 'mint');
+      return;
+    }
+    const prev = this.weaponHitCounts.get(weaponId) ?? 0;
+    const next = prev + 1;
+    this.weaponHitCounts.set(weaponId, next);
+    if (!germ.adaptedWeaponId && next >= 5) {
+      germ.adaptedWeaponId = weaponId;
+      if (germ.mrsaShieldMesh) germ.mrsaShieldMesh.visible = true;
+      fpsAudio.playShieldAdapt();
+      this.hud.pushFeed('METHICILLIN ADAPTED — SWAP WEAPON!', 'crimson');
+    }
+  }
+
+  private updateBossMechanics(dt: number): void {
+    let fluH: Germ3D | null = null;
+    let fluN: Germ3D | null = null;
+
+    for (const g of this.enemies.enemies) {
+      if (!g.alive || !g.def.boss || g.breachState !== 'chasing') continue;
+
+      // Crystal: Mandatory Meeting crimson tractor beam + Write-Up orbs
+      if (g.def.id === 'diamond') {
+        if (g.tractorActiveTimer > 0) {
+          g.tractorActiveTimer -= dt;
+          const bossEye = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.72, g.position.z);
+          const playerChest = new THREE.Vector3(this.playerPos.x, this.playerPos.y - 0.35, this.playerPos.z);
+          this.particles.spawnBeam(bossEye, playerChest, 0xef4444, 0.04, 0.08);
+          const pullDir = bossEye.clone().sub(this.playerPos).setY(0);
+          const pullDist = pullDir.length();
+          if (pullDist > 1.8) {
+            pullDir.divideScalar(pullDist);
+            this.playerPos.addScaledVector(pullDir, 2.4 * dt);
+            resolveCircleColliders(this.playerPos, 0.44, this.clinic.colliders);
+          }
+        } else {
+          g.bossAbilityTimer -= dt;
+          if (g.bossAbilityTimer <= 0 && g.position.distanceTo(this.playerPos) < 16) {
+            g.tractorActiveTimer = 2.8;
+            g.tractorDamageTaken = 0;
+            g.bossAbilityTimer = 9.0;
+            fpsAudio.playTractorBeam();
+            this.hud.pushFeed('MANDATORY MEETING! SHOOT CRYSTAL TO BREAK!', 'crimson');
+          }
+        }
+        g.bossSecondaryTimer -= dt;
+        if (g.bossSecondaryTimer <= 0) {
+          g.bossSecondaryTimer = 5.5;
+          const origin = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.7, g.position.z);
+          const dir = this.playerPos.clone().sub(origin).normalize();
+          for (const spread of [-0.14, 0.14]) {
+            const vel = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread).multiplyScalar(10.5);
+            vel.y += 2.2;
+            this.particles.spawnProjectile(
+              {
+                pos: origin.clone(),
+                vel,
+                isFriendly: false,
+                damage: 14,
+                blastRadius: 1.0,
+                puddleRadius: 1.0,
+                puddleMs: 2200,
+                puddleDps: 0,
+                puddleSlow: 0.7,
+              },
+              0xf43f5e,
+              0.15,
+            );
+          }
+        }
+      }
+
+      if (g.def.id === 'fluH') fluH = g;
+      if (g.def.id === 'fluN') fluN = g;
+
+      // Patient Zero: Toxic cough clouds + Viral Sprinter summons
+      if (g.def.id === 'patientZero') {
+        g.bossAbilityTimer -= dt;
+        if (g.bossAbilityTimer <= 0) {
+          g.bossAbilityTimer = 6.5;
+          this.particles.spawnPuddle(g.position, 2.8, 0x84cc16, 6.0, false, 9, 0.65);
+          this.particles.spawnShockwave(g.position, 0x84cc16, 3.2, 0.35);
+        }
+        g.bossSecondaryTimer -= dt;
+        if (g.bossSecondaryTimer <= 0 && this.enemies.enemies.length < 22) {
+          g.bossSecondaryTimer = 11.0;
+          const hpScale = (1 + (this.round - 1) * 0.14) * DIFFICULTY_CFG[this.difficulty].hpMult;
+          for (const ang of [-1.2, 1.2]) {
+            const sx = g.position.x + Math.cos(ang) * 1.1;
+            const sz = g.position.z + Math.sin(ang) * 1.1;
+            this.enemies.spawn('sprinter', new THREE.Vector3(sx, this.clinic.getFloorHeightAt(sx, sz), sz), hpScale, null);
+          }
+          this.hud.pushFeed('PATIENT ZERO SUMMONED VIRAL SPRINTERS!', 'crimson');
+        }
+      }
+    }
+
+    // Influenza Twins: Damaging glowing tether beam when within 14m
+    if (fluH && fluN) {
+      const distTwins = fluH.position.distanceTo(fluN.position);
+      if (distTwins <= 14.0) {
+        const a = new THREE.Vector3(fluH.position.x, fluH.position.y + 1.1, fluH.position.z);
+        const b = new THREE.Vector3(fluN.position.x, fluN.position.y + 1.1, fluN.position.z);
+        this.particles.spawnBeam(a, b, 0x38bdf8, 0.055, 0.08);
+        const ab = b.clone().sub(a);
+        const abLenSq = ab.lengthSq();
+        if (abLenSq > 0.01) {
+          const t = THREE.MathUtils.clamp(this.playerPos.clone().sub(a).dot(ab) / abLenSq, 0, 1);
+          const closest = a.clone().addScaledVector(ab, t);
+          if (closest.distanceTo(this.playerPos) < 1.05 && this.toxicTickTimer <= 0) {
+            this.toxicTickTimer = 0.45;
+            this.applyPlayerDamage(12, 'Shocked by the Influenza Twins tether beam.', false, closest);
+          }
+        }
+      }
+    }
   }
 
   private updateTitleCamera(dt: number): void {

@@ -17,6 +17,17 @@ export interface Germ3D {
   nucleus?: THREE.Object3D;
   bodyMat: THREE.MeshStandardMaterial;
   orbitGroup?: THREE.Group;
+  hpBarGroup: THREE.Group;
+  hpFillMesh: THREE.Mesh;
+  hpFillMat: THREE.MeshBasicMaterial;
+  mrsaShieldMesh?: THREE.Mesh;
+  adaptedWeaponId: string | null;
+  bossAbilityTimer: number;
+  bossSecondaryTimer: number;
+  tractorActiveTimer: number;
+  tractorDamageTaken: number;
+  navPath: Array<{ x: number; z: number }>;
+  navTimer: number;
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   yaw: number;
@@ -81,7 +92,7 @@ export class EnemyManager {
 
     const rig = this.buildMicrobeRig(def, radius, hitHeight, bodyMat);
     const startPos = window ? window.outsidePos.clone() : pos.clone();
-    rig.root.position.set(startPos.x, 0, startPos.z);
+    rig.root.position.set(startPos.x, startPos.y, startPos.z);
     this.scene.add(rig.root);
 
     const maxHp = Math.round(def.hp * roundScale);
@@ -96,7 +107,18 @@ export class EnemyManager {
       nucleus: rig.nucleus,
       bodyMat,
       orbitGroup: rig.orbitGroup,
-      position: new THREE.Vector3(startPos.x, 0, startPos.z),
+      hpBarGroup: rig.hpBarGroup,
+      hpFillMesh: rig.hpFillMesh,
+      hpFillMat: rig.hpFillMat,
+      mrsaShieldMesh: rig.mrsaShieldMesh,
+      adaptedWeaponId: null,
+      bossAbilityTimer: def.boss ? 4.5 : 0,
+      bossSecondaryTimer: def.boss ? 7.5 : 0,
+      tractorActiveTimer: 0,
+      tractorDamageTaken: 0,
+      navPath: [],
+      navTimer: 0,
+      position: new THREE.Vector3(startPos.x, startPos.y, startPos.z),
       velocity: new THREE.Vector3(),
       yaw: window ? Math.atan2(window.normal.x, window.normal.z) : 0,
       hp: maxHp,
@@ -145,6 +167,10 @@ export class EnemyManager {
     pili: THREE.Object3D[];
     nucleus?: THREE.Object3D;
     orbitGroup?: THREE.Group;
+    hpBarGroup: THREE.Group;
+    hpFillMesh: THREE.Mesh;
+    hpFillMat: THREE.MeshBasicMaterial;
+    mrsaShieldMesh?: THREE.Mesh;
   } {
     const root = new THREE.Group();
     const bodyGroup = new THREE.Group();
@@ -424,7 +450,8 @@ export class EnemyManager {
       }
     }
 
-    // ─── 5. BOSS VIRULENCE ORBIT & FLOOR AURA ───
+    // ─── 5. BOSS VIRULENCE ORBIT, FLOOR AURA & METHICILLIN MRSA SHIELD ───
+    let mrsaShieldMesh: THREE.Mesh | undefined;
     if (def.boss) {
       orbitGroup = new THREE.Group();
       const shardMat = new THREE.MeshStandardMaterial({ color: 0xfda4af, emissive: 0xe11d48, emissiveIntensity: 1.5 });
@@ -443,9 +470,42 @@ export class EnemyManager {
       aura.rotation.x = -Math.PI / 2;
       aura.position.y = 0.025;
       root.add(aura);
+
+      if (def.id === 'methicillin') {
+        mrsaShieldMesh = new THREE.Mesh(
+          new THREE.TorusGeometry(radius * 1.38, 0.055, 8, 28),
+          new THREE.MeshStandardMaterial({
+            color: 0xfacc15,
+            emissive: 0xeab308,
+            emissiveIntensity: 2.2,
+            transparent: true,
+            opacity: 0.9,
+          }),
+        );
+        mrsaShieldMesh.rotation.x = Math.PI / 2;
+        mrsaShieldMesh.visible = false;
+        coreGroup.add(mrsaShieldMesh);
+      }
     }
 
-    return { root, bodyGroup, coreGroup, tendrils, pili, nucleus, orbitGroup };
+    // ─── 6. WORLD-SPACE BILLBOARDED 3D HP BAR ───
+    const hpBarGroup = new THREE.Group();
+    hpBarGroup.position.set(0, hitHeight + 0.34, 0);
+    const barW = def.boss ? 1.35 : 0.78;
+    const barH = def.boss ? 0.11 : 0.075;
+    const hpBg = new THREE.Mesh(
+      new THREE.PlaneGeometry(barW + 0.05, barH + 0.04),
+      new THREE.MeshBasicMaterial({ color: 0x091319, transparent: true, opacity: 0.82, side: THREE.DoubleSide }),
+    );
+    hpBarGroup.add(hpBg);
+    const hpFillMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide });
+    const hpFillMesh = new THREE.Mesh(new THREE.PlaneGeometry(barW, barH), hpFillMat);
+    hpFillMesh.position.z = 0.005;
+    hpBarGroup.add(hpFillMesh);
+    hpBarGroup.visible = Boolean(def.boss || def.hp >= 40);
+    root.add(hpBarGroup);
+
+    return { root, bodyGroup, coreGroup, tendrils, pili, nucleus, orbitGroup, hpBarGroup, hpFillMesh, hpFillMat, mrsaShieldMesh };
   }
 
   public damageGerm(
@@ -477,6 +537,11 @@ export class EnemyManager {
         mult *= germ.def.armor.back;
         crit = true;
       }
+    }
+
+    if (germ.def.id === 'methicillin' && germ.adaptedWeaponId && weaponTag === germ.adaptedWeaponId && !piercesArmor) {
+      mult *= 0.5;
+      blocked = true;
     }
 
     if (crit) mult *= 1.65; // Crisp nucleus critical hit multiplier!
@@ -523,7 +588,13 @@ export class EnemyManager {
     onGermKilledByDot: (germ: Germ3D) => void,
     onBoardRipped?: (window: WindowBarricade) => void,
     decoyPos?: THREE.Vector3 | null,
+    unlockedRooms?: Set<string>,
+    getFloorHeightAt?: (x: number, z: number) => number,
+    speedMult = 1.0,
   ): void {
+    const roomsOpen = unlockedRooms ?? new Set<string>(['waiting']);
+    const floorAt = getFloorHeightAt ?? (() => 0);
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const g = this.enemies[i];
       if (!g.alive) continue;
@@ -531,10 +602,25 @@ export class EnemyManager {
       g.animPhase += dt * (g.def.speed * 0.062 + 2.2);
       if (g.staggerTimer > 0) g.staggerTimer = Math.max(0, g.staggerTimer - dt);
       if (g.orbitGroup) g.orbitGroup.rotation.y = nowSec * 1.8;
+      if (g.mrsaShieldMesh && g.mrsaShieldMesh.visible) {
+        g.mrsaShieldMesh.rotation.z = nowSec * 2.6;
+      }
       if (g.nucleus) {
         g.nucleus.rotation.y = nowSec * 2.4;
         const pulse = 1 + Math.sin(nowSec * 6 + g.uid) * 0.08;
         g.nucleus.scale.setScalar(pulse);
+      }
+
+      // World-space billboarded HP bar update
+      const isBossOrElite = Boolean(g.def.boss || g.def.hp >= 40);
+      const hpRatio = Math.max(0, Math.min(1, g.hp / Math.max(1, g.maxHp)));
+      g.hpBarGroup.visible = isBossOrElite || hpRatio < 0.999;
+      if (g.hpBarGroup.visible) {
+        const barW = g.def.boss ? 1.35 : 0.78;
+        g.hpFillMesh.scale.x = Math.max(0.001, hpRatio);
+        g.hpFillMesh.position.x = -barW * (1 - hpRatio) * 0.5;
+        g.hpFillMat.color.setHex(hpRatio > 0.55 ? 0x22c55e : hpRatio > 0.25 ? 0xf59e0b : 0xef4444);
+        g.hpBarGroup.rotation.y = Math.atan2(playerPos.x - g.position.x, playerPos.z - g.position.z);
       }
 
       if (g.hitFlash > 0) {
@@ -562,7 +648,7 @@ export class EnemyManager {
       if (!g.alive) continue;
 
       const staggerSlow = g.staggerTimer > 0 ? 0.35 : 1.0;
-      const speedMps = g.def.speed * PX_TO_M * 0.88 * (nowSec < g.slowUntil ? g.slowFactor : 1) * staggerSlow;
+      const speedMps = g.def.speed * PX_TO_M * 0.88 * speedMult * (nowSec < g.slowUntil ? g.slowFactor : 1) * staggerSlow;
       if (nowSec >= g.slowUntil) g.slowFactor = 1;
 
       const isFlipped = nowSec < g.flippedUntil;
@@ -616,9 +702,35 @@ export class EnemyManager {
 
       const luredToDecoy = Boolean(decoyPos && g.position.distanceToSquared(decoyPos) <= 9.5 * 9.5);
       const chaseTarget = luredToDecoy && decoyPos ? decoyPos : playerPos;
-      const toPlayer = new THREE.Vector3(chaseTarget.x - g.position.x, 0, chaseTarget.z - g.position.z);
-      const dist = toPlayer.length();
-      const dirToPlayer = dist > 0.001 ? toPlayer.clone().divideScalar(dist) : new THREE.Vector3(0, 0, 1);
+      const targetFloorY = floorAt(chaseTarget.x, chaseTarget.z);
+      const directDist = Math.hypot(chaseTarget.x - g.position.x, chaseTarget.z - g.position.z);
+      const needsWaypoints =
+        !hasLineOfSightXZ(g.position.x, g.position.z, chaseTarget.x, chaseTarget.z, colliders) ||
+        Math.abs(g.position.y - targetFloorY) > 1.1;
+
+      let steerX = chaseTarget.x;
+      let steerZ = chaseTarget.z;
+      g.navTimer -= dt;
+      if (needsWaypoints) {
+        if (g.navTimer <= 0 || g.navPath.length === 0) {
+          g.navPath = computeClinicPath(g.position.x, g.position.z, chaseTarget.x, chaseTarget.z, roomsOpen);
+          g.navTimer = 0.35;
+        }
+        while (g.navPath.length > 0 && Math.hypot(g.navPath[0].x - g.position.x, g.navPath[0].z - g.position.z) < 0.85) {
+          g.navPath.shift();
+        }
+        if (g.navPath.length > 0) {
+          steerX = g.navPath[0].x;
+          steerZ = g.navPath[0].z;
+        }
+      } else {
+        g.navPath.length = 0;
+      }
+
+      const toSteer = new THREE.Vector3(steerX - g.position.x, 0, steerZ - g.position.z);
+      const steerDist = toSteer.length();
+      const dirToPlayer = steerDist > 0.001 ? toSteer.clone().divideScalar(steerDist) : new THREE.Vector3(0, 0, 1);
+      const dist = directDist;
 
       const desiredYaw = Math.atan2(dirToPlayer.x, dirToPlayer.z);
       if (!isFlipped && !isStunned) {
@@ -737,10 +849,13 @@ export class EnemyManager {
         }
       }
 
+      g.position.y = floorAt(g.position.x, g.position.z);
+
       g.attackCooldown = Math.max(0, g.attackCooldown - dt);
       if (!isFlipped && !isStunned && !luredToDecoy && g.attackCooldown <= 0) {
         const hitDist = g.radius + 0.62;
-        if (dist <= hitDist) {
+        const vertDelta = Math.abs(g.position.y - (playerPos.y - 1.66));
+        if (dist <= hitDist && vertDelta < 1.8) {
           const dmg = g.chargeTime > 0 && g.def.charge ? g.def.charge.damage : g.def.contactDamage;
           onPlayerHit(dmg, g.position, false);
           g.attackCooldown = 0.95;
@@ -754,7 +869,7 @@ export class EnemyManager {
 
   /** Organic skittering cilia, lashing anterior pili, membrane squash-stretch & visceral hit stagger. */
   private animateMicrobe(g: Germ3D, dt: number, tearing: boolean): void {
-    g.mesh.position.set(g.position.x, 0, g.position.z);
+    g.mesh.position.set(g.position.x, g.position.y, g.position.z);
 
     // Wriggling cilia / flagella tendrils touching the clinic floor
     for (let t = 0; t < g.tendrils.length; t++) {
@@ -866,4 +981,134 @@ export function hasLineOfSightXZ(
     if (tMax >= 0.02 && tMin <= 0.98) return false;
   }
   return true;
+}
+
+interface NavNode {
+  id: string;
+  x: number;
+  z: number;
+  roomId: string;
+}
+
+const NAV_NODES: NavNode[] = [
+  { id: 'wait_c', x: 7.6, z: 22.8, roomId: 'waiting' },
+  { id: 'wait_w', x: 2.0, z: 22.8, roomId: 'waiting' },
+  { id: 'door_upstairs', x: 0.0, z: 22.8, roomId: 'upstairs' },
+  { id: 'stairs_mid', x: -3.2, z: 22.8, roomId: 'upstairs' },
+  { id: 'upstairs_c', x: -9.4, z: 22.8, roomId: 'upstairs' },
+  { id: 'door_halls', x: 8.0, z: 17.5, roomId: 'halls' },
+  { id: 'halls_s', x: 8.0, z: 16.0, roomId: 'halls' },
+  { id: 'halls_w', x: 8.0, z: 12.2, roomId: 'halls' },
+  { id: 'door_west', x: 6.4, z: 12.2, roomId: 'westWing' },
+  { id: 'west_c', x: 3.6, z: 10.5, roomId: 'westWing' },
+  { id: 'halls_nw', x: 8.0, z: 8.2, roomId: 'halls' },
+  { id: 'halls_n', x: 16.0, z: 8.2, roomId: 'halls' },
+  { id: 'halls_e', x: 24.8, z: 12.4, roomId: 'halls' },
+  { id: 'halls_se', x: 24.8, z: 16.2, roomId: 'halls' },
+  { id: 'door_lab_w', x: 9.6, z: 12.4, roomId: 'lab' },
+  { id: 'lab_c', x: 16.4, z: 12.4, roomId: 'lab' },
+  { id: 'door_lab_e', x: 23.2, z: 12.4, roomId: 'lab' },
+  { id: 'door_examn_w', x: 11.6, z: 6.8, roomId: 'examNorth' },
+  { id: 'door_examn_e', x: 19.6, z: 6.8, roomId: 'examNorth' },
+  { id: 'examn_c', x: 14.5, z: 4.2, roomId: 'examNorth' },
+  { id: 'door_exame_n', x: 26.4, z: 5.4, roomId: 'examEast' },
+  { id: 'door_exame_s', x: 26.4, z: 13.6, roomId: 'examEast' },
+  { id: 'exame_c', x: 28.2, z: 9.2, roomId: 'examEast' },
+  { id: 'door_xray_s', x: 19.0, z: 24.8, roomId: 'xray' },
+  { id: 'door_xray_e', x: 24.8, z: 17.5, roomId: 'xray' },
+  { id: 'xray_c', x: 23.5, z: 22.8, roomId: 'xray' },
+];
+
+const NAV_EDGES: Array<[string, string]> = [
+  ['wait_c', 'wait_w'],
+  ['wait_w', 'door_upstairs'],
+  ['door_upstairs', 'stairs_mid'],
+  ['stairs_mid', 'upstairs_c'],
+  ['wait_c', 'door_halls'],
+  ['wait_c', 'door_xray_s'],
+  ['door_halls', 'halls_s'],
+  ['halls_s', 'halls_w'],
+  ['halls_w', 'halls_nw'],
+  ['halls_w', 'door_west'],
+  ['door_west', 'west_c'],
+  ['halls_w', 'door_lab_w'],
+  ['door_lab_w', 'lab_c'],
+  ['lab_c', 'door_lab_e'],
+  ['door_lab_e', 'halls_e'],
+  ['halls_nw', 'halls_n'],
+  ['halls_n', 'door_examn_w'],
+  ['halls_n', 'door_examn_e'],
+  ['door_examn_w', 'examn_c'],
+  ['door_examn_e', 'examn_c'],
+  ['halls_n', 'halls_e'],
+  ['halls_e', 'halls_se'],
+  ['halls_se', 'door_xray_e'],
+  ['halls_e', 'door_exame_n'],
+  ['halls_e', 'door_exame_s'],
+  ['door_exame_n', 'exame_c'],
+  ['door_exame_s', 'exame_c'],
+  ['door_xray_s', 'xray_c'],
+  ['door_xray_e', 'xray_c'],
+];
+
+const NAV_ADJ = new Map<string, string[]>();
+for (const n of NAV_NODES) NAV_ADJ.set(n.id, []);
+for (const [a, b] of NAV_EDGES) {
+  NAV_ADJ.get(a)?.push(b);
+  NAV_ADJ.get(b)?.push(a);
+}
+
+function nearestNavNode(x: number, z: number, unlockedRooms: Set<string>): NavNode {
+  let best = NAV_NODES[0];
+  let bestD2 = Infinity;
+  for (const n of NAV_NODES) {
+    if (!unlockedRooms.has(n.roomId)) continue;
+    const d2 = (n.x - x) ** 2 + (n.z - z) ** 2;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      best = n;
+    }
+  }
+  return best;
+}
+
+function computeClinicPath(
+  sx: number,
+  sz: number,
+  tx: number,
+  tz: number,
+  unlockedRooms: Set<string>,
+): Array<{ x: number; z: number }> {
+  const start = nearestNavNode(sx, sz, unlockedRooms);
+  const goal = nearestNavNode(tx, tz, unlockedRooms);
+  if (start.id === goal.id) return [{ x: tx, z: tz }];
+
+  const parent = new Map<string, string | null>([[start.id, null]]);
+  const queue: string[] = [start.id];
+  let found = false;
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur === goal.id) {
+      found = true;
+      break;
+    }
+    for (const nxt of NAV_ADJ.get(cur) ?? []) {
+      if (parent.has(nxt)) continue;
+      const node = NAV_NODES.find((n) => n.id === nxt);
+      if (!node || !unlockedRooms.has(node.roomId)) continue;
+      parent.set(nxt, cur);
+      queue.push(nxt);
+    }
+  }
+  if (!found) return [{ x: tx, z: tz }];
+
+  const path: Array<{ x: number; z: number }> = [];
+  let cur: string | null = goal.id;
+  while (cur) {
+    const node = NAV_NODES.find((n) => n.id === cur)!;
+    path.unshift({ x: node.x, z: node.z });
+    cur = parent.get(cur) ?? null;
+  }
+  path.push({ x: tx, z: tz });
+  return path;
 }

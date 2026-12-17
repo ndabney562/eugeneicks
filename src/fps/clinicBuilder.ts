@@ -137,6 +137,7 @@ export interface BuiltClinic {
   unlockRoom: (roomId: string) => void;
   triggerCrateRoll: (crateId: string, durationSec: number) => void;
   getRoomAt: (x: number, z: number) => ClinicRoomZone | null;
+  getFloorHeightAt: (x: number, z: number) => number;
   getActiveWindows: () => WindowBarricade[];
   resetBarricades: () => void;
   update: (dt: number, elapsed: number, bossActive: boolean, swarmActive?: boolean) => void;
@@ -158,6 +159,7 @@ const ROOM_ZONES: ClinicRoomZone[] = [
   { id: 'examNorth', name: 'Exam Wing (Rooms 1-4)', x: 0, z: 0, w: 23.2, h: 6.8, tint: 0xc5e8d9 },
   { id: 'examEast', name: 'Exam Wing (Rooms 5-7)', x: 26.4, z: 0, w: 7.6, h: 17.5, tint: 0xc5e8d9 },
   { id: 'xray', name: 'X-Ray Suite', x: 19.0, z: 17.5, w: 15.0, h: 10.5, tint: 0x9ab0bc },
+  { id: 'upstairs', name: 'Upstairs Breakroom & Records', x: -12.4, z: 16.0, w: 6.0, h: 11.6, tint: 0xd9e8d8 },
 ];
 
 function createChalkWallBuyTexture(title: string, cost: number, shape: 'soaker' | 'fogger' | 'uv' | 'launcher'): THREE.CanvasTexture {
@@ -297,8 +299,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     opacity: 0.65,
   });
 
-  // Helper: solid wall segment with collider
-  const addWall = (x1: number, z1: number, x2: number, z2: number, idPrefix = 'wall'): void => {
+  // Helper: solid wall segment with collider (supports elevated floors via baseY)
+  const addWallAtY = (x1: number, z1: number, x2: number, z2: number, baseY: number, idPrefix = 'wall'): void => {
     const minX = Math.min(x1, x2);
     const maxX = Math.max(x1, x2);
     const minZ = Math.min(z1, z2);
@@ -308,7 +310,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const cx = (minX + maxX) / 2;
     const cz = (minZ + maxZ) / 2;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, WALL_HEIGHT, d), wallMat);
-    mesh.position.set(cx, WALL_HEIGHT / 2, cz);
+    mesh.position.set(cx, baseY + WALL_HEIGHT / 2, cz);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -322,6 +324,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       blocksLos: true,
     });
   };
+  const addWall = (x1: number, z1: number, x2: number, z2: number, idPrefix = 'wall'): void =>
+    addWallAtY(x1, z1, x2, z2, 0, idPrefix);
 
   // Helper: buyable sliding clinic door
   const addDoor = (
@@ -420,6 +424,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     x: number,
     z: number,
     side: 'n' | 's' | 'e' | 'w',
+    baseY = 0,
   ): void => {
     const normal = new THREE.Vector3(
       side === 'w' ? 1 : side === 'e' ? -1 : 0,
@@ -429,7 +434,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const rotY = side === 'n' ? 0 : side === 's' ? Math.PI : side === 'w' ? Math.PI / 2 : -Math.PI / 2;
 
     const root = new THREE.Group();
-    root.position.set(x, 0, z);
+    root.position.set(x, baseY, z);
     root.rotation.y = rotY;
 
     // Dark recessed exterior frame + bio-fog backing
@@ -474,7 +479,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
     group.add(root);
 
-    const basePos = new THREE.Vector3(x, 0, z);
+    const basePos = new THREE.Vector3(x, baseY, z);
     const outsidePos = basePos.clone().addScaledVector(normal, -2.9);
     const breachPos = basePos.clone().addScaledVector(normal, -0.78);
     const insidePos = basePos.clone().addScaledVector(normal, 1.05);
@@ -482,7 +487,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const inter: Interactable = {
       id: `barricade_${id}`,
       kind: 'barricade',
-      position: basePos.clone().addScaledVector(normal, 0.65).setY(1.2),
+      position: basePos.clone().addScaledVector(normal, 0.65).setY(baseY + 1.2),
       radius: 2.35,
       label: 'REBUILD BARRICADE (+$10)',
       cost: 0,
@@ -585,10 +590,11 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       roughness: 0.82,
       metalness: 0.03,
     });
+    const floorY = room.id === 'upstairs' ? 3.6 : 0;
     const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.h), fMat);
     floorMesh.rotation.x = -Math.PI / 2;
     // Slight y offset for Lab over Halls floor overlap
-    floorMesh.position.set(cx, room.id === 'lab' ? 0.004 : 0, cz);
+    floorMesh.position.set(cx, room.id === 'lab' ? 0.004 : floorY, cz);
     floorMesh.receiveShadow = true;
     group.add(floorMesh);
 
@@ -612,7 +618,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
         if (room.id === 'halls' && lx > 9.6 && lx < 23.2 && lz > 9.8 && lz < 15.0) continue;
 
         const housing = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 0.62), darkMetalMat);
-        housing.position.set(lx, WALL_HEIGHT - 0.035, lz);
+        housing.position.set(lx, floorY + WALL_HEIGHT - 0.035, lz);
         group.add(housing);
 
         const panelMat = new THREE.MeshStandardMaterial({
@@ -625,7 +631,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
         const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.48), panelMat);
         panel.rotation.x = Math.PI / 2;
-        panel.position.set(lx, WALL_HEIGHT - 0.075, lz);
+        panel.position.set(lx, floorY + WALL_HEIGHT - 0.075, lz);
         group.add(panel);
 
         const pLight = new THREE.PointLight(
@@ -634,7 +640,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
           14.5,
           1.85,
         );
-        pLight.position.set(lx, WALL_HEIGHT - 0.3, lz);
+        pLight.position.set(lx, floorY + WALL_HEIGHT - 0.3, lz);
         if (ultraQuality && room.id === 'waiting' && r === 0 && c === 0) {
           pLight.castShadow = true;
           pLight.shadow.mapSize.set(1024, 1024);
@@ -653,10 +659,12 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   ceiling.position.set(WORLD_W / 2, WALL_HEIGHT, WORLD_H / 2);
   group.add(ceiling);
 
-  // 3. Outer Perimeter Walls (solid around the entire 34m x 28m clinic)
+  // 3. Outer Perimeter Walls (solid around the entire 34m x 28m clinic, split on west for Upstairs Wing Gate)
   addWall(0, 0, WORLD_W, WALL_T, 'outer_n');
   addWall(0, WORLD_H - WALL_T, WORLD_W, WORLD_H, 'outer_s');
-  addWall(0, 0, WALL_T, WORLD_H, 'outer_w');
+  addWall(0, 0, WALL_T, 21.6, 'outer_w_n');
+  addDoor(0.0, 22.8, 2.4, false, 'UPSTAIRS WING', 'upstairs', 650);
+  addWall(0, 24.0, WALL_T, WORLD_H, 'outer_w_s');
   addWall(WORLD_W - WALL_T, 0, WORLD_W, WORLD_H, 'outer_e');
 
   // 4. Interior Architecture inspired by Noah's Real Clinic Ground Floor
@@ -807,9 +815,85 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   buildXrayMachine(group, 26.8, 22.8, darkMetalMat, steelMat);
   addBoxCollider('xray_machine', 26.8, 22.8, 3.0, 1.6, false);
 
-  // Mystery Supply Crates (2 locations: Central Hallway + East Exam Wing)
+  // Mystery Supply Crates (3 locations: Central Hallway + East Exam Wing + Upstairs Breakroom)
   addMysteryCrate(group, colliders, interactables, 21.8, 16.4, darkMetalMat);
   addMysteryCrate(group, colliders, interactables, 28.0, 2.2, darkMetalMat);
+  addMysteryCrate(group, colliders, interactables, -10.6, 18.2, darkMetalMat, 3.6);
+
+  // ── UPSTAIRS STAIRWELL & BREAKROOM/RECORDS WING (x: -12.4..-6.4, z: 16.0..27.6, y = 3.6m) ──
+  const UP_Y = 3.6;
+  const STAIR_STEPS = 18;
+  const stairStepW = 6.2 / STAIR_STEPS;
+  const stairStepH = UP_Y / STAIR_STEPS;
+  for (let s = 0; s < STAIR_STEPS; s++) {
+    const sx = -0.2 - (s + 0.5) * stairStepW;
+    const sy = (s + 0.5) * stairStepH;
+    const tread = new THREE.Mesh(
+      new THREE.BoxGeometry(stairStepW + 0.04, stairStepH, 2.8),
+      s % 2 === 0 ? steelMat : graniteMat,
+    );
+    tread.position.set(sx, sy, 22.8);
+    tread.receiveShadow = true;
+    group.add(tread);
+  }
+  // Sloped stairwell ceiling & warm lighting
+  const stairCeil = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 3.0), ceilMat);
+  stairCeil.position.set(-3.3, UP_Y / 2 + WALL_HEIGHT + 0.15, 22.8);
+  stairCeil.rotation.z = -Math.atan2(UP_Y, 6.2);
+  group.add(stairCeil);
+  const stairLight = new THREE.PointLight(0xfde68a, 2.2, 10, 1.8);
+  stairLight.position.set(-3.3, UP_Y / 2 + 2.4, 22.8);
+  group.add(stairLight);
+
+  // Stairwell side guard walls & colliders (z = 21.4 and z = 24.2)
+  for (const [gz, idSuffix] of [[21.26, 'n'], [24.34, 's']] as const) {
+    const railWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, UP_Y + WALL_HEIGHT, WALL_T), wallMat);
+    railWall.position.set(-3.2, (UP_Y + WALL_HEIGHT) / 2, gz);
+    group.add(railWall);
+    colliders.push({
+      id: `stair_wall_${idSuffix}`,
+      minX: -6.4,
+      maxX: -0.1,
+      minZ: gz - WALL_T / 2,
+      maxZ: gz + WALL_T / 2,
+      active: true,
+      blocksLos: true,
+    });
+  }
+
+  // Upstairs Perimeter Walls (y = 3.6m) & Ceiling (y = 3.6 + WALL_HEIGHT)
+  addWallAtY(-12.4, 16.0, -12.4 + WALL_T, 27.6, UP_Y, 'up_w');
+  addWallAtY(-12.4, 16.0, -6.4, 16.0 + WALL_T, UP_Y, 'up_n');
+  addWallAtY(-12.4, 27.6 - WALL_T, -6.4, 27.6, UP_Y, 'up_s');
+  addWallAtY(-6.4 - WALL_T, 16.0, -6.4, 21.4, UP_Y, 'up_e_n');
+  addWallAtY(-6.4 - WALL_T, 24.2, -6.4, 27.6, UP_Y, 'up_e_s');
+
+  const upCeil = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 11.8), ceilMat);
+  upCeil.rotation.x = Math.PI / 2;
+  upCeil.position.set(-9.4, UP_Y + WALL_HEIGHT, 21.8);
+  group.add(upCeil);
+
+  // Upstairs Breakroom & Records Props
+  const breakTable = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.78, 1.1), woodMat);
+  breakTable.position.set(-9.4, UP_Y + 0.39, 25.0);
+  group.add(breakTable);
+  addBoxCollider('upstairs_table', -9.4, 25.0, 1.8, 1.1, false);
+
+  const recordsCab = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.5, 2.2), darkMetalMat);
+  recordsCab.position.set(-11.7, UP_Y + 0.75, 25.4);
+  group.add(recordsCab);
+  addBoxCollider('upstairs_records', -11.7, 25.4, 0.7, 2.2, false);
+
+  const upSignTex = createSignTexture('BREAKROOM & RECORDS', 'UPSTAIRS WING', '#0b252c', '#7fffd4', '#14b8a6');
+  const upSign = new THREE.Mesh(
+    new THREE.BoxGeometry(1.6, 0.36, 0.08),
+    new THREE.MeshStandardMaterial({ map: upSignTex, emissive: 0x14b8a6, emissiveMap: upSignTex, emissiveIntensity: 0.9 }),
+  );
+  upSign.position.set(-9.4, UP_Y + 2.35, 16.25);
+  group.add(upSign);
+
+  // Upstairs Barricaded Window on west wall
+  addWindowBarricade('upstairs_west', 'upstairs', -12.24, 22.8, 'w', UP_Y);
 
   // Supply Carts (Full Ammo Refill: West Supply Closet + X-Ray Suite)
   addSupplyCart(group, colliders, interactables, 2.2, 9.2, steelMat);
@@ -856,11 +940,19 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
   const getRoomAt = (x: number, z: number): ClinicRoomZone | null => {
     // Check Lab before Halls since Lab sits inside Halls' bounding rect
-    for (const id of ['lab', 'waiting', 'westWing', 'examNorth', 'examEast', 'xray', 'halls']) {
+    for (const id of ['upstairs', 'lab', 'waiting', 'westWing', 'examNorth', 'examEast', 'xray', 'halls']) {
       const r = ROOM_ZONES.find((z0) => z0.id === id);
       if (r && x >= r.x && x <= r.x + r.w && z >= r.z && z <= r.z + r.h) return r;
     }
     return null;
+  };
+
+  const getFloorHeightAt = (x: number, z: number): number => {
+    if (x <= -6.4 && z >= 15.8 && z <= 27.8) return 3.6;
+    if (x < -0.2 && x > -6.4 && z >= 21.2 && z <= 24.4) {
+      return Math.max(0, Math.min(3.6, ((-0.2 - x) / 6.2) * 3.6));
+    }
+    return 0;
   };
 
   const getActiveWindows = (): WindowBarricade[] => windows.filter((w) => unlockedRooms.has(w.roomId));
@@ -1019,6 +1111,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     unlockRoom,
     triggerCrateRoll,
     getRoomAt,
+    getFloorHeightAt,
     getActiveWindows,
     resetBarricades,
     update,
@@ -1148,9 +1241,10 @@ function addMysteryCrate(
   cx: number,
   cz: number,
   darkMetalMat: THREE.MeshStandardMaterial,
+  baseY = 0,
 ): void {
   const g = new THREE.Group();
-  g.position.set(cx, 0, cz);
+  g.position.set(cx, baseY, cz);
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 0.7, 0.9),
     new THREE.MeshStandardMaterial({ color: 0x1e3a4c, roughness: 0.42, metalness: 0.58 }),
@@ -1194,7 +1288,7 @@ function addMysteryCrate(
   interactables.push({
     id: `crate_${interactables.length}`,
     kind: 'crate',
-    position: new THREE.Vector3(cx, 1.0, cz),
+    position: new THREE.Vector3(cx, baseY + 1.0, cz),
     radius: 2.6,
     label: 'MYSTERY SUPPLY CRATE',
     cost: 350,
