@@ -1,0 +1,222 @@
+import type { PerkId } from './clinicBuilder';
+import type { WeaponState } from './weapons';
+
+const STATS_KEY = 'eugeneicks_fps_stats_v1';
+const PREFS_KEY = 'eugeneicks_fps_prefs_v1';
+const CHECKPOINT_KEY = 'eugeneicks_fps_checkpoint_v1';
+
+export type FpsDifficulty = 'walkIn' | 'urgent' | 'trauma';
+
+export interface FpsCareerStats {
+  bestScore: number;
+  bestRound: number;
+  bestStreak: number;
+  totalKills: number;
+  totalShifts: number;
+}
+
+export interface FpsPrefs {
+  palId: string;
+  difficulty: FpsDifficulty;
+  ultraQuality: boolean;
+  sensitivity: number;
+  autoFireEnabled: boolean;
+  aimAssistEnabled: boolean;
+  muted: boolean;
+  hapticsEnabled: boolean;
+}
+
+export interface FpsShiftCheckpoint {
+  round: number;
+  copays: number;
+  score: number;
+  kills: number;
+  bestStreak: number;
+  hp: number;
+  maxHp: number;
+  palId: string;
+  difficulty: FpsDifficulty;
+  weapons: WeaponState[];
+  activeWeaponIdx: number;
+  ownedPerks: PerkId[];
+  unlockedRooms: string[];
+  savedAt: number;
+}
+
+const DEFAULT_STATS: FpsCareerStats = {
+  bestScore: 0,
+  bestRound: 0,
+  bestStreak: 0,
+  totalKills: 0,
+  totalShifts: 0,
+};
+
+function defaultPrefs(): FpsPrefs {
+  const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  return {
+    palId: 'eugene',
+    difficulty: 'urgent',
+    ultraQuality: !isTouch,
+    sensitivity: 1.0,
+    autoFireEnabled: false,
+    aimAssistEnabled: true,
+    muted: false,
+    hapticsEnabled: true,
+  };
+}
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota / private browsing errors
+  }
+}
+
+export function loadCareerStats(): FpsCareerStats {
+  const saved = readJson<Partial<FpsCareerStats>>(STATS_KEY);
+  return { ...DEFAULT_STATS, ...(saved ?? {}) };
+}
+
+export function recordShiftStats(
+  round: number,
+  score: number,
+  kills: number,
+  bestStreak: number,
+): { stats: FpsCareerStats; isNewBestScore: boolean; isNewBestRound: boolean } {
+  const prev = loadCareerStats();
+  const isNewBestScore = score > 0 && score > prev.bestScore;
+  const isNewBestRound = round > prev.bestRound;
+  const next: FpsCareerStats = {
+    bestScore: Math.max(prev.bestScore, score),
+    bestRound: Math.max(prev.bestRound, round),
+    bestStreak: Math.max(prev.bestStreak, bestStreak),
+    totalKills: prev.totalKills + kills,
+    totalShifts: prev.totalShifts + 1,
+  };
+  writeJson(STATS_KEY, next);
+  return { stats: next, isNewBestScore, isNewBestRound };
+}
+
+export function loadPrefs(): FpsPrefs {
+  const saved = readJson<Partial<FpsPrefs>>(PREFS_KEY);
+  return { ...defaultPrefs(), ...(saved ?? {}) };
+}
+
+export function savePrefs(prefs: FpsPrefs): void {
+  writeJson(PREFS_KEY, prefs);
+}
+
+export function loadShiftCheckpoint(): FpsShiftCheckpoint | null {
+  const cp = readJson<FpsShiftCheckpoint>(CHECKPOINT_KEY);
+  if (!cp || typeof cp.round !== 'number' || cp.round < 1 || !Array.isArray(cp.weapons) || cp.weapons.length === 0) {
+    return null;
+  }
+  return cp;
+}
+
+export function saveShiftCheckpoint(cp: FpsShiftCheckpoint): void {
+  writeJson(CHECKPOINT_KEY, cp);
+}
+
+export function clearShiftCheckpoint(): void {
+  try {
+    window.localStorage.removeItem(CHECKPOINT_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Tactile haptics engine for iPhone / Capacitor native & mobile Web.
+ * Silently no-ops on desktop or when disabled in Settings.
+ */
+interface CapacitorHapticsLike {
+  impact?: (opts: { style: 'LIGHT' | 'MEDIUM' | 'HEAVY' }) => Promise<void>;
+  notification?: (opts: { type: 'SUCCESS' | 'WARNING' | 'ERROR' }) => Promise<void>;
+}
+
+class FpsHaptics {
+  private enabled = true;
+  private lastFireMs = 0;
+
+  public setEnabled(on: boolean): void {
+    this.enabled = on;
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  private getNativePlugin(): CapacitorHapticsLike | null {
+    const win = window as unknown as { Capacitor?: { Plugins?: { Haptics?: CapacitorHapticsLike } } };
+    return win.Capacitor?.Plugins?.Haptics ?? null;
+  }
+
+  private vibrate(pattern: number | number[]): void {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // Ignore unsupported browsers
+    }
+  }
+
+  public light(throttleMs = 0): void {
+    if (!this.enabled) return;
+    if (throttleMs > 0) {
+      const now = performance.now();
+      if (now - this.lastFireMs < throttleMs) return;
+      this.lastFireMs = now;
+    }
+    const native = this.getNativePlugin();
+    if (native?.impact) {
+      void native.impact({ style: 'LIGHT' }).catch(() => {});
+      return;
+    }
+    this.vibrate(10);
+  }
+
+  public medium(): void {
+    if (!this.enabled) return;
+    const native = this.getNativePlugin();
+    if (native?.impact) {
+      void native.impact({ style: 'MEDIUM' }).catch(() => {});
+      return;
+    }
+    this.vibrate(22);
+  }
+
+  public heavy(): void {
+    if (!this.enabled) return;
+    const native = this.getNativePlugin();
+    if (native?.impact) {
+      void native.impact({ style: 'HEAVY' }).catch(() => {});
+      return;
+    }
+    this.vibrate([32, 18, 42]);
+  }
+
+  public success(): void {
+    if (!this.enabled) return;
+    const native = this.getNativePlugin();
+    if (native?.notification) {
+      void native.notification({ type: 'SUCCESS' }).catch(() => {});
+      return;
+    }
+    this.vibrate([16, 28, 24]);
+  }
+}
+
+export const fpsHaptics = new FpsHaptics();

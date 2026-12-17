@@ -13,7 +13,10 @@ export const test = base.extend<{ cleanRuntime: void }>({
   cleanRuntime: [async ({ page }, use, testInfo) => {
     const errors: string[] = [];
     // Never post test scores to the live leaderboard; tests that need one pass ?leaderboard=<mock url>
-    await page.addInitScript(() => { (window as any).__LEADERBOARD_API_URL__ = 'off'; });
+    await page.addInitScript(() => {
+      (window as any).__LEADERBOARD_API_URL__ = 'off';
+      (window as any).__FORCE_2D__ = true;
+    });
     page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
     page.on('console', (message) => {
       const offlineProbe = testInfo.annotations.some((a) => a.type === 'offline')

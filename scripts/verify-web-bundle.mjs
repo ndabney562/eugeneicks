@@ -34,7 +34,7 @@ for (const file of ['sw.js', 'version.json', 'assets/title.jpg', 'assets/menu-sp
 // Size budgets: the iPhone app loads all of this before its title shows, and the web build on cellular.
 // Raise a budget only on purpose (Noah's call), never to make a build pass.
 const KB = 1024;
-const BUDGET = { image: 512 * KB, script: 1800 * KB, total: 4096 * KB };
+const BUDGET = { image: 512 * KB, script: 1800 * KB, total: 5120 * KB }; // Raised for 3D FPS (Three.js) + Classic 2D fallback during transition
 let total = 0;
 for (const file of Object.keys(manifest.files)) {
   const size = statSync(resolve(root, file)).size;
