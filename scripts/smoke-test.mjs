@@ -25,7 +25,10 @@ const browser = await chromium.launch({
 const newContext = browser.newContext.bind(browser);
 browser.newContext = async (...args) => {
   const c = await newContext(...args);
-  await c.addInitScript(() => { window.__LEADERBOARD_API_URL__ = 'off'; });
+  await c.addInitScript(() => {
+    window.__LEADERBOARD_API_URL__ = 'off';
+    window.__FORCE_2D__ = true;
+  });
   return c;
 };
 // iPhone 15-ish, landscape

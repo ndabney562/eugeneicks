@@ -1,0 +1,1653 @@
+import type { WeaponState } from './weapons';
+import { getEffectiveEquipment, getPackAPunchName, getTierLabel } from './weapons';
+import type { FpsCareerStats, FpsPrefs } from './persistence';
+
+export interface CompassBlip {
+  /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
+  relAngle: number;
+  kind: 'germ' | 'boss' | 'crate' | 'door' | 'compounder' | 'perk' | 'powerup' | 'wallBuy' | 'barricade' | 'powerSwitch' | 'trap' | 'eeSwitch' | 'scribeStation';
+}
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  copays: number;
+  score: number;
+  round: number;
+  germsLeft: number;
+  roomName: string;
+  weapons: WeaponState[];
+  activeIndex: number;
+  isReloading: boolean;
+  reloadProgress: number;
+  purgeCharge: number; // 0..1
+  interactPrompt: { label: string; cost: number; canAfford: boolean } | null;
+  boss: { name: string; hp: number; maxHp: number } | null;
+  damageFlash: number; // 0..1
+  damageAngleRad: number | null; // relative angle to attacker for CoD directional arc
+  mucusFlash: number; // 0..1
+  crosshairSpread: number; // px
+  isAds: boolean;
+  isSprinting: boolean;
+  targetLocked: boolean;
+  streak: number;
+  playerYaw: number;
+  compassBlips: CompassBlip[];
+  activePerks: Array<{ id: string; code: string; color: string }>;
+  activePowerups: Array<{ label: string; remainingSec: number; color: string }>;
+  difficulty: 'walkIn' | 'urgent' | 'trauma';
+  palName: string;
+  decoyCount: number;
+  minimap?: {
+    playerX: number;
+    playerZ: number;
+    playerYaw: number;
+    rooms: Array<{ id: string; x: number; z: number; w: number; h: number; unlocked: boolean }>;
+    germs: Array<{ x: number; z: number; boss: boolean }>;
+    pois: Array<{ x: number; z: number; kind: 'crate' | 'compounder' | 'powerup' }>;
+  };
+}
+
+export interface HudCallbacks {
+  onStart: () => void;
+  onResumeSavedShift: () => void;
+  onResume: () => void;
+  onPause: () => void;
+  onRestart: () => void;
+  onQuitToTitle: () => void;
+  onDifficultyChange: (diff: 'walkIn' | 'urgent' | 'trauma') => void;
+  onPalChange: (palId: string) => void;
+  onQualityChange: (ultra: boolean) => void;
+  onSensitivityChange: (sens: number) => void;
+  onAutoFireToggle: () => boolean;
+  onAimAssistToggle: () => boolean;
+  onHapticsToggle: () => boolean;
+  onMuteToggle: () => boolean;
+  onSelectWeapon: (idx: number) => void;
+  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy') => void;
+  onTouchMove: (dx: number, dy: number, sprinting: boolean) => void;
+  onTouchLook: (dx: number, dy: number) => void;
+}
+
+const PALS = [
+  { id: 'eugene', name: 'Dr. Eugene', badge: 'EU', perk: 'Balanced • Sinus Purge' },
+  { id: 'kaya', name: 'Dr. Derick', badge: 'DR', perk: '+15% Sprint • Fast Refill' },
+  { id: 'lucien', name: 'PA Julian', badge: 'JU', perk: '130 Max HP • Tank' },
+  { id: 'ken', name: 'Dr. Theo', badge: 'TH', perk: '+25% Boss Damage' },
+];
+
+export class FpsHud {
+  private readonly root: HTMLDivElement;
+  private readonly styleEl: HTMLStyleElement;
+  private readonly callbacks: HudCallbacks;
+
+  private readonly titleOverlay: HTMLDivElement;
+  private readonly settingsDrawer: HTMLDivElement;
+  private readonly pauseOverlay: HTMLDivElement;
+  private readonly gameOverOverlay: HTMLDivElement;
+  private readonly hudLayer: HTMLDivElement;
+  private readonly touchLayer: HTMLDivElement;
+
+  private readonly roundTallyEl: HTMLDivElement;
+  private readonly roundNumEl: HTMLDivElement;
+  private readonly compassTape: HTMLDivElement;
+  private readonly compassBlipsEl: HTMLDivElement;
+  private readonly roomLabel: HTMLDivElement;
+  private readonly germsLabel: HTMLDivElement;
+  private readonly streakPill: HTMLDivElement;
+
+  private readonly hpFill: HTMLDivElement;
+  private readonly hpText: HTMLSpanElement;
+  private readonly palTagEl: HTMLSpanElement;
+  private readonly copaysEl: HTMLSpanElement;
+  private readonly copayPopLayer: HTMLDivElement;
+  private readonly scoreEl: HTMLSpanElement;
+  private readonly purgeFill: HTMLDivElement;
+  private readonly purgeLabel: HTMLSpanElement;
+
+  private readonly weaponNameEl: HTMLDivElement;
+  private readonly weaponTierEl: HTMLDivElement;
+  private readonly ammoMagEl: HTMLSpanElement;
+  private readonly ammoReserveEl: HTMLSpanElement;
+  private readonly bottleFillEl: HTMLDivElement;
+  private readonly weaponSlotsEl: HTMLDivElement;
+  private readonly reloadHintEl: HTMLDivElement;
+
+  private readonly interactEl: HTMLDivElement;
+  private readonly bannerEl: HTMLDivElement;
+  private readonly bannerSubEl: HTMLDivElement;
+  private readonly bannerWrap: HTMLDivElement;
+  private readonly killFeedEl: HTMLDivElement;
+  private readonly bossBarWrap: HTMLDivElement;
+  private readonly bossNameEl: HTMLDivElement;
+  private readonly bossFillEl: HTMLDivElement;
+
+  private readonly damageVignette: HTMLDivElement;
+  private readonly damageArc: HTMLDivElement;
+  private readonly mucusVignette: HTMLDivElement;
+  private readonly crosshair: HTMLDivElement;
+  private readonly hitmarker: HTMLDivElement;
+  private readonly dmgLayer: HTMLDivElement;
+  private readonly dmgPool: HTMLSpanElement[] = [];
+  private dmgCursor = 0;
+  private readonly touchUseBtn: HTMLButtonElement;
+  private readonly touchPurgeBtn: HTMLButtonElement;
+  private readonly touchDecoyBtn: HTMLButtonElement;
+
+  private readonly perksRowEl: HTMLDivElement;
+  private readonly powerupsRowEl: HTMLDivElement;
+  private readonly titleBestBadgeEl: HTMLDivElement;
+  private readonly resumeSavedBtn: HTMLButtonElement;
+  private readonly minimapCanvas: HTMLCanvasElement;
+  private readonly minimapCtx: CanvasRenderingContext2D;
+  private readonly mapBtn: HTMLButtonElement;
+  private minimapVisible = window.innerHeight > 460;
+
+  private readonly goRecordBadgeEl: HTMLDivElement;
+  private readonly goSummaryEl: HTMLDivElement;
+  private readonly goStatsEl: HTMLDivElement;
+  private readonly goBestFooterEl: HTMLDivElement;
+
+  private hitmarkerTimer = 0;
+  private bannerTimer = 0;
+  private selectedPalIdx = 0;
+  private selectedDifficulty: 'walkIn' | 'urgent' | 'trauma' = 'urgent';
+  private ultraQuality = !('ontouchstart' in window);
+  private sensitivity = 1.0;
+  private autoFireOn = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  private aimAssistOn = true;
+  private hapticsOn = true;
+  private muted = false;
+  private lastSlotsHtml = '';
+  private lastPerksHtml = '';
+  private lastRoundRendered = -1;
+  private lastBlipsHtml = '';
+  private lastPowerupsHtml = '';
+  private lastRoomText = '';
+  private lastGermsText = '';
+
+  constructor(container: HTMLElement, callbacks: HudCallbacks) {
+    this.callbacks = callbacks;
+
+    this.styleEl = document.createElement('style');
+    this.styleEl.textContent = HUD_CSS;
+    document.head.appendChild(this.styleEl);
+
+    this.root = document.createElement('div');
+    this.root.id = 'fps-ui';
+    this.root.innerHTML = `
+      <div class="fx-dmg"></div>
+      <div class="fx-mucus"></div>
+      <div class="fx-dmg-arc"></div>
+
+      <!-- IN-GAME HUD -->
+      <div class="hud-layer" hidden>
+        <!-- Top-Left: CoD Zombies Blood-Chalk Round Counter -->
+        <div class="hud-round-wrap">
+          <div class="hud-round-tally" aria-label="Round"></div>
+          <div class="hud-round-num" hidden>6</div>
+        </div>
+
+        <!-- Top-Center: Tactical Compass + Room + Boss -->
+        <div class="hud-top-center">
+          <div class="hud-compass">
+            <div class="compass-tape"></div>
+            <div class="compass-blips"></div>
+            <div class="compass-caret"></div>
+          </div>
+          <div class="hud-room-strip">
+            <span class="hud-room-name">WAITING ROOM</span>
+            <span class="hud-dot">•</span>
+            <span class="hud-germs-left">6 HOSTILES</span>
+          </div>
+          <div class="hud-boss" hidden>
+            <div class="hud-boss-name">CRYSTAL THE PRACTICE MANAGER</div>
+            <div class="hud-boss-track"><div class="hud-boss-fill"></div></div>
+          </div>
+        </div>
+
+        <!-- Top-Right: Streak + Map + Pause -->
+        <div class="hud-top-right">
+          <div class="hud-streak" hidden>STREAK ×2</div>
+          <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
+          <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
+            <span></span><span></span>
+          </button>
+        </div>
+        <canvas class="hud-minimap" width="116" height="96"></canvas>
+
+        <!-- Center Dramatic Round Banner -->
+        <div class="hud-banner-wrap" hidden>
+          <div class="hud-banner-title">ROUND 1</div>
+          <div class="hud-banner-sub">WAITING ROOM</div>
+        </div>
+
+        <!-- Kill Feed / Toasts -->
+        <div class="hud-killfeed"></div>
+
+        <!-- Dynamic Crosshair + CoD Hitmarker -->
+        <div class="hud-crosshair">
+          <span class="ch-t"></span><span class="ch-b"></span>
+          <span class="ch-l"></span><span class="ch-r"></span>
+          <span class="ch-dot"></span>
+        </div>
+        <div class="hud-hitmarker"></div>
+        <div class="hud-dmg-nums"></div>
+
+        <!-- Diegetic World Interact Prompt -->
+        <div class="hud-interact" hidden></div>
+
+        <!-- Active CoD Zombies Power-Up Countdown Pills (Bottom-Center) -->
+        <div class="hud-powerups-row"></div>
+
+        <!-- Bottom-Left: Diegetic Status (No Boxy Card) -->
+        <div class="hud-bottom-left">
+          <div class="hud-perks-row"></div>
+          <div class="hud-copays-row">
+            <span class="hud-copays">$150</span>
+            <span class="hud-score">0 PTS</span>
+            <div class="hud-copay-pops"></div>
+          </div>
+          <div class="hud-vital-row">
+            <span class="hud-pal-tag">EUGENE</span>
+            <div class="hud-hp-track">
+              <div class="hud-hp-fill"></div>
+              <span class="hud-hp-text">100</span>
+            </div>
+          </div>
+          <div class="hud-purge-track">
+            <div class="hud-purge-fill"></div>
+            <span class="hud-purge-label">[F] SINUS PURGE READY</span>
+          </div>
+        </div>
+
+        <!-- Bottom-Right: CoD Weapon + Liquid Meter -->
+        <div class="hud-bottom-right">
+          <div class="hud-reload-hint" hidden>[R] REFILL</div>
+          <div class="hud-weapon-meta">
+            <span class="hud-tier-pill" data-tier="0">GENERIC</span>
+            <span class="hud-weapon-name">ISOPROPYL SQUIRT BOTTLE</span>
+          </div>
+          <div class="hud-ammo-cluster">
+            <div class="hud-bottle-meter"><div class="hud-bottle-fill"></div></div>
+            <div class="hud-ammo-nums">
+              <span class="hud-ammo-mag">120</span>
+              <span class="hud-ammo-sep">/</span>
+              <span class="hud-ammo-res">480 mL</span>
+            </div>
+          </div>
+          <div class="hud-slots"></div>
+        </div>
+      </div>
+
+      <!-- ERGONOMIC COD-MOBILE TOUCH CONTROLS -->
+      <div class="touch-layer" hidden>
+        <div class="touch-move-zone">
+          <div class="touch-stick-base" hidden><div class="touch-stick-knob"></div></div>
+        </div>
+        <div class="touch-look-zone"></div>
+        <div class="touch-arc">
+          <button class="tc-btn tc-use" data-act="interact" hidden>USE</button>
+          <button class="tc-btn tc-ads" data-act="ads">ADS</button>
+          <button class="tc-btn tc-reload" data-act="reload">REFILL</button>
+          <button class="tc-btn tc-purge" data-act="purge">PURGE</button>
+          <button class="tc-btn tc-swap" data-act="swap">SWAP</button>
+          <button class="tc-btn tc-decoy" data-act="decoy">DEC 2</button>
+          <button class="tc-btn tc-fire" data-act="fire">SPRAY</button>
+        </div>
+      </div>
+
+      <!-- CINEMATIC LOBBY TITLE OVERLAY (No Center Web Form!) -->
+      <div class="title-overlay">
+        <div class="title-topbar">
+          <button class="pill-btn pal-pill" id="title-pal-btn">
+            <span class="pal-avatar" id="title-pal-avatar">EU</span>
+            <span class="pal-info">
+              <strong id="title-pal-name">Dr. Eugene</strong>
+              <small id="title-pal-perk">Balanced • Sinus Purge</small>
+            </span>
+          </button>
+
+          <div class="title-right-pills">
+            <a href="?mode=2d" class="pill-btn icon-pill">2D CLASSIC</a>
+            <button class="pill-btn icon-pill" id="title-mute-btn">SFX ON</button>
+            <button class="pill-btn icon-pill" id="title-settings-btn">⚙ SETTINGS</button>
+          </div>
+        </div>
+
+        <div class="title-hero">
+          <div class="title-kicker">EUGENELAND URGENT CARE // FIRST-PERSON SHIFT</div>
+          <h1 class="title-logo">EUGENEICKS</h1>
+          <div class="title-best-badge" hidden></div>
+        </div>
+
+        <div class="title-bottombar">
+          <div class="title-cta-row">
+            <button class="start-cta" id="fps-start-btn">START SHIFT →</button>
+            <button class="resume-cta" id="fps-resume-saved-btn" hidden>RESUME ROUND 2 →</button>
+          </div>
+          <div class="title-mode-pills">
+            <button class="mode-pill" data-diff="walkIn">WALK-IN</button>
+            <button class="mode-pill active" data-diff="urgent">URGENT</button>
+            <button class="mode-pill" data-diff="trauma">TRAUMA CENTER</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SLIDE-IN SETTINGS DRAWER -->
+      <div class="settings-backdrop" hidden>
+        <div class="pause-panel">
+          <div class="pause-header">SETTINGS</div>
+          <button class="p-row p-primary" id="set-close-btn">DONE</button>
+          <div class="p-split">
+            <button class="p-row" id="set-sfx-btn">SOUND: ON</button>
+            <button class="p-row" id="set-haptics-btn">HAPTICS: ON</button>
+          </div>
+          <div class="p-split">
+            <button class="p-row" id="set-autofire-btn">AUTO-FIRE: ON</button>
+            <button class="p-row" id="set-aimassist-btn">AIM ASSIST: ON</button>
+          </div>
+          <div class="p-split">
+            <button class="p-row" id="set-qual-btn">GRAPHICS: ULTRA</button>
+            <button class="p-row" id="set-sens-up">AIM SENS: 1.0×</button>
+          </div>
+          <button class="p-row" id="set-sens-down">LOWER AIM SENSITIVITY −</button>
+          <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
+        </div>
+      </div>
+
+      <!-- EUGENEICKS-STYLE PAUSE MENU -->
+      <div class="pause-overlay" hidden>
+        <div class="pause-panel">
+          <div class="pause-header">PAUSED</div>
+          <div class="pause-tip">Shift auto-saved! Grab Perk-a-Cola machines, power-up drops, and Lab Compounding.</div>
+          <button class="p-row p-primary" id="fps-resume-btn">RESUME</button>
+          <div class="p-split">
+            <button class="p-row" id="pause-sfx-btn">SOUND: ON</button>
+            <button class="p-row" id="pause-haptics-btn">HAPTICS: ON</button>
+          </div>
+          <div class="p-split">
+            <button class="p-row" id="pause-autofire-btn">AUTO-FIRE: ON</button>
+            <button class="p-row" id="pause-aimassist-btn">AIM ASSIST: ON</button>
+          </div>
+          <button class="p-row" id="pause-qual-btn">GRAPHICS: ULTRA</button>
+          <div class="p-split">
+            <button class="p-row" id="fps-restart-btn">RESTART SHIFT</button>
+            <button class="p-row p-danger" id="fps-quit-btn">QUIT TO TITLE</button>
+          </div>
+          <a href="?mode=2d" class="p-row p-link">CLASSIC 2D MODE</a>
+        </div>
+      </div>
+
+      <!-- DISCHARGE SUMMARY (GAME OVER) -->
+      <div class="gameover-overlay" hidden>
+        <div class="pause-panel go-panel">
+          <div class="go-kicker">EUGENELAND URGENT CARE // DISCHARGE SUMMARY</div>
+          <div class="go-record-badge" hidden>NEW RECORD!</div>
+          <div class="pause-header go-title">SHIFT TERMINATED</div>
+          <div class="go-note">Overwhelmed by germs.</div>
+          <div class="go-stats"></div>
+          <div class="go-best-footer" hidden></div>
+          <button class="p-row p-primary" id="fps-retry-btn">CLOCK BACK IN →</button>
+          <button class="p-row" id="fps-go-title-btn">RETURN TO LOBBY</button>
+        </div>
+      </div>
+    `;
+    container.appendChild(this.root);
+
+    this.titleOverlay = this.root.querySelector('.title-overlay')!;
+    this.settingsDrawer = this.root.querySelector('.settings-backdrop')!;
+    this.pauseOverlay = this.root.querySelector('.pause-overlay')!;
+    this.gameOverOverlay = this.root.querySelector('.gameover-overlay')!;
+    this.hudLayer = this.root.querySelector('.hud-layer')!;
+    this.touchLayer = this.root.querySelector('.touch-layer')!;
+
+    this.roundTallyEl = this.root.querySelector('.hud-round-tally')!;
+    this.roundNumEl = this.root.querySelector('.hud-round-num')!;
+    this.compassTape = this.root.querySelector('.compass-tape')!;
+    this.compassBlipsEl = this.root.querySelector('.compass-blips')!;
+    this.roomLabel = this.root.querySelector('.hud-room-name')!;
+    this.germsLabel = this.root.querySelector('.hud-germs-left')!;
+    this.streakPill = this.root.querySelector('.hud-streak')!;
+
+    this.hpFill = this.root.querySelector('.hud-hp-fill')!;
+    this.hpText = this.root.querySelector('.hud-hp-text')!;
+    this.palTagEl = this.root.querySelector('.hud-pal-tag')!;
+    this.copaysEl = this.root.querySelector('.hud-copays')!;
+    this.copayPopLayer = this.root.querySelector('.hud-copay-pops')!;
+    this.scoreEl = this.root.querySelector('.hud-score')!;
+    this.purgeFill = this.root.querySelector('.hud-purge-fill')!;
+    this.purgeLabel = this.root.querySelector('.hud-purge-label')!;
+
+    this.weaponNameEl = this.root.querySelector('.hud-weapon-name')!;
+    this.weaponTierEl = this.root.querySelector('.hud-tier-pill')!;
+    this.ammoMagEl = this.root.querySelector('.hud-ammo-mag')!;
+    this.ammoReserveEl = this.root.querySelector('.hud-ammo-res')!;
+    this.bottleFillEl = this.root.querySelector('.hud-bottle-fill')!;
+    this.weaponSlotsEl = this.root.querySelector('.hud-slots')!;
+    this.reloadHintEl = this.root.querySelector('.hud-reload-hint')!;
+
+    this.interactEl = this.root.querySelector('.hud-interact')!;
+    this.bannerWrap = this.root.querySelector('.hud-banner-wrap')!;
+    this.bannerEl = this.root.querySelector('.hud-banner-title')!;
+    this.bannerSubEl = this.root.querySelector('.hud-banner-sub')!;
+    this.killFeedEl = this.root.querySelector('.hud-killfeed')!;
+    this.bossBarWrap = this.root.querySelector('.hud-boss')!;
+    this.bossNameEl = this.root.querySelector('.hud-boss-name')!;
+    this.bossFillEl = this.root.querySelector('.hud-boss-fill')!;
+
+    this.damageVignette = this.root.querySelector('.fx-dmg')!;
+    this.damageArc = this.root.querySelector('.fx-dmg-arc')!;
+    this.mucusVignette = this.root.querySelector('.fx-mucus')!;
+    this.crosshair = this.root.querySelector('.hud-crosshair')!;
+    this.hitmarker = this.root.querySelector('.hud-hitmarker')!;
+    this.dmgLayer = this.root.querySelector('.hud-dmg-nums')!;
+    for (let i = 0; i < 14; i++) {
+      const span = document.createElement('span');
+      span.className = 'dmg-num';
+      this.dmgLayer.appendChild(span);
+      this.dmgPool.push(span);
+    }
+    this.touchUseBtn = this.root.querySelector('.tc-use')!;
+    this.touchPurgeBtn = this.root.querySelector('.tc-purge')!;
+    this.touchDecoyBtn = this.root.querySelector('.tc-decoy')!;
+    this.perksRowEl = this.root.querySelector('.hud-perks-row')!;
+    this.powerupsRowEl = this.root.querySelector('.hud-powerups-row')!;
+    this.titleBestBadgeEl = this.root.querySelector('.title-best-badge')!;
+    this.resumeSavedBtn = this.root.querySelector('#fps-resume-saved-btn')!;
+    this.minimapCanvas = this.root.querySelector('.hud-minimap')!;
+    this.minimapCtx = this.minimapCanvas.getContext('2d')!;
+    this.mapBtn = this.root.querySelector('#hud-map-btn')!;
+    this.minimapCanvas.hidden = !this.minimapVisible;
+    this.mapBtn.classList.toggle('active', this.minimapVisible);
+
+    this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
+    this.goSummaryEl = this.root.querySelector('.go-note')!;
+    this.goStatsEl = this.root.querySelector('.go-stats')!;
+    this.goBestFooterEl = this.root.querySelector('.go-best-footer')!;
+
+    this.buildCompassTape();
+    this.bindEvents();
+    this.syncSettingsLabels();
+  }
+
+  private buildCompassTape(): void {
+    // 720 degrees of cardinal ticks so sliding smoothly wraps seamlessly
+    const marks = ['N', '·', 'NE', '·', 'E', '·', 'SE', '·', 'S', '·', 'SW', '·', 'W', '·', 'NW', '·'];
+    const repeated = [...marks, ...marks, ...marks];
+    this.compassTape.innerHTML = repeated
+      .map((m) => `<span class="${m.length === 1 && m !== '·' ? 'c-major' : ''}">${m}</span>`)
+      .join('');
+  }
+
+  private bindEvents(): void {
+    this.root.querySelector('#fps-start-btn')!.addEventListener('click', () => this.callbacks.onStart());
+    this.resumeSavedBtn.addEventListener('click', () => this.callbacks.onResumeSavedShift());
+    this.root.querySelector('#fps-resume-btn')!.addEventListener('click', () => this.callbacks.onResume());
+    this.root.querySelector('#hud-pause-btn')!.addEventListener('click', () => this.callbacks.onPause());
+    this.mapBtn.addEventListener('click', () => this.toggleMinimap());
+    this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
+    this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
+    this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
+    this.root.querySelector('#fps-go-title-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
+
+    // Pal switcher pill on title
+    this.root.querySelector('#title-pal-btn')!.addEventListener('click', () => {
+      this.selectedPalIdx = (this.selectedPalIdx + 1) % PALS.length;
+      const p = PALS[this.selectedPalIdx];
+      this.root.querySelector('#title-pal-avatar')!.textContent = p.badge;
+      this.root.querySelector('#title-pal-name')!.textContent = p.name;
+      this.root.querySelector('#title-pal-perk')!.textContent = p.perk;
+      this.callbacks.onPalChange(p.id);
+    });
+
+    // Difficulty pills
+    this.root.querySelectorAll('.mode-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const diff = (btn as HTMLElement).dataset.diff as 'walkIn' | 'urgent' | 'trauma';
+        this.selectedDifficulty = diff;
+        this.root.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
+        this.callbacks.onDifficultyChange(diff);
+      });
+    });
+
+    // Settings drawer
+    this.root.querySelector('#title-settings-btn')!.addEventListener('click', () => {
+      this.settingsDrawer.hidden = false;
+    });
+    this.root.querySelector('#set-close-btn')!.addEventListener('click', () => {
+      this.settingsDrawer.hidden = true;
+    });
+
+    const toggleMute = () => {
+      this.muted = this.callbacks.onMuteToggle();
+      this.syncSettingsLabels();
+    };
+    this.root.querySelector('#title-mute-btn')!.addEventListener('click', toggleMute);
+    this.root.querySelector('#set-sfx-btn')!.addEventListener('click', toggleMute);
+    this.root.querySelector('#pause-sfx-btn')!.addEventListener('click', toggleMute);
+
+    const toggleQual = () => {
+      this.ultraQuality = !this.ultraQuality;
+      this.callbacks.onQualityChange(this.ultraQuality);
+      this.syncSettingsLabels();
+    };
+    this.root.querySelector('#set-qual-btn')!.addEventListener('click', toggleQual);
+    this.root.querySelector('#pause-qual-btn')!.addEventListener('click', toggleQual);
+
+    const toggleAutoFire = () => {
+      this.autoFireOn = this.callbacks.onAutoFireToggle();
+      this.syncSettingsLabels();
+    };
+    this.root.querySelector('#set-autofire-btn')!.addEventListener('click', toggleAutoFire);
+    this.root.querySelector('#pause-autofire-btn')!.addEventListener('click', toggleAutoFire);
+
+    const toggleAimAssist = () => {
+      this.aimAssistOn = this.callbacks.onAimAssistToggle();
+      this.syncSettingsLabels();
+    };
+    this.root.querySelector('#set-aimassist-btn')!.addEventListener('click', toggleAimAssist);
+    this.root.querySelector('#pause-aimassist-btn')!.addEventListener('click', toggleAimAssist);
+
+    const toggleHaptics = () => {
+      this.hapticsOn = this.callbacks.onHapticsToggle();
+      this.syncSettingsLabels();
+    };
+    this.root.querySelector('#set-haptics-btn')!.addEventListener('click', toggleHaptics);
+    this.root.querySelector('#pause-haptics-btn')!.addEventListener('click', toggleHaptics);
+
+    this.root.querySelector('#set-sens-down')!.addEventListener('click', () => {
+      this.sensitivity = Math.max(0.4, Math.round((this.sensitivity - 0.2) * 10) / 10);
+      this.callbacks.onSensitivityChange(this.sensitivity);
+      this.syncSettingsLabels();
+    });
+    this.root.querySelector('#set-sens-up')!.addEventListener('click', () => {
+      this.sensitivity = Math.min(2.4, Math.round((this.sensitivity + 0.2) * 10) / 10);
+      this.callbacks.onSensitivityChange(this.sensitivity);
+      this.syncSettingsLabels();
+    });
+
+    // Tappable weapon slots
+    this.weaponSlotsEl.addEventListener('click', (e) => {
+      const target = (e.target as HTMLElement).closest('[data-slot]') as HTMLElement | null;
+      if (target) {
+        const idx = parseInt(target.dataset.slot!, 10);
+        if (!Number.isNaN(idx)) this.callbacks.onSelectWeapon(idx);
+      }
+    });
+
+    // Touch controls
+    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    if (isTouch) {
+      this.setupTouchControls();
+    }
+  }
+
+  public applySavedPrefs(prefs: FpsPrefs): void {
+    this.muted = prefs.muted;
+    this.ultraQuality = prefs.ultraQuality;
+    this.sensitivity = prefs.sensitivity;
+    this.autoFireOn = prefs.autoFireEnabled;
+    this.aimAssistOn = prefs.aimAssistEnabled;
+    this.hapticsOn = prefs.hapticsEnabled;
+    this.selectedDifficulty = prefs.difficulty;
+
+    const palIdx = PALS.findIndex((p) => p.id === prefs.palId);
+    if (palIdx >= 0) {
+      this.selectedPalIdx = palIdx;
+      const p = PALS[palIdx];
+      this.root.querySelector('#title-pal-avatar')!.textContent = p.badge;
+      this.root.querySelector('#title-pal-name')!.textContent = p.name;
+      this.root.querySelector('#title-pal-perk')!.textContent = p.perk;
+    }
+    this.root.querySelectorAll('.mode-pill').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.diff === prefs.difficulty);
+    });
+    this.syncSettingsLabels();
+  }
+
+  public setTitleMeta(stats: FpsCareerStats, checkpointRound: number | null): void {
+    if (stats.bestRound > 0 || stats.bestScore > 0) {
+      this.titleBestBadgeEl.hidden = false;
+      this.titleBestBadgeEl.textContent = `BEST: ROUND ${stats.bestRound} • ${stats.bestScore.toLocaleString()} PTS`;
+    } else {
+      this.titleBestBadgeEl.hidden = true;
+    }
+    if (checkpointRound && checkpointRound >= 1) {
+      this.resumeSavedBtn.hidden = false;
+      this.resumeSavedBtn.textContent = `RESUME ROUND ${checkpointRound} →`;
+    } else {
+      this.resumeSavedBtn.hidden = true;
+    }
+  }
+
+  private syncSettingsLabels(): void {
+    const sfxText = this.muted ? 'SOUND: OFF' : 'SOUND: ON';
+    this.root.querySelector('#title-mute-btn')!.textContent = this.muted ? 'SFX OFF' : 'SFX ON';
+    this.root.querySelector('#set-sfx-btn')!.textContent = sfxText;
+    this.root.querySelector('#pause-sfx-btn')!.textContent = sfxText;
+
+    const qText = this.ultraQuality ? 'GRAPHICS: ULTRA' : 'GRAPHICS: HIGH 60FPS';
+    this.root.querySelector('#set-qual-btn')!.textContent = qText;
+    this.root.querySelector('#pause-qual-btn')!.textContent = qText;
+
+    const afText = this.autoFireOn ? 'ON' : 'OFF';
+    this.root.querySelector('#set-autofire-btn')!.textContent = `AUTO-FIRE: ${afText}`;
+    this.root.querySelector('#pause-autofire-btn')!.textContent = `AUTO-FIRE: ${afText}`;
+
+    const aaText = this.aimAssistOn ? 'ON' : 'OFF';
+    this.root.querySelector('#set-aimassist-btn')!.textContent = `AIM ASSIST: ${aaText}`;
+    this.root.querySelector('#pause-aimassist-btn')!.textContent = `AIM ASSIST: ${aaText}`;
+
+    const hapText = this.hapticsOn ? 'ON' : 'OFF';
+    this.root.querySelector('#set-haptics-btn')!.textContent = `HAPTICS: ${hapText}`;
+    this.root.querySelector('#pause-haptics-btn')!.textContent = `HAPTICS: ${hapText}`;
+
+    this.root.querySelector('#set-sens-up')!.textContent = `AIM SENS: ${this.sensitivity.toFixed(1)}×`;
+    void this.selectedDifficulty;
+  }
+
+  private setupTouchControls(): void {
+    // Floating dynamic left thumbstick (CoD Mobile style!)
+    const moveZone = this.root.querySelector('.touch-move-zone') as HTMLDivElement;
+    const base = this.root.querySelector('.touch-stick-base') as HTMLDivElement;
+    const knob = this.root.querySelector('.touch-stick-knob') as HTMLDivElement;
+    let stickId: number | null = null;
+    let origin = { x: 0, y: 0 };
+
+    moveZone.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (stickId !== null) return;
+      stickId = e.pointerId;
+      origin = { x: e.clientX, y: e.clientY };
+      base.style.left = `${e.clientX - 54}px`;
+      base.style.top = `${e.clientY - 54}px`;
+      base.hidden = false;
+      knob.style.transform = 'translate(0,0)';
+      moveZone.setPointerCapture(e.pointerId);
+    });
+    moveZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== stickId) return;
+      let dx = e.clientX - origin.x;
+      let dy = e.clientY - origin.y;
+      const dist = Math.hypot(dx, dy);
+      const maxR = 46;
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      const sprinting = dy < -maxR * 0.82;
+      this.callbacks.onTouchMove(dx / maxR, dy / maxR, sprinting);
+    });
+    const endStick = (e: PointerEvent) => {
+      if (e.pointerId !== stickId) return;
+      stickId = null;
+      base.hidden = true;
+      knob.style.transform = 'translate(0,0)';
+      this.callbacks.onTouchMove(0, 0, false);
+    };
+    moveZone.addEventListener('pointerup', endStick);
+    moveZone.addEventListener('pointercancel', endStick);
+    moveZone.addEventListener('lostpointercapture', endStick);
+
+    // Right-half smooth drag-to-aim (clamped delta prevents multi-touch camera jumps)
+    const lookZone = this.root.querySelector('.touch-look-zone') as HTMLDivElement;
+    let lookId: number | null = null;
+    let lastLook = { x: 0, y: 0 };
+    lookZone.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (lookId !== null) return;
+      lookId = e.pointerId;
+      lastLook = { x: e.clientX, y: e.clientY };
+      try { lookZone.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+    lookZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== lookId) return;
+      const rawDx = e.clientX - lastLook.x;
+      const rawDy = e.clientY - lastLook.y;
+      lastLook = { x: e.clientX, y: e.clientY };
+      const dx = Math.max(-75, Math.min(75, rawDx));
+      const dy = Math.max(-75, Math.min(75, rawDy));
+      this.callbacks.onTouchLook(dx * 1.25, dy * 1.0);
+    });
+    const endLook = (e: PointerEvent) => {
+      if (e.pointerId === lookId) lookId = null;
+    };
+    lookZone.addEventListener('pointerup', endLook);
+    lookZone.addEventListener('pointercancel', endLook);
+    lookZone.addEventListener('lostpointercapture', endLook);
+
+    // Ergonomic circular buttons (stopPropagation + capture prevents bleeding into lookZone)
+    this.root.querySelectorAll('.tc-btn').forEach((btn) => {
+      const el = btn as HTMLElement;
+      const act = el.dataset.act!;
+      if (act === 'fire') {
+        let fireId: number | null = null;
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          fireId = e.pointerId;
+          try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+          el.classList.add('pressed');
+          this.callbacks.onTouchAction('fireStart');
+        });
+        const endFire = (e: PointerEvent) => {
+          if (fireId !== null && e.pointerId !== fireId) return;
+          fireId = null;
+          el.classList.remove('pressed');
+          this.callbacks.onTouchAction('fireEnd');
+        };
+        el.addEventListener('pointerup', endFire);
+        el.addEventListener('pointercancel', endFire);
+        el.addEventListener('lostpointercapture', endFire);
+      } else {
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (act === 'ads') this.callbacks.onTouchAction('adsToggle');
+          else if (act === 'reload') this.callbacks.onTouchAction('reload');
+          else if (act === 'purge') this.callbacks.onTouchAction('purge');
+          else if (act === 'swap') this.callbacks.onTouchAction('swap');
+          else if (act === 'interact') this.callbacks.onTouchAction('interact');
+          else if (act === 'decoy') this.callbacks.onTouchAction('decoy');
+        });
+      }
+    });
+  }
+
+  public setMode(mode: 'title' | 'playing' | 'paused' | 'gameover'): void {
+    this.titleOverlay.hidden = mode !== 'title';
+    this.settingsDrawer.hidden = true;
+    this.pauseOverlay.hidden = mode !== 'paused';
+    this.gameOverOverlay.hidden = mode !== 'gameover';
+    this.hudLayer.hidden = mode === 'title';
+
+    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    this.touchLayer.hidden = !(mode === 'playing' && isTouch);
+  }
+
+  public showGameOver(
+    deathNote: string,
+    round: number,
+    kills: number,
+    score: number,
+    bestStreak: number,
+    record?: { isNewBestScore: boolean; isNewBestRound: boolean; bestRound: number; bestScore: number },
+  ): void {
+    this.goSummaryEl.textContent = deathNote;
+    this.goStatsEl.innerHTML = `
+      <div><span>ROUND</span><strong>${round}</strong></div>
+      <div><span>CLEANED</span><strong>${kills}</strong></div>
+      <div><span>STREAK</span><strong>${bestStreak}×</strong></div>
+      <div><span>SCORE</span><strong>${score.toLocaleString()}</strong></div>
+    `;
+    if (record && (record.isNewBestScore || record.isNewBestRound)) {
+      this.goRecordBadgeEl.hidden = false;
+      this.goRecordBadgeEl.textContent = record.isNewBestRound && record.isNewBestScore
+        ? 'NEW BEST ROUND & HIGH SCORE!'
+        : record.isNewBestRound ? 'NEW BEST ROUND!' : 'NEW HIGH SCORE!';
+    } else {
+      this.goRecordBadgeEl.hidden = true;
+    }
+    if (record && record.bestRound > 0) {
+      this.goBestFooterEl.hidden = false;
+      this.goBestFooterEl.textContent = `ALL-TIME BEST: ROUND ${record.bestRound} • ${record.bestScore.toLocaleString()} PTS`;
+    } else {
+      this.goBestFooterEl.hidden = true;
+    }
+    this.setMode('gameover');
+  }
+
+  public flashHitmarker(kind: 'hit' | 'crit' | 'kill'): void {
+    this.hitmarkerTimer = kind === 'kill' ? 0.22 : 0.12;
+    this.hitmarker.className = `hud-hitmarker active ${kind}`;
+  }
+
+  /** Zero-allocation pooled floating damage / CRIT number projected from a 3D hit. */
+  public spawnDamageNumber(xPx: number, yPx: number, amount: number, kind: 'hit' | 'crit' | 'blocked' | 'kill'): void {
+    const el = this.dmgPool[this.dmgCursor];
+    this.dmgCursor = (this.dmgCursor + 1) % this.dmgPool.length;
+    const jx = (Math.random() - 0.5) * 26;
+    const jy = (Math.random() - 0.5) * 14;
+    el.style.left = `${(xPx + jx).toFixed(0)}px`;
+    el.style.top = `${(yPx + jy).toFixed(0)}px`;
+    el.textContent = kind === 'blocked'
+      ? 'ARMOR'
+      : kind === 'crit'
+        ? `CRIT ${Math.max(1, Math.round(amount))}`
+        : `${Math.max(1, Math.round(amount))}`;
+    el.className = 'dmg-num';
+    void el.offsetWidth;
+    el.className = `dmg-num active d-${kind}`;
+  }
+
+  /** Floating CoD Zombies yellow +$10 point popup next to Copays. */
+  public popCopays(amount: number): void {
+    const el = document.createElement('span');
+    el.className = 'copay-pop';
+    el.textContent = amount > 0 ? `+$${amount}` : `-$${Math.abs(amount)}`;
+    if (amount < 0) el.classList.add('spend');
+    this.copayPopLayer.appendChild(el);
+    setTimeout(() => el.remove(), 900);
+  }
+
+  /** Crisp CoD kill-feed / event toast. */
+  public pushFeed(text: string, accent: 'mint' | 'gold' | 'crimson' = 'mint'): void {
+    const item = document.createElement('div');
+    item.className = `kf-item kf-${accent}`;
+    item.textContent = text;
+    this.killFeedEl.prepend(item);
+    while (this.killFeedEl.children.length > 3) {
+      this.killFeedEl.lastElementChild?.remove();
+    }
+    setTimeout(() => item.classList.add('fade'), 2000);
+    setTimeout(() => item.remove(), 2450);
+  }
+
+  public showBanner(title: string, subtitle = '', durationSec = 2.6): void {
+    this.bannerEl.textContent = title;
+    this.bannerSubEl.textContent = subtitle;
+    this.bannerSubEl.hidden = !subtitle;
+    this.bannerWrap.hidden = false;
+    this.bannerWrap.classList.remove('pop');
+    void this.bannerWrap.offsetWidth;
+    this.bannerWrap.classList.add('pop');
+    this.bannerTimer = durationSec;
+  }
+
+  private renderRoundTally(round: number): void {
+    if (round <= 5) {
+      this.roundTallyEl.hidden = false;
+      this.roundNumEl.hidden = true;
+      let html = '';
+      for (let i = 1; i <= Math.min(round, 4); i++) {
+        html += `<i class="tally-mark m${i}"></i>`;
+      }
+      if (round === 5) {
+        html += `<i class="tally-cross"></i>`;
+      }
+      this.roundTallyEl.innerHTML = html;
+    } else {
+      this.roundTallyEl.hidden = true;
+      this.roundNumEl.hidden = false;
+      this.roundNumEl.textContent = String(round);
+    }
+  }
+
+  public update(dt: number, snap: HudSnapshot): void {
+    if (this.hitmarkerTimer > 0) {
+      this.hitmarkerTimer -= dt;
+      if (this.hitmarkerTimer <= 0) this.hitmarker.className = 'hud-hitmarker';
+    }
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.bannerWrap.hidden = true;
+    }
+
+    // 1. CoD Zombies Round Tally (only rebuild DOM when round/text changes)
+    if (snap.round !== this.lastRoundRendered) {
+      this.renderRoundTally(snap.round);
+      this.lastRoundRendered = snap.round;
+    }
+    const roomText = snap.roomName.toUpperCase();
+    if (roomText !== this.lastRoomText) {
+      this.roomLabel.textContent = roomText;
+      this.lastRoomText = roomText;
+    }
+    const germsText = `${snap.germsLeft} HOSTILES`;
+    if (germsText !== this.lastGermsText) {
+      this.germsLabel.textContent = germsText;
+      this.lastGermsText = germsText;
+    }
+
+    // 2. Tactical Compass sliding tape + blips (quantized to 0.5% to avoid 60fps innerHTML thrashing)
+    const normYaw = (((-snap.playerYaw) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const pxPerCircle = 16 * 32; // 16 marks * 32px each
+    const offset = (normYaw / (Math.PI * 2)) * pxPerCircle;
+    this.compassTape.style.transform = `translateX(${(-offset - pxPerCircle + 130).toFixed(1)}px)`;
+
+    let blipHtml = '';
+    for (const b of snap.compassBlips) {
+      if (Math.abs(b.relAngle) > 1.25) continue;
+      const pct = Math.round((50 + (b.relAngle / 1.25) * 48) * 2) / 2;
+      blipHtml += `<span class="c-blip b-${b.kind}" style="left:${pct}%"></span>`;
+    }
+    if (blipHtml !== this.lastBlipsHtml) {
+      this.compassBlipsEl.innerHTML = blipHtml;
+      this.lastBlipsHtml = blipHtml;
+    }
+
+    // 3. Sanitation Streak
+    if (snap.streak >= 3) {
+      this.streakPill.hidden = false;
+      this.streakPill.textContent = `STREAK ${snap.streak}×`;
+    } else {
+      this.streakPill.hidden = true;
+    }
+
+    // 4. Health, Pal, Copays, Purge
+    const hpPct = Math.max(0, Math.min(100, (snap.hp / snap.maxHp) * 100));
+    this.hpFill.style.width = `${hpPct}%`;
+    this.hpFill.classList.toggle('low', hpPct < 35);
+    this.hpText.textContent = String(Math.ceil(snap.hp));
+    this.palTagEl.textContent = snap.palName.toUpperCase();
+    this.copaysEl.textContent = `$${snap.copays}`;
+    this.scoreEl.textContent = `${snap.score.toLocaleString()} PTS`;
+
+    this.purgeFill.style.width = `${Math.round(snap.purgeCharge * 100)}%`;
+    const purgeReady = snap.purgeCharge >= 1;
+    this.purgeFill.classList.toggle('ready', purgeReady);
+    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const decoyTag = !isTouch && snap.decoyCount > 0 ? ` • [G] DECOY ×${snap.decoyCount}` : '';
+    this.purgeLabel.textContent = purgeReady
+      ? (isTouch ? 'SINUS PURGE READY' : `[F] PURGE READY${decoyTag}`)
+      : `PURGE ${Math.round(snap.purgeCharge * 100)}%${decoyTag}`;
+    this.touchPurgeBtn.classList.toggle('ready', purgeReady);
+    this.touchDecoyBtn.textContent = `DEC ${snap.decoyCount}`;
+    this.touchDecoyBtn.classList.toggle('empty', snap.decoyCount <= 0);
+
+    // 5. Weapon & Bottle Meter (custom Pack-a-Punch names on Tier 1/2)
+    const active = snap.weapons[snap.activeIndex];
+    if (active) {
+      const def = getEffectiveEquipment(active.id, active.tier);
+      this.weaponNameEl.textContent = getPackAPunchName(active.id, active.tier);
+      this.weaponTierEl.textContent = getTierLabel(active.tier);
+      this.weaponTierEl.dataset.tier = String(active.tier);
+      this.ammoMagEl.textContent = String(Math.ceil(active.mag));
+      this.ammoReserveEl.textContent = def.rechargePerSecond
+        ? '∞ CHARGE'
+        : `${Math.ceil(active.reserve)} ${def.unit}`;
+
+      const magPct = Math.max(0, Math.min(100, (active.mag / Math.max(1, active.maxMag)) * 100));
+      this.bottleFillEl.style.height = `${magPct}%`;
+      this.bottleFillEl.style.background = active.tier >= 2
+        ? 'linear-gradient(180deg,#f0abfc,#c026d3)'
+        : magPct < 25
+          ? 'linear-gradient(180deg,#f87171,#dc2626)'
+          : 'linear-gradient(180deg,#7fffd4,#0ea5e9)';
+
+      if (snap.isReloading) {
+        this.reloadHintEl.hidden = false;
+        this.reloadHintEl.textContent = `REFILLING ${Math.round(snap.reloadProgress * 100)}%`;
+      } else if (!def.rechargePerSecond && active.mag <= active.maxMag * 0.25 && active.reserve > 0) {
+        this.reloadHintEl.hidden = false;
+        this.reloadHintEl.textContent = '[R] REFILL BOTTLE';
+      } else {
+        this.reloadHintEl.hidden = true;
+      }
+
+      const slotsHtml = snap.weapons
+        .map((w, idx) => {
+          const wDef = getEffectiveEquipment(w.id, w.tier);
+          const short = wDef.name.split(' ')[0].toUpperCase();
+          return `<button class="slot-chip ${idx === snap.activeIndex ? 'active' : ''}" data-slot="${idx}"><b>${idx + 1}</b> ${short}</button>`;
+        })
+        .join('');
+      if (slotsHtml !== this.lastSlotsHtml) {
+        this.weaponSlotsEl.innerHTML = slotsHtml;
+        this.lastSlotsHtml = slotsHtml;
+      }
+    }
+
+    // 6. Diegetic Interact Prompt + Contextual Touch USE
+    if (snap.interactPrompt) {
+      this.interactEl.hidden = false;
+      this.interactEl.className = `hud-interact ${snap.interactPrompt.canAfford ? 'ok' : 'no'}`;
+      const costHtml = snap.interactPrompt.cost > 0 ? ` <strong>$${snap.interactPrompt.cost}</strong>` : '';
+      this.interactEl.innerHTML = `<span class="ik-key">E</span> ${snap.interactPrompt.label}${costHtml}`;
+      this.touchUseBtn.hidden = false;
+      this.touchUseBtn.textContent = snap.interactPrompt.cost > 0 ? `$${snap.interactPrompt.cost}` : 'REPAIR';
+    } else {
+      this.interactEl.hidden = true;
+      this.touchUseBtn.hidden = true;
+    }
+
+    // 7. Boss Bar
+    if (snap.boss) {
+      this.bossBarWrap.hidden = false;
+      this.bossNameEl.textContent = snap.boss.name.toUpperCase();
+      this.bossFillEl.style.width = `${Math.max(0, (snap.boss.hp / snap.boss.maxHp) * 100)}%`;
+    } else {
+      this.bossBarWrap.hidden = true;
+    }
+
+    // 8. Vignettes, Directional Damage Arc & Crosshair
+    this.damageVignette.style.opacity = String(snap.damageFlash.toFixed(3));
+    this.mucusVignette.style.opacity = String(snap.mucusFlash.toFixed(3));
+    if (snap.damageFlash > 0.08 && snap.damageAngleRad !== null) {
+      this.damageArc.style.opacity = String(Math.min(1, snap.damageFlash * 1.4).toFixed(3));
+      const deg = (snap.damageAngleRad * 180) / Math.PI;
+      this.damageArc.style.transform = `translate(-50%,-50%) rotate(${deg.toFixed(1)}deg)`;
+    } else {
+      this.damageArc.style.opacity = '0';
+    }
+
+    this.crosshair.classList.toggle('ads', snap.isAds);
+    this.crosshair.classList.toggle('sprint', snap.isSprinting);
+    this.crosshair.classList.toggle('locked', snap.targetLocked);
+    this.crosshair.style.setProperty('--spread', `${snap.crosshairSpread.toFixed(1)}px`);
+
+    // 9. Perk-a-Cola Badges & Active Power-Up Countdown Pills
+    const perksHtml = snap.activePerks
+      .map((p) => `<span class="perk-badge" style="--pcol:${p.color}">${p.code}</span>`)
+      .join('');
+    if (perksHtml !== this.lastPerksHtml) {
+      this.perksRowEl.innerHTML = perksHtml;
+      this.lastPerksHtml = perksHtml;
+    }
+    const powerupsHtml = snap.activePowerups
+      .map(
+        (pw) =>
+          `<div class="pw-pill" style="--pwcol:${pw.color}"><span>${pw.label}</span><b>${Math.ceil(pw.remainingSec)}s</b></div>`,
+      )
+      .join('');
+    if (powerupsHtml !== this.lastPowerupsHtml) {
+      this.powerupsRowEl.innerHTML = powerupsHtml;
+      this.lastPowerupsHtml = powerupsHtml;
+    }
+
+    // 10. Toggleable Clinic Floorplan Minimap
+    if (this.minimapVisible && snap.minimap) {
+      this.renderMinimap(snap.minimap);
+    }
+  }
+
+  public toggleMinimap(): void {
+    this.minimapVisible = !this.minimapVisible;
+    this.minimapCanvas.hidden = !this.minimapVisible;
+    this.mapBtn.classList.toggle('active', this.minimapVisible);
+  }
+
+  private renderMinimap(mm: NonNullable<HudSnapshot['minimap']>): void {
+    const ctx = this.minimapCtx;
+    const cw = this.minimapCanvas.width;
+    const ch = this.minimapCanvas.height;
+    const pad = 5;
+    const sx = (cw - pad * 2) / 34.0;
+    const sz = (ch - pad * 2) / 28.0;
+
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = 'rgba(7, 19, 25, 0.86)';
+    ctx.fillRect(0, 0, cw, ch);
+
+    for (const r of mm.rooms) {
+      const rx = pad + r.x * sx;
+      const rz = pad + r.z * sz;
+      const rw = r.w * sx;
+      const rh = r.h * sz;
+      ctx.fillStyle = r.unlocked ? 'rgba(45, 212, 191, 0.2)' : 'rgba(51, 65, 85, 0.32)';
+      ctx.fillRect(rx, rz, rw, rh);
+      ctx.strokeStyle = r.unlocked ? 'rgba(127, 255, 212, 0.55)' : 'rgba(100, 116, 139, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rx + 0.5, rz + 0.5, rw - 1, rh - 1);
+    }
+
+    for (const p of mm.pois) {
+      const px = pad + p.x * sx;
+      const pz = pad + p.z * sz;
+      ctx.fillStyle = p.kind === 'powerup' ? '#22d3ee' : p.kind === 'compounder' ? '#e879f9' : '#facc15';
+      ctx.beginPath();
+      ctx.arc(px, pz, p.kind === 'powerup' ? 2.6 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const g of mm.germs) {
+      const gx = pad + g.x * sx;
+      const gz = pad + g.z * sz;
+      ctx.fillStyle = g.boss ? '#ff0055' : '#ef4444';
+      ctx.beginPath();
+      ctx.arc(gx, gz, g.boss ? 3.4 : 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player directional triangle
+    const ux = pad + mm.playerX * sx;
+    const uz = pad + mm.playerZ * sz;
+    ctx.save();
+    ctx.translate(ux, uz);
+    ctx.rotate(-mm.playerYaw);
+    ctx.fillStyle = '#7fffd4';
+    ctx.beginPath();
+    ctx.moveTo(0, -4.5);
+    ctx.lineTo(3.4, 3.6);
+    ctx.lineTo(0, 1.8);
+    ctx.lineTo(-3.4, 3.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  public dispose(): void {
+    this.root.remove();
+    this.styleEl.remove();
+  }
+}
+
+const HUD_CSS = `
+#fps-ui {
+  position: fixed; inset: 0; pointer-events: none; z-index: 20;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: #f0fdfa;
+  --safe-t: max(12px, env(safe-area-inset-top));
+  --safe-r: max(14px, env(safe-area-inset-right));
+  --safe-b: max(12px, env(safe-area-inset-bottom));
+  --safe-l: max(14px, env(safe-area-inset-left));
+}
+
+/* Screen FX */
+.fx-dmg, .fx-mucus { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+.fx-dmg { background: radial-gradient(circle at center, transparent 46%, rgba(220, 38, 38, 0.78) 100%); }
+.fx-mucus { background: radial-gradient(circle at center, transparent 50%, rgba(132, 204, 22, 0.52) 100%); }
+.fx-dmg-arc {
+  position: fixed; top: 50%; left: 50%; width: 150px; height: 150px;
+  border-radius: 50%; pointer-events: none; opacity: 0;
+  border-top: 6px solid rgba(239, 68, 68, 0.95);
+  border-right: 6px solid transparent; border-bottom: 6px solid transparent; border-left: 6px solid transparent;
+  filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.9));
+}
+
+/* CoD Zombies Blood-Chalk Round Tally (Top-Left) */
+.hud-round-wrap {
+  position: fixed; top: var(--safe-t); left: var(--safe-l);
+  display: flex; align-items: center; min-height: 52px;
+}
+.hud-round-tally { position: relative; width: 74px; height: 50px; }
+.tally-mark {
+  position: absolute; top: 4px; width: 6px; height: 42px; border-radius: 3px;
+  background: linear-gradient(180deg, #fca5a5, #dc2626 55%, #7f1d1d);
+  box-shadow: 0 0 12px rgba(220, 38, 38, 0.85), 0 2px 4px rgba(0,0,0,0.8);
+  transform: rotate(-7deg);
+}
+.tally-mark.m1 { left: 4px; }
+.tally-mark.m2 { left: 20px; transform: rotate(-4deg); }
+.tally-mark.m3 { left: 36px; transform: rotate(-8deg); }
+.tally-mark.m4 { left: 52px; transform: rotate(-5deg); }
+.tally-cross {
+  position: absolute; top: 21px; left: -4px; width: 72px; height: 7px; border-radius: 3px;
+  background: linear-gradient(90deg, #ef4444, #fecaca, #b91c1c);
+  transform: rotate(-28deg);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.95);
+}
+.hud-round-num {
+  font-size: 46px; font-weight: 950; line-height: 1; color: #ef4444;
+  text-shadow: 0 0 18px rgba(220, 38, 38, 0.9), 0 3px 8px #000;
+}
+
+/* Top-Center Tactical Compass + Room + Boss */
+.hud-top-center {
+  position: fixed; top: var(--safe-t); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.hud-compass {
+  position: relative; width: 260px; height: 22px; overflow: hidden;
+  background: linear-gradient(90deg, transparent, rgba(7, 19, 24, 0.68) 18%, rgba(7, 19, 24, 0.68) 82%, transparent);
+  mask-image: linear-gradient(90deg, transparent, black 18%, black 82%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 18%, black 82%, transparent);
+}
+.compass-tape {
+  position: absolute; top: 3px; left: 0; display: flex; white-space: nowrap;
+  font-size: 10px; font-weight: 800; color: rgba(203, 213, 225, 0.72);
+}
+.compass-tape span { width: 32px; text-align: center; }
+.compass-tape span.c-major { color: #7fffd4; font-size: 11px; }
+.compass-blips { position: absolute; inset: 0; }
+.c-blip {
+  position: absolute; bottom: 2px; width: 6px; height: 6px; border-radius: 50%;
+  transform: translateX(-50%);
+}
+.c-blip.b-germ { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.c-blip.b-boss { width: 9px; height: 9px; background: #ff0055; box-shadow: 0 0 10px #ff0055; }
+.c-blip.b-crate { background: #22d3ee; box-shadow: 0 0 6px #22d3ee; }
+.c-blip.b-door { background: #fde047; }
+.c-blip.b-compounder { background: #e879f9; }
+.c-blip.b-perk { background: #10b981; box-shadow: 0 0 6px #10b981; }
+.c-blip.b-powerup { width: 8px; height: 8px; background: #fde047; box-shadow: 0 0 8px #facc15; }
+.compass-caret {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 2px; height: 6px; background: #7fffd4;
+}
+.hud-room-strip {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 11px; font-weight: 800; letter-spacing: 1.4px;
+  text-shadow: 0 2px 6px rgba(0,0,0,0.95);
+}
+.hud-room-name { color: #7fffd4; }
+.hud-dot { color: #64748b; }
+.hud-germs-left { color: #e2e8f0; }
+
+.hud-boss { width: min(360px, 60vw); margin-top: 2px; text-align: center; }
+.hud-boss-name { font-size: 11px; font-weight: 900; letter-spacing: 1.8px; color: #fda4af; text-shadow: 0 2px 6px #000; }
+.hud-boss-track { height: 8px; margin-top: 3px; background: rgba(15,23,42,0.85); border: 1px solid #f43f5e; border-radius: 99px; overflow: hidden; }
+.hud-boss-fill { height: 100%; background: linear-gradient(90deg,#be123c,#fb7185); transition: width 80ms linear; }
+
+/* Top-Right Streak + Map + Pause */
+.hud-top-right {
+  position: fixed; top: var(--safe-t); right: var(--safe-r);
+  display: flex; align-items: center; gap: 8px;
+}
+.hud-streak {
+  padding: 5px 11px; border-radius: 99px;
+  background: rgba(250, 204, 21, 0.18); border: 1px solid rgba(250, 204, 21, 0.7);
+  font-size: 11px; font-weight: 900; letter-spacing: 1px; color: #fde047;
+  text-shadow: 0 1px 4px #000;
+}
+.hud-map-btn {
+  pointer-events: auto; cursor: pointer;
+  height: 36px; padding: 0 11px; border-radius: 99px;
+  background: rgba(11, 31, 36, 0.72); border: 1.5px solid rgba(127, 255, 212, 0.35);
+  color: #cbd5e1; font-size: 10px; font-weight: 900; letter-spacing: 1.1px;
+  backdrop-filter: blur(6px);
+}
+.hud-map-btn.active { border-color: #7fffd4; color: #7fffd4; background: rgba(20, 184, 166, 0.22); }
+.hud-minimap {
+  position: fixed; top: calc(var(--safe-t) + 46px); right: var(--safe-r);
+  border-radius: 10px; border: 1.5px solid rgba(127, 255, 212, 0.42);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55); pointer-events: none;
+}
+.hud-minimap[hidden] { display: none; }
+.hud-pause-btn {
+  pointer-events: auto; cursor: pointer;
+  width: 40px; height: 40px; border-radius: 50%;
+  background: rgba(11, 31, 36, 0.72); border: 1.5px solid rgba(127, 255, 212, 0.45);
+  display: flex; justify-content: center; align-items: center; gap: 5px;
+  backdrop-filter: blur(6px);
+}
+.hud-pause-btn span { width: 3.5px; height: 14px; border-radius: 2px; background: #e2e8f0; }
+
+/* Dramatic Center Round Banner */
+.hud-banner-wrap {
+  position: fixed; top: 24%; left: 50%; transform: translateX(-50%);
+  text-align: center; pointer-events: none;
+}
+.hud-banner-wrap.pop { animation: bannerPop 0.4s cubic-bezier(.2,.85,.3,1); }
+@keyframes bannerPop { from { opacity: 0; transform: translateX(-50%) scale(1.22); } to { opacity: 1; transform: translateX(-50%) scale(1); } }
+.hud-banner-title {
+  font-size: clamp(24px, 4.5vw, 46px); font-weight: 950; letter-spacing: 4px;
+  color: #fef08a; text-shadow: 0 4px 26px rgba(0,0,0,0.95), 0 0 18px rgba(250, 204, 21, 0.55);
+}
+.hud-banner-sub {
+  margin-top: 2px; font-size: 13px; font-weight: 800; letter-spacing: 3px; color: #7fffd4;
+  text-shadow: 0 2px 10px #000;
+}
+
+/* Kill Feed */
+.hud-killfeed {
+  position: fixed; left: var(--safe-l); top: 82px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.kf-item {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.7px;
+  text-shadow: 0 1px 6px #000; transition: opacity 0.4s ease;
+}
+.kf-item.fade { opacity: 0; }
+.kf-mint { color: #7fffd4; }
+.kf-gold { color: #fde047; }
+.kf-crimson { color: #fda4af; }
+
+/* Crosshair & CoD Hitmarker */
+.hud-crosshair {
+  --spread: 8px;
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 4px; height: 4px; transition: opacity 120ms ease;
+}
+.hud-crosshair.ads { opacity: 0.55; }
+.hud-crosshair.sprint { opacity: 0.35; }
+.hud-crosshair span { position: absolute; background: rgba(255,255,255,0.92); box-shadow: 0 0 3px #000; }
+.hud-crosshair .ch-dot { width: 3px; height: 3px; border-radius: 50%; top: 0.5px; left: 0.5px; background: #7fffd4; }
+.hud-crosshair.locked span { background: #fb7185; box-shadow: 0 0 6px rgba(244, 63, 94, 0.9); }
+.hud-crosshair.locked .ch-dot { background: #fde047; }
+.hud-crosshair .ch-t { width: 2px; height: 8px; left: 1px; bottom: calc(4px + var(--spread)); }
+.hud-crosshair .ch-b { width: 2px; height: 8px; left: 1px; top: calc(4px + var(--spread)); }
+.hud-crosshair .ch-l { height: 2px; width: 8px; top: 1px; right: calc(4px + var(--spread)); }
+.hud-crosshair .ch-r { height: 2px; width: 8px; top: 1px; left: calc(4px + var(--spread)); }
+
+.hud-hitmarker {
+  position: fixed; top: 50%; left: 50%; width: 22px; height: 22px;
+  transform: translate(-50%, -50%) scale(0.72); opacity: 0;
+  transition: opacity 55ms ease, transform 55ms ease;
+}
+.hud-hitmarker::before, .hud-hitmarker::after {
+  content: ''; position: absolute; inset: 0; margin: auto; width: 22px; height: 2px; background: #fff;
+}
+.hud-hitmarker::before { transform: rotate(45deg); }
+.hud-hitmarker::after { transform: rotate(-45deg); }
+.hud-hitmarker.active { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+.hud-hitmarker.crit::before, .hud-hitmarker.crit::after { background: #fde047; }
+.hud-hitmarker.kill::before, .hud-hitmarker.kill::after { background: #ef4444; height: 3px; width: 26px; }
+
+/* Pooled Floating Damage & CRIT Numbers */
+.hud-dmg-nums { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.dmg-num {
+  position: fixed; transform: translate(-50%, -50%); opacity: 0; pointer-events: none;
+  font-size: 13px; font-weight: 900; letter-spacing: 0.4px; color: #f8fafc;
+  text-shadow: 0 2px 6px rgba(0,0,0,0.92), 0 0 4px rgba(0,0,0,0.85);
+  will-change: transform, opacity;
+}
+.dmg-num.active { animation: dmgFloat 0.62s cubic-bezier(.16,.84,.36,1) forwards; }
+.dmg-num.d-crit { font-size: 15px; color: #fde047; text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 8px rgba(250,204,21,0.55); }
+.dmg-num.d-kill { font-size: 16px; color: #fb7185; text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 8px rgba(244,63,94,0.65); }
+.dmg-num.d-blocked { font-size: 11px; color: #94a3b8; letter-spacing: 1px; }
+@keyframes dmgFloat {
+  0% { opacity: 0; transform: translate(-50%, -40%) scale(0.78); }
+  18% { opacity: 1; transform: translate(-50%, -70%) scale(1.08); }
+  100% { opacity: 0; transform: translate(-50%, -175%) scale(0.92); }
+}
+
+/* World Interact Prompt */
+.hud-interact {
+  position: fixed; bottom: 26%; left: 50%; transform: translateX(-50%);
+  padding: 7px 16px; border-radius: 99px;
+  background: rgba(9, 22, 28, 0.85); border: 1.5px solid #2dd4bf;
+  font-size: 13px; font-weight: 800; letter-spacing: 0.6px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.55); white-space: nowrap;
+}
+.hud-interact.no { border-color: #ef4444; color: #fecaca; }
+.hud-interact strong { color: #fde047; margin-left: 4px; }
+.ik-key {
+  display: inline-block; padding: 1px 7px; margin-right: 6px; border-radius: 5px;
+  background: #f8fafc; color: #0f172a; font-weight: 900;
+}
+
+/* Perk-a-Cola Badges & Active Power-Up Countdown Pills */
+.hud-perks-row { display: flex; gap: 5px; min-height: 22px; margin-bottom: 2px; }
+.perk-badge {
+  display: inline-grid; place-items: center;
+  padding: 2px 7px; border-radius: 5px;
+  background: rgba(10, 22, 28, 0.85);
+  border: 1.5px solid var(--pcol, #7fffd4);
+  color: var(--pcol, #7fffd4);
+  font-size: 9px; font-weight: 950; letter-spacing: 0.9px;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--pcol, #7fffd4) 50%, transparent);
+}
+.hud-powerups-row {
+  position: fixed; bottom: calc(var(--safe-b) + 12px); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 8px; pointer-events: none;
+}
+.pw-pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 99px;
+  background: rgba(8, 18, 24, 0.84);
+  border: 1.5px solid var(--pwcol, #facc15);
+  color: #fff; font-size: 10px; font-weight: 900; letter-spacing: 0.9px;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--pwcol, #facc15) 55%, transparent);
+}
+.pw-pill b { color: var(--pwcol, #facc15); font-size: 11px; }
+
+/* Bottom-Left: Clean Frameless Tactical Status */
+.hud-bottom-left {
+  position: fixed; bottom: var(--safe-b); left: var(--safe-l);
+  width: 225px; display: flex; flex-direction: column; gap: 5px;
+}
+.hud-copays-row { position: relative; display: flex; align-items: baseline; gap: 10px; }
+.hud-copays {
+  font-size: 24px; font-weight: 950; color: #fde047; letter-spacing: 0.5px;
+  text-shadow: 0 2px 10px rgba(0,0,0,0.95);
+}
+.hud-score { font-size: 11px; font-weight: 800; color: #cbd5e1; text-shadow: 0 1px 6px #000; }
+.hud-copay-pops { position: absolute; left: 86px; top: -6px; pointer-events: none; }
+.copay-pop {
+  position: absolute; font-size: 14px; font-weight: 900; color: #fde047;
+  text-shadow: 0 2px 6px #000; animation: popUp 0.9s ease-out forwards;
+}
+.copay-pop.spend { color: #f87171; }
+@keyframes popUp { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-24px); } }
+
+.hud-vital-row { display: flex; align-items: center; gap: 8px; }
+.hud-pal-tag {
+  font-size: 10px; font-weight: 900; letter-spacing: 1px; padding: 3px 7px; border-radius: 5px;
+  background: rgba(15, 38, 44, 0.85); border: 1px solid rgba(127, 255, 212, 0.4); color: #7fffd4;
+}
+.hud-hp-track {
+  position: relative; flex: 1; height: 14px; border-radius: 4px; overflow: hidden;
+  background: rgba(9, 18, 24, 0.78); border: 1px solid rgba(255,255,255,0.2);
+}
+.hud-hp-fill {
+  height: 100%; width: 100%;
+  background: linear-gradient(90deg, #10b981, #5eead4);
+  transition: width 80ms linear;
+}
+.hud-hp-fill.low { background: linear-gradient(90deg, #dc2626, #f87171); }
+.hud-hp-text {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  font-size: 10px; font-weight: 900; text-shadow: 0 1px 3px #000;
+}
+.hud-purge-track {
+  position: relative; height: 13px; border-radius: 4px; overflow: hidden;
+  background: rgba(9, 18, 24, 0.72); border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.hud-purge-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 120ms linear; }
+.hud-purge-fill.ready { background: linear-gradient(90deg, #0ea5e9, #7fffd4); }
+.hud-purge-label {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: 9px; font-weight: 900; letter-spacing: 0.9px; text-shadow: 0 1px 3px #000;
+}
+
+/* Bottom-Right: Frameless Weapon + Bottle Meter */
+.hud-bottom-right {
+  position: fixed; bottom: var(--safe-b); right: var(--safe-r);
+  text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+}
+.hud-reload-hint {
+  font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: #fde047;
+  text-shadow: 0 2px 6px #000;
+}
+.hud-weapon-meta { display: flex; align-items: center; gap: 7px; }
+.hud-tier-pill {
+  font-size: 9px; font-weight: 900; letter-spacing: 1.2px; padding: 2px 6px; border-radius: 4px;
+  background: rgba(56, 189, 248, 0.25); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.hud-tier-pill[data-tier="2"] { background: rgba(217, 70, 239, 0.35); color: #f5d0fe; border-color: #e879f9; }
+.hud-weapon-name { font-size: 12px; font-weight: 900; letter-spacing: 0.7px; text-shadow: 0 2px 6px #000; }
+.hud-ammo-cluster { display: flex; align-items: flex-end; gap: 10px; }
+.hud-bottle-meter {
+  width: 14px; height: 34px; border-radius: 4px; overflow: hidden;
+  background: rgba(15, 23, 42, 0.8); border: 1.5px solid rgba(255,255,255,0.4);
+  display: flex; align-items: flex-end;
+}
+.hud-bottle-fill { width: 100%; height: 100%; transition: height 80ms linear; }
+.hud-ammo-nums { display: flex; align-items: baseline; gap: 5px; text-shadow: 0 3px 10px #000; }
+.hud-ammo-mag { font-size: 38px; font-weight: 950; line-height: 0.95; color: #ffffff; }
+.hud-ammo-sep { font-size: 18px; color: #94a3b8; }
+.hud-ammo-res { font-size: 14px; font-weight: 800; color: #cbd5e1; }
+.hud-slots { display: flex; gap: 5px; pointer-events: auto; }
+.slot-chip {
+  cursor: pointer; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 6px;
+  padding: 3px 7px; font-size: 10px; font-weight: 800;
+  background: rgba(11, 27, 34, 0.72); color: #cbd5e1;
+}
+.slot-chip.active { background: #5eead4; color: #042f2e; border-color: #99f6e4; font-weight: 900; }
+
+/* CINEMATIC TITLE LOBBY (Mirrors 2D Eugeneicks Elegance!) */
+.title-overlay {
+  position: fixed; inset: 0; pointer-events: auto;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  background: linear-gradient(180deg, rgba(6, 20, 24, 0.65) 0%, rgba(6, 20, 24, 0.08) 38%, rgba(6, 20, 24, 0.14) 68%, rgba(6, 20, 24, 0.82) 100%);
+}
+.title-overlay[hidden] { display: none; }
+.title-topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.title-right-pills { display: flex; gap: 8px; }
+.pill-btn {
+  cursor: pointer; display: flex; align-items: center; gap: 9px;
+  padding: 7px 13px; border-radius: 99px; text-decoration: none;
+  background: rgba(11, 31, 36, 0.82); backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(127, 255, 212, 0.35); color: #f0fdfa;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.6px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+}
+.pal-avatar {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(135deg, #14b8a6, #0ea5e9); color: #042f2e; font-weight: 950; font-size: 11px;
+}
+.pal-info { display: flex; flex-direction: column; text-align: left; line-height: 1.15; }
+.pal-info strong { font-size: 12px; color: #fff; }
+.pal-info small { font-size: 10px; color: #7fffd4; font-weight: 700; }
+
+.title-hero { text-align: center; margin-top: -12px; pointer-events: none; }
+.title-kicker {
+  font-size: 11px; font-weight: 900; letter-spacing: 2.8px; color: #7fffd4;
+  text-shadow: 0 2px 10px #000;
+}
+.title-logo {
+  margin: 4px 0 0; font-size: clamp(40px, 8vw, 76px); font-weight: 950; letter-spacing: 4px;
+  background: linear-gradient(180deg, #ffffff 10%, #7fffd4 65%, #22c55e 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.85));
+}
+
+.title-best-badge {
+  display: inline-block; margin-top: 6px; padding: 4px 12px; border-radius: 99px;
+  background: rgba(11, 31, 36, 0.78); border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde047; font-size: 11px; font-weight: 900; letter-spacing: 1.4px;
+  text-shadow: 0 1px 4px #000;
+}
+.title-best-badge[hidden] { display: none; }
+.title-bottombar { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-bottom: 6px; }
+.title-cta-row { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.start-cta {
+  cursor: pointer; border: 2px solid #99f6e4; border-radius: 99px;
+  padding: 13px 38px; min-width: 224px;
+  background: linear-gradient(180deg, #5eead4 0%, #14b8a6 100%);
+  color: #042f2e; font-size: 17px; font-weight: 950; letter-spacing: 1.6px;
+  box-shadow: 0 8px 28px rgba(20, 184, 166, 0.5), 0 4px 12px rgba(0,0,0,0.6);
+  transition: transform 100ms ease, filter 100ms ease;
+}
+.start-cta:active { transform: scale(0.97); }
+.resume-cta {
+  cursor: pointer; border: 2px solid #fef08a; border-radius: 99px;
+  padding: 13px 26px;
+  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+  color: #422006; font-size: 15px; font-weight: 950; letter-spacing: 1.3px;
+  box-shadow: 0 8px 24px rgba(234, 179, 8, 0.42), 0 4px 12px rgba(0,0,0,0.6);
+}
+.resume-cta[hidden] { display: none; }
+.resume-cta:active { transform: scale(0.97); }
+.title-mode-pills { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.mode-pill {
+  cursor: pointer; padding: 6px 14px; border-radius: 99px;
+  background: rgba(11, 31, 36, 0.78); border: 1.5px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1; font-size: 11px; font-weight: 800; letter-spacing: 1px;
+}
+.mode-pill.active {
+  background: rgba(20, 184, 166, 0.25); border-color: #7fffd4; color: #7fffd4;
+}
+
+/* EUGENEICKS-STYLE PAUSE & SETTINGS PANELS */
+.settings-backdrop, .pause-overlay, .gameover-overlay {
+  position: fixed; inset: 0; pointer-events: auto; z-index: 30;
+  display: grid; place-items: center; padding: 14px;
+  background: rgba(6, 17, 21, 0.74); backdrop-filter: blur(8px);
+}
+.settings-backdrop[hidden], .pause-overlay[hidden], .gameover-overlay[hidden] { display: none; }
+.pause-panel {
+  width: min(360px, 92vw); max-height: 92vh; overflow-y: auto;
+  padding: 16px; border-radius: 16px;
+  background: #0d2329; border: 2px solid #264d56;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.7);
+  display: flex; flex-direction: column; gap: 8px; text-align: center;
+}
+.pause-header { font-size: 26px; font-weight: 950; letter-spacing: 2px; color: #fff; margin-bottom: 2px; }
+.pause-tip { font-size: 11px; color: #7fffd4; line-height: 1.35; margin-bottom: 4px; }
+.p-row {
+  cursor: pointer; width: 100%; padding: 11px 12px; border-radius: 8px;
+  background: #14333b; border: 1px solid #224b55; color: #e6fffb;
+  font-size: 12px; font-weight: 900; letter-spacing: 1px; text-decoration: none;
+  display: block; box-sizing: border-box;
+}
+.p-row.p-primary { background: #5eead4; border-color: #99f6e4; color: #042f2e; font-size: 14px; }
+.p-row.p-danger { background: #3b141a; border-color: #7f1d1d; color: #fca5a5; }
+.p-row.p-link { background: transparent; border-color: rgba(148,163,184,0.28); color: #94a3b8; font-size: 11px; }
+.p-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.go-kicker { font-size: 10px; font-weight: 800; letter-spacing: 1.8px; color: #7fffd4; }
+.go-record-badge {
+  display: inline-block; align-self: center; padding: 3px 12px; border-radius: 99px;
+  background: rgba(250, 204, 21, 0.2); border: 1.5px solid #facc15;
+  color: #fde047; font-size: 10px; font-weight: 950; letter-spacing: 1.4px;
+}
+.go-record-badge[hidden] { display: none; }
+.go-title { color: #f87171; }
+.go-note { font-size: 13px; color: #cbd5e1; margin-bottom: 4px; }
+.go-best-footer { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; color: #fde047; margin-bottom: 4px; }
+.go-best-footer[hidden] { display: none; }
+.go-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 6px; }
+.go-stats div { background: #14333b; border-radius: 8px; padding: 8px; border: 1px solid #224b55; }
+.go-stats span { display: block; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: #94a3b8; }
+.go-stats strong { font-size: 19px; font-weight: 950; color: #7fffd4; }
+
+/* ERGONOMIC COD-MOBILE TOUCH CONTROLS */
+.touch-layer { position: fixed; inset: 0; pointer-events: none; z-index: 22; }
+.touch-layer[hidden] { display: none; }
+.touch-move-zone { position: fixed; left: 0; top: 68px; width: 44vw; bottom: 72px; pointer-events: auto; touch-action: none; }
+.touch-stick-base {
+  position: fixed; width: 108px; height: 108px; border-radius: 50%;
+  background: rgba(15, 36, 42, 0.42); border: 2px solid rgba(127, 255, 212, 0.5);
+  display: grid; place-items: center; pointer-events: none;
+}
+.touch-stick-base[hidden] { display: none; }
+.touch-stick-knob {
+  width: 44px; height: 44px; border-radius: 50%;
+  background: rgba(127, 255, 212, 0.78); box-shadow: 0 0 12px rgba(127,255,212,0.5);
+}
+.touch-look-zone { position: fixed; right: 0; top: 56px; width: 56vw; bottom: 0; pointer-events: auto; touch-action: none; }
+
+.touch-arc { position: fixed; right: var(--safe-r); bottom: calc(var(--safe-b) + 84px); width: 172px; height: 154px; pointer-events: none; }
+.tc-btn {
+  position: absolute; pointer-events: auto; cursor: pointer; border-radius: 50%; touch-action: none;
+  display: grid; place-items: center;
+  background: rgba(8, 20, 26, 0.56); border: 1.25px solid rgba(148, 216, 208, 0.38);
+  color: #e2f5f2; font-size: 9px; font-weight: 800; letter-spacing: 0.6px;
+  backdrop-filter: blur(6px);
+}
+.tc-fire {
+  right: 0; bottom: 0; width: 68px; height: 68px; font-size: 11px; font-weight: 900;
+  background: radial-gradient(circle at 35% 30%, rgba(94, 234, 212, 0.92), rgba(15, 118, 110, 0.88));
+  border: 1.5px solid rgba(153, 246, 228, 0.85); color: #042f2e;
+  box-shadow: 0 4px 16px rgba(15, 118, 110, 0.35);
+}
+.tc-fire.pressed { transform: scale(0.93); }
+.tc-purge { right: 80px; bottom: 4px; width: 46px; height: 46px; border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc; }
+.tc-purge.ready { background: rgba(14, 165, 233, 0.34); box-shadow: 0 0 12px rgba(56, 189, 248, 0.6); color: #fff; }
+.tc-reload { right: 76px; bottom: 58px; width: 44px; height: 44px; font-size: 8.5px; }
+.tc-ads { right: 12px; bottom: 78px; width: 46px; height: 46px; }
+.tc-swap { right: 128px; bottom: 42px; width: 40px; height: 40px; font-size: 8.5px; }
+.tc-decoy { right: 128px; bottom: 0px; width: 38px; height: 38px; font-size: 8px; border-color: rgba(250, 204, 21, 0.55); color: #fde047; }
+.tc-decoy.empty { opacity: 0.35; }
+.tc-use {
+  right: 126px; bottom: 92px; width: 48px; height: 48px;
+  background: rgba(250, 204, 21, 0.9); border-color: #fef08a; color: #422006; font-size: 10px;
+}
+.tc-use[hidden] { display: none; }
+
+/* Minimal Zero-Overlap iPhone Landscape Tuning (height <= 460px) */
+@media (max-height: 460px) {
+  .hud-round-tally { transform: scale(0.75); transform-origin: top left; }
+  .hud-compass { width: 184px; height: 17px; }
+  .hud-room-strip { font-size: 10px; letter-spacing: 1.1px; }
+  .hud-bottom-left { width: 168px; gap: 3px; }
+  .hud-copays { font-size: 18px; }
+  .hud-score { font-size: 10px; }
+  .hud-hp-track { height: 11px; }
+  .hud-purge-track { height: 10px; }
+  .hud-purge-label { font-size: 8px; }
+  .hud-bottom-right { gap: 2px; }
+  .hud-tier-pill { display: none; }
+  .hud-weapon-name { font-size: 10px; letter-spacing: 0.9px; color: #cbd5e1; }
+  .hud-ammo-mag { font-size: 24px; }
+  .hud-ammo-sep { font-size: 14px; }
+  .hud-ammo-res { font-size: 11px; }
+  .hud-bottle-meter { height: 20px; width: 9px; }
+  .hud-slots { display: none; } /* SWAP button handles switching cleanly on phones */
+  .touch-arc { bottom: calc(var(--safe-b) + 64px); width: 164px; height: 140px; }
+  .tc-fire { width: 62px; height: 62px; font-size: 10px; }
+  .tc-ads { right: 8px; bottom: 72px; width: 42px; height: 42px; }
+  .tc-reload { right: 70px; bottom: 54px; width: 40px; height: 40px; font-size: 8px; }
+  .tc-purge { right: 72px; bottom: 4px; width: 42px; height: 42px; }
+  .tc-swap { right: 120px; bottom: 38px; width: 38px; height: 38px; font-size: 8px; }
+  .tc-decoy { right: 120px; bottom: 0px; width: 36px; height: 36px; font-size: 7.5px; }
+  .title-logo { font-size: 44px; }
+  .start-cta { padding: 10px 32px; font-size: 15px; }
+}
+`;

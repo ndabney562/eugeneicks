@@ -21,7 +21,9 @@
     "test:bundle": "node --test tests/bundle.test.mjs tests/worker.test.mjs"
   },
   "dependencies": {
-    "phaser": "3.90.0"
+    "@types/three": "^0.187.0",
+    "phaser": "3.90.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@playwright/test": "1.56.1",
