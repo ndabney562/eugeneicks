@@ -917,6 +917,62 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   addWall(0, 35.5 - WALL_T, 14.0, 35.5, 'amb_s');
   addWindowBarricade('ambulance_south', 'ambulanceBay', 3.6, 35.34, 's', 0);
 
+  // Exterior night-sky canopy, stars & twin tall parking-lot streetlights with volumetric light cones
+  const skyCanopy = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 16),
+    new THREE.MeshBasicMaterial({ color: 0x050b14, side: THREE.DoubleSide }),
+  );
+  skyCanopy.rotation.x = Math.PI / 2;
+  skyCanopy.position.set(7.0, 9.5, 32.0);
+  group.add(skyCanopy);
+
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+  for (let s = 0; s < 24; s++) {
+    const star = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 6), starMat);
+    star.position.set(
+      -2 + ((s * 3.7) % 18),
+      8.8 + (s % 3) * 0.2,
+      28.5 + ((s * 2.3) % 9.5),
+    );
+    group.add(star);
+  }
+
+  // Painted yellow bay parking lines on the asphalt
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.72 });
+  for (const lz of [30.2, 33.8]) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 0.14), stripeMat);
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(9.4, 0.015, lz);
+    group.add(line);
+  }
+
+  // Twin tall exterior streetlights with glowing sodium-white lamps & volumetric cones
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    transparent: true,
+    opacity: 0.085,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (const [px, pz] of [[1.2, 34.4], [12.8, 29.2]] as const) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.4, 10), darkMetalMat);
+    pole.position.set(px, 2.7, pz);
+    group.add(pole);
+    const lampHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.12, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfde047, emissiveIntensity: 2.6 }),
+    );
+    lampHead.position.set(px + (px < 7 ? 0.35 : -0.35), 5.35, pz);
+    group.add(lampHead);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.4, 5.2, 16, 1, true), coneMat);
+    cone.position.set(px + (px < 7 ? 0.35 : -0.35), 2.7, pz);
+    group.add(cone);
+    const stLight = new THREE.PointLight(0xfef3c7, 3.6, 14, 1.6);
+    stLight.position.set(px + (px < 7 ? 0.35 : -0.35), 4.9, pz);
+    group.add(stLight);
+  }
+
   // Parked 3D Emergency Ambulance with flashing red/blue lightbar
   const ambGroup = new THREE.Group();
   ambGroup.position.set(9.6, 0, 32.0);

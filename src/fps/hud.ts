@@ -14,6 +14,7 @@ import {
   savePlayerName,
   submitOnlineScore,
 } from '../core/leaderboard';
+import { hasNativeHost, postNativeMessage } from '../core/platform';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -344,7 +345,7 @@ export class FpsHud {
           </button>
 
           <div class="title-right-pills">
-            <a href="?mode=2d" class="pill-btn icon-pill">2D CLASSIC</a>
+            <a href="?mode=2d" id="title-2d-link" class="pill-btn icon-pill">2D CLASSIC</a>
             <button class="pill-btn icon-pill" id="title-armory-btn">🔧 ARMORY</button>
             <button class="pill-btn icon-pill" id="title-ranks-btn">🏆 RANKS</button>
             <button class="pill-btn icon-pill" id="title-mute-btn">SFX ON</button>
@@ -588,7 +589,18 @@ export class FpsHud {
       if (this.dailyShiftMeta) this.setDailyShiftMeta(this.dailyShiftMeta, enabled);
     });
 
+    this.root.querySelector('#title-2d-link')!.addEventListener('click', (e) => {
+      try { window.localStorage.setItem('eugeneicks.mode', '2d'); } catch { /* ignore */ }
+      if (hasNativeHost()) {
+        e.preventDefault();
+        window.location.search = '?native&mode=2d';
+      }
+    });
     this.root.querySelector('#title-ranks-btn')!.addEventListener('click', () => {
+      if (hasNativeHost()) {
+        postNativeMessage({ type: 'openGameCenter' });
+        return;
+      }
       void this.openLeaderboard();
     });
     this.root.querySelector('#lb-close-btn')!.addEventListener('click', () => {

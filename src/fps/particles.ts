@@ -115,6 +115,7 @@ export class FpsParticles {
   public readonly projectiles: LobProjectile[] = [];
   private readonly rings: ShockwaveRing[] = [];
   private readonly splatters: FloorSplatter[] = [];
+  private readonly flashLights: Array<{ light: THREE.PointLight; life: number; maxLife: number; baseIntensity: number }> = [];
   private readonly maxParticles: number;
   private readonly maxSplatters: number;
 
@@ -271,8 +272,21 @@ export class FpsParticles {
     this.beams.push({ line: mesh, life: 0, maxLife: duration });
   }
 
+  /** Dynamic pooled point-light flash for explosions, Sinus Purge, and Ionizer arcs. */
+  public spawnFlashLight(pos: THREE.Vector3, colorHex: number, intensity = 7.5, distance = 12, duration = 0.24): void {
+    if (this.flashLights.length >= 3) {
+      const oldest = this.flashLights.shift()!;
+      this.scene.remove(oldest.light);
+    }
+    const light = new THREE.PointLight(colorHex, intensity, distance, 1.8);
+    light.position.set(pos.x, pos.y + 0.65, pos.z);
+    this.scene.add(light);
+    this.flashLights.push({ light, life: 0, maxLife: duration, baseIntensity: intensity });
+  }
+
   /** Expanding shockwave ring on the floor (Sinus Purge / Gel explosion). */
   public spawnShockwave(center: THREE.Vector3, colorHex: number, maxRadius = 8.5, duration = 0.45): void {
+    this.spawnFlashLight(center, colorHex, Math.min(9.5, 4.5 + maxRadius * 0.5), Math.max(10, maxRadius * 1.8), 0.26);
     const geo = new THREE.RingGeometry(0.45, 0.78, 32);
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
@@ -417,6 +431,18 @@ export class FpsParticles {
       }
     }
 
+    // Update flash lights
+    for (let i = this.flashLights.length - 1; i >= 0; i--) {
+      const fl = this.flashLights[i];
+      fl.life += dt;
+      if (fl.life >= fl.maxLife) {
+        this.scene.remove(fl.light);
+        this.flashLights.splice(i, 1);
+      } else {
+        fl.light.intensity = fl.baseIntensity * (1 - fl.life / fl.maxLife);
+      }
+    }
+
     // Update floor splatter decals
     for (let i = this.splatters.length - 1; i >= 0; i--) {
       const sp = this.splatters[i];
@@ -493,5 +519,10 @@ export class FpsParticles {
       (r.mesh.material as THREE.Material).dispose();
     }
     this.rings.length = 0;
+
+    for (const fl of this.flashLights) {
+      this.scene.remove(fl.light);
+    }
+    this.flashLights.length = 0;
   }
 }

@@ -305,6 +305,7 @@ export class FpsGame {
     this.resetPlayerState();
     this.bindInputs();
     this.hideLoadingSplash();
+    if (hasNativeHost()) postNativeMessage({ type: 'ready' });
 
     this.lastFrameTime = performance.now();
     this.loop();
@@ -460,6 +461,7 @@ export class FpsGame {
     this.resetPlayerState();
     this.mode = 'playing';
     this.hud.setMode('playing');
+    if (hasNativeHost()) postNativeMessage({ type: 'playing' });
     fpsAudio.setAmbienceActive(true);
     this.requestPointerLockSafe();
     this.startRound(1);
@@ -501,6 +503,7 @@ export class FpsGame {
     this.syncViewModel();
     this.mode = 'playing';
     this.hud.setMode('playing');
+    if (hasNativeHost()) postNativeMessage({ type: 'playing' });
     fpsAudio.setAmbienceActive(true);
     this.requestPointerLockSafe();
     this.hud.pushFeed(`RESUMED SAVED SHIFT — ROUND ${this.round}`, 'gold');
@@ -511,6 +514,7 @@ export class FpsGame {
     fpsAudio.unlock();
     this.mode = 'playing';
     this.hud.setMode('playing');
+    if (hasNativeHost()) postNativeMessage({ type: 'playing' });
     fpsAudio.setAmbienceActive(true);
     this.requestPointerLockSafe();
   }
@@ -535,6 +539,7 @@ export class FpsGame {
     this.refreshTitleMeta();
     this.mode = 'title';
     this.hud.setMode('title');
+    if (hasNativeHost()) postNativeMessage({ type: 'exit' });
   }
 
   private requestPointerLockSafe(): void {
@@ -1548,6 +1553,7 @@ export class FpsGame {
           kills: this.kills,
           cmeEarned,
           totalCme: rec.stats.cmeCredits,
+          difficulty: this.difficulty,
         });
       }
       if (document.pointerLockElement) document.exitPointerLock();

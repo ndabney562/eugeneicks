@@ -3,7 +3,14 @@ import { registerOffline, watchForUpdates } from './core/updates';
 import { NATIVE } from './core/native';
 
 const params = new URLSearchParams(window.location.search);
-const useClassic2D = params.get('mode') !== '3d' && (
+let savedNativeMode: string | null = null;
+try {
+  savedNativeMode = window.localStorage.getItem('eugeneicks.mode');
+} catch {
+  savedNativeMode = null;
+}
+const wants3D = params.get('mode') === '3d' || (params.get('mode') !== '2d' && NATIVE && savedNativeMode === '3d');
+const useClassic2D = !wants3D && (
   params.get('mode') === '2d'
   || NATIVE
   || Boolean((window as unknown as { __FORCE_2D__?: boolean }).__FORCE_2D__)
