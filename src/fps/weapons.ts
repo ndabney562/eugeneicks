@@ -70,6 +70,7 @@ export class WeaponViewModel {
   private pumpKick = 0;
   private paddleClap = 0;
   private meleeSlashTimer = 0;
+  private inspectTimer = 0;
   private recoilZ = 0;
   private recoilPitch = 0;
   private muzzleFlash = 0;
@@ -161,6 +162,10 @@ export class WeaponViewModel {
     this.meleeSlashTimer = 1.0;
   }
 
+  public triggerInspect(): void {
+    this.inspectTimer = 1.4;
+  }
+
   public addLookSway(dx: number, dy: number): void {
     this.swayX = THREE.MathUtils.clamp(this.swayX - dx * 0.00028, -0.055, 0.055);
     this.swayY = THREE.MathUtils.clamp(this.swayY + dy * 0.00028, -0.045, 0.045);
@@ -226,6 +231,10 @@ export class WeaponViewModel {
     }
     if (this.meleeSlashTimer > 0) {
       this.meleeSlashTimer = Math.max(0, this.meleeSlashTimer - dt * 4.2);
+    }
+    if (this.inspectTimer > 0) {
+      this.inspectTimer = Math.max(0, this.inspectTimer - dt);
+      if (isAds || isReloading || this.muzzleFlash > 0.2) this.inspectTimer = 0;
     }
 
     const freq = isSprinting ? 11.0 : 7.2;
@@ -297,9 +306,15 @@ export class WeaponViewModel {
     const slashYaw = slashWave * 0.92;
     const slashRoll = slashWave * 0.68;
 
+    const inspectWave = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.4) * Math.PI) : 0;
+    const inspX = -inspectWave * 0.14;
+    const inspY = inspectWave * 0.06;
+    const inspYaw = inspectWave * 0.72;
+    const inspRoll = -inspectWave * 0.42;
+
     this.swayGroup.position.set(
-      THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX + slashX,
-      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY,
+      THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX + slashX + inspX,
+      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY + inspY,
       THREE.MathUtils.lerp(hipZ, adsZ, this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
     );
 
@@ -307,8 +322,8 @@ export class WeaponViewModel {
     const sprintYaw = isSprinting && !isAds ? 0.28 : 0;
     this.swayGroup.rotation.set(
       this.recoilPitch + reloadPitch - equipDrop * 1.6 + slashPitch,
-      sprintYaw - this.swayX * 1.8 + slashYaw,
-      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll,
+      sprintYaw - this.swayX * 1.8 + slashYaw + inspYaw,
+      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll + inspRoll,
     );
   }
 

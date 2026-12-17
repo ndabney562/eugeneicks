@@ -7,6 +7,21 @@ const CHECKPOINT_KEY = 'eugeneicks_fps_checkpoint_v1';
 
 export type FpsDifficulty = 'walkIn' | 'urgent' | 'trauma';
 export type DailyShiftId = 'fluSeason' | 'shortStaffed' | 'fullMoon';
+export type ArmoryUpgradeId = 'titaniumScrubs' | 'pressurizedNozzle' | 'expressTriage' | 'bioReserve';
+
+export interface ArmoryUpgradeDef {
+  id: ArmoryUpgradeId;
+  name: string;
+  desc: string;
+  cost: number;
+}
+
+export const ARMORY_UPGRADES: ArmoryUpgradeDef[] = [
+  { id: 'titaniumScrubs', name: 'TITANIUM SCRUBS', desc: '+25 Max HP every shift', cost: 30 },
+  { id: 'pressurizedNozzle', name: 'PRESSURIZED NOZZLE', desc: '+20% Base Weapon Damage', cost: 40 },
+  { id: 'expressTriage', name: 'EXPRESS TRIAGE', desc: 'Start with $250 Copays', cost: 35 },
+  { id: 'bioReserve', name: 'BIO-RESERVE', desc: '+1 Starting Bio-Decoy', cost: 30 },
+];
 
 export interface DailyShiftMeta {
   id: DailyShiftId;
@@ -32,6 +47,7 @@ export interface FpsCareerStats {
   totalKills: number;
   totalShifts: number;
   cmeCredits: number;
+  armoryUpgrades: ArmoryUpgradeId[];
 }
 
 export interface FpsPrefs {
@@ -69,6 +85,7 @@ const DEFAULT_STATS: FpsCareerStats = {
   totalKills: 0,
   totalShifts: 0,
   cmeCredits: 0,
+  armoryUpgrades: [],
 };
 
 function defaultPrefs(): FpsPrefs {
@@ -125,9 +142,34 @@ export function recordShiftStats(
     totalKills: prev.totalKills + kills,
     totalShifts: prev.totalShifts + 1,
     cmeCredits: (prev.cmeCredits ?? 0) + cmeEarned,
+    armoryUpgrades: prev.armoryUpgrades ?? [],
   };
   writeJson(STATS_KEY, next);
   return { stats: next, isNewBestScore, isNewBestRound, cmeEarned };
+}
+
+export function awardCmeCredits(amount: number): FpsCareerStats {
+  const prev = loadCareerStats();
+  const next: FpsCareerStats = { ...prev, cmeCredits: (prev.cmeCredits ?? 0) + amount };
+  writeJson(STATS_KEY, next);
+  return next;
+}
+
+export function purchaseArmoryUpgrade(id: ArmoryUpgradeId): { ok: boolean; stats: FpsCareerStats } {
+  const prev = loadCareerStats();
+  const owned = new Set(prev.armoryUpgrades ?? []);
+  const def = ARMORY_UPGRADES.find((u) => u.id === id);
+  if (!def || owned.has(id) || (prev.cmeCredits ?? 0) < def.cost) {
+    return { ok: false, stats: prev };
+  }
+  owned.add(id);
+  const next: FpsCareerStats = {
+    ...prev,
+    cmeCredits: (prev.cmeCredits ?? 0) - def.cost,
+    armoryUpgrades: Array.from(owned),
+  };
+  writeJson(STATS_KEY, next);
+  return { ok: true, stats: next };
 }
 
 export function loadPrefs(): FpsPrefs {

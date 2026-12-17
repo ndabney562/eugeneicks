@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GERMS, type GermDef } from '../data/germs';
 import { PX_TO_M, type BoxCollider, type WindowBarricade } from './clinicBuilder';
-import { createContactShadowTexture, createOrganicBumpTexture } from './textures';
+import { createContactShadowTexture, createOrganicNormalTexture } from './textures';
 import type { FpsParticles } from './particles';
 
 export type BreachState = 'approachingWindow' | 'tearingBoard' | 'climbingIn' | 'chasing';
@@ -57,13 +57,13 @@ let nextGermUid = 1;
 
 export class EnemyManager {
   private readonly scene: THREE.Scene;
-  private readonly bumpTex: THREE.CanvasTexture;
+  private readonly normalTex: THREE.CanvasTexture;
   private readonly shadowTex: THREE.CanvasTexture;
   public readonly enemies: Germ3D[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    this.bumpTex = createOrganicBumpTexture();
+    this.normalTex = createOrganicNormalTexture();
     this.shadowTex = createContactShadowTexture();
   }
 
@@ -83,11 +83,11 @@ export class EnemyManager {
     const bodyMat = new THREE.MeshStandardMaterial({
       color: def.color,
       emissive: def.color,
-      emissiveIntensity: def.boss ? 0.42 : 0.24,
-      bumpMap: this.bumpTex,
-      bumpScale: 0.055,
-      roughness: def.shape === 'shell' ? 0.34 : 0.42,
-      metalness: def.shape === 'shell' ? 0.48 : 0.1,
+      emissiveIntensity: def.boss ? 0.45 : 0.24,
+      normalMap: this.normalTex,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: def.shape === 'shell' ? 0.28 : 0.26,
+      metalness: def.shape === 'shell' ? 0.52 : 0.14,
     });
 
     const rig = this.buildMicrobeRig(def, radius, hitHeight, bodyMat);
@@ -993,6 +993,8 @@ interface NavNode {
 const NAV_NODES: NavNode[] = [
   { id: 'wait_c', x: 7.6, z: 22.8, roomId: 'waiting' },
   { id: 'wait_w', x: 2.0, z: 22.8, roomId: 'waiting' },
+  { id: 'door_amb', x: 3.6, z: 28.0, roomId: 'ambulanceBay' },
+  { id: 'amb_c', x: 3.6, z: 32.0, roomId: 'ambulanceBay' },
   { id: 'door_upstairs', x: 0.0, z: 22.8, roomId: 'upstairs' },
   { id: 'stairs_mid', x: -3.2, z: 22.8, roomId: 'upstairs' },
   { id: 'upstairs_c', x: -9.4, z: 22.8, roomId: 'upstairs' },
@@ -1021,6 +1023,8 @@ const NAV_NODES: NavNode[] = [
 
 const NAV_EDGES: Array<[string, string]> = [
   ['wait_c', 'wait_w'],
+  ['wait_c', 'door_amb'],
+  ['door_amb', 'amb_c'],
   ['wait_w', 'door_upstairs'],
   ['door_upstairs', 'stairs_mid'],
   ['stairs_mid', 'upstairs_c'],
