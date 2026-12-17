@@ -17,12 +17,19 @@ public enum BridgeMessage: Equatable, Sendable {
     case haptic(HapticKind)
     /// A copy of the game's saves for iCloud (JSON, keys sorted), numbered with the last iCloud copy it merged in.
     case cloudSave(json: Data, gen: Int)
+    /// A 3D FPS run ended: score, round, kills, CME credits earned, and difficulty.
+    case fpsGameOver(round: Int, score: Int, kills: Int, cmeEarned: Int, difficulty: String)
     /// Something this app version doesn't know (a newer game build): ignored.
     case unknown(String)
 
     private struct Envelope: Decodable {
         let type: String
         let kind: String?
+        let round: Int?
+        let score: Int?
+        let kills: Int?
+        let cmeEarned: Int?
+        let difficulty: String?
     }
 
     public enum DecodeError: Error, Equatable {
@@ -52,6 +59,14 @@ public enum BridgeMessage: Equatable, Sendable {
         case "haptic":
             guard let kind = envelope.kind.flatMap(HapticKind.init(rawValue:)) else { return .unknown("haptic") }
             return .haptic(kind)
+        case "fpsGameOver":
+            return .fpsGameOver(
+                round: envelope.round ?? 1,
+                score: envelope.score ?? 0,
+                kills: envelope.kills ?? 0,
+                cmeEarned: envelope.cmeEarned ?? 0,
+                difficulty: envelope.difficulty ?? "urgent"
+            )
         default:
             return .unknown(envelope.type)
         }

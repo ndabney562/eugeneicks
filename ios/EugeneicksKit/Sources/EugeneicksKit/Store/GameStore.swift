@@ -90,6 +90,8 @@ public final class GameStore {
             haptics?.play(kind.style)
         case .cloudSave(let json, let gen):
             cloud?.received(json: json, gen: gen)
+        case .fpsGameOver:
+            isShiftRunning = false
         case .unknown:
             break
         }

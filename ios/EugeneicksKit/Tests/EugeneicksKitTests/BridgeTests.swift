@@ -13,6 +13,10 @@ final class BridgeMessageTests: XCTestCase {
         XCTAssertEqual(try decode(#"{"type":"openSettings"}"#), .openSettings)
         XCTAssertEqual(try decode(#"{"type":"openGameCenter"}"#), .openGameCenter)
         XCTAssertEqual(try decode(#"{"type":"haptic","kind":"purge"}"#), .haptic(.purge))
+        XCTAssertEqual(
+            try decode(#"{"type":"fpsGameOver","round":7,"score":4200,"kills":88,"cmeEarned":22,"difficulty":"urgent"}"#),
+            .fpsGameOver(round: 7, score: 4200, kills: 88, cmeEarned: 22, difficulty: "urgent")
+        )
     }
 
     func testUnknownTypesAndKindsAreIgnoredNotFatal() throws {

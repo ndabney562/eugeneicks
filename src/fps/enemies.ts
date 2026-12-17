@@ -485,6 +485,35 @@ export class EnemyManager {
         mrsaShieldMesh.rotation.x = Math.PI / 2;
         mrsaShieldMesh.visible = false;
         coreGroup.add(mrsaShieldMesh);
+
+        const goldCrown = new THREE.Mesh(
+          new THREE.TorusGeometry(r * 0.52, 0.05, 8, 18),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.9, roughness: 0.15 }),
+        );
+        goldCrown.rotation.x = Math.PI / 2;
+        goldCrown.position.y = r * 1.38;
+        coreGroup.add(goldCrown);
+      } else if (def.id === 'diamond') {
+        const prism = new THREE.Mesh(
+          new THREE.OctahedronGeometry(r * 0.45, 0),
+          new THREE.MeshStandardMaterial({ color: 0xfda4af, emissive: 0xe11d48, emissiveIntensity: 2.4, roughness: 0.12 }),
+        );
+        prism.position.y = r * 1.45;
+        coreGroup.add(prism);
+      } else if (def.id === 'patientZero') {
+        const bioHalo = new THREE.Mesh(
+          new THREE.TorusGeometry(r * 0.85, 0.04, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0x84cc16, emissive: 0x65a30d, emissiveIntensity: 2.0 }),
+        );
+        bioHalo.rotation.set(Math.PI / 2.4, 0.3, 0);
+        coreGroup.add(bioHalo);
+      } else if (def.id === 'fluH' || def.id === 'fluN') {
+        const corona = new THREE.Mesh(
+          new THREE.TorusGeometry(r * 0.92, 0.035, 8, 24),
+          new THREE.MeshBasicMaterial({ color: def.id === 'fluH' ? 0x38bdf8 : 0xf43f5e, transparent: true, opacity: 0.8 }),
+        );
+        corona.rotation.x = Math.PI / 3;
+        coreGroup.add(corona);
       }
     }
 
