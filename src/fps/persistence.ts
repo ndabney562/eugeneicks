@@ -6,6 +6,24 @@ const PREFS_KEY = 'eugeneicks_fps_prefs_v1';
 const CHECKPOINT_KEY = 'eugeneicks_fps_checkpoint_v1';
 
 export type FpsDifficulty = 'walkIn' | 'urgent' | 'trauma';
+export type DailyShiftId = 'fluSeason' | 'shortStaffed' | 'fullMoon';
+
+export interface DailyShiftMeta {
+  id: DailyShiftId;
+  label: string;
+  shortDesc: string;
+}
+
+const DAILY_SHIFTS: DailyShiftMeta[] = [
+  { id: 'fluSeason', label: 'FLU SEASON', shortDesc: '+30% Germ Speed • +25% Copays & Score' },
+  { id: 'shortStaffed', label: 'SHORT-STAFFED', shortDesc: '1.4× Door/Crate Cost • 1.5× Score' },
+  { id: 'fullMoon', label: 'FULL MOON', shortDesc: '1.35× Low-Grav Jumps • 2× Wipe Dmg' },
+];
+
+export function getTodaysShift(nowMs = Date.now()): DailyShiftMeta {
+  const dayIndex = Math.floor(nowMs / 86_400_000) % DAILY_SHIFTS.length;
+  return DAILY_SHIFTS[(dayIndex + DAILY_SHIFTS.length) % DAILY_SHIFTS.length];
+}
 
 export interface FpsCareerStats {
   bestScore: number;
@@ -13,6 +31,7 @@ export interface FpsCareerStats {
   bestStreak: number;
   totalKills: number;
   totalShifts: number;
+  cmeCredits: number;
 }
 
 export interface FpsPrefs {
@@ -49,6 +68,7 @@ const DEFAULT_STATS: FpsCareerStats = {
   bestStreak: 0,
   totalKills: 0,
   totalShifts: 0,
+  cmeCredits: 0,
 };
 
 function defaultPrefs(): FpsPrefs {
@@ -93,7 +113,8 @@ export function recordShiftStats(
   score: number,
   kills: number,
   bestStreak: number,
-): { stats: FpsCareerStats; isNewBestScore: boolean; isNewBestRound: boolean } {
+  cmeEarned = 0,
+): { stats: FpsCareerStats; isNewBestScore: boolean; isNewBestRound: boolean; cmeEarned: number } {
   const prev = loadCareerStats();
   const isNewBestScore = score > 0 && score > prev.bestScore;
   const isNewBestRound = round > prev.bestRound;
@@ -103,9 +124,10 @@ export function recordShiftStats(
     bestStreak: Math.max(prev.bestStreak, bestStreak),
     totalKills: prev.totalKills + kills,
     totalShifts: prev.totalShifts + 1,
+    cmeCredits: (prev.cmeCredits ?? 0) + cmeEarned,
   };
   writeJson(STATS_KEY, next);
-  return { stats: next, isNewBestScore, isNewBestRound };
+  return { stats: next, isNewBestScore, isNewBestRound, cmeEarned };
 }
 
 export function loadPrefs(): FpsPrefs {

@@ -33,6 +33,7 @@ const PACK_A_PUNCH_NAMES: Record<string, [string, string, string]> = {
   uvWand: ['UV-C WAND', 'UV-C LANCE', 'SOLAR STERILIZER'],
   gelLauncher: ['GEL LAUNCHER', 'CRYO-GEL MORTAR', 'PURELL SINGULARITY'],
   defib: ['DEFIB PADDLES', 'CODE BLUE ARC', 'ZEUS PADDLES'],
+  ionizer9000: ['IONIZER 9000', 'IONIZER 9000-MK2', 'IONIZER 9000-X'],
 };
 
 export function getPackAPunchName(id: string, tier: number): string {
@@ -63,10 +64,12 @@ export class WeaponViewModel {
   private activePumpBaseZ = -0.34;
   private activePaddleLeft: THREE.Object3D | null = null;
   private activePaddleRight: THREE.Object3D | null = null;
+  private activePlasmaCoils: THREE.Object3D[] = [];
 
   private drumTargetRot = 0;
   private pumpKick = 0;
   private paddleClap = 0;
+  private meleeSlashTimer = 0;
   private recoilZ = 0;
   private recoilPitch = 0;
   private muzzleFlash = 0;
@@ -110,6 +113,7 @@ export class WeaponViewModel {
     this.activePump = null;
     this.activePaddleLeft = null;
     this.activePaddleRight = null;
+    this.activePlasmaCoils = [];
     this.drumTargetRot = 0;
     this.pumpKick = 0;
     this.paddleClap = 0;
@@ -128,9 +132,10 @@ export class WeaponViewModel {
 
     // Position muzzle flash sprite accurately per weapon barrel length
     const muzzleZ = id === 'bleachSoaker' || id === 'uvWand' ? -0.66
-      : id === 'lysolFogger' || id === 'gelLauncher' ? -0.56
-        : id === 'defib' ? -0.38
-          : -0.39;
+      : id === 'ionizer9000' ? -0.64
+        : id === 'lysolFogger' || id === 'gelLauncher' ? -0.56
+          : id === 'defib' ? -0.38
+            : -0.39;
     this.muzzleSprite.position.set(0, 0.05, muzzleZ);
     this.muzzleLight.position.set(0, 0.05, muzzleZ - 0.12);
   }
@@ -150,6 +155,10 @@ export class WeaponViewModel {
     if (id === 'defib' && this.activePaddleLeft && this.activePaddleRight) {
       this.paddleClap = 1.0;
     }
+  }
+
+  public triggerMeleeSlash(): void {
+    this.meleeSlashTimer = 1.0;
   }
 
   public addLookSway(dx: number, dy: number): void {
@@ -208,6 +217,15 @@ export class WeaponViewModel {
       this.activePaddleRight.position.x = 0.065 - clap * 0.075;
       this.activePaddleRight.rotation.y = clap * 0.42;
       this.activePaddleRight.position.z = -clap * 0.05;
+    }
+    if (this.activePlasmaCoils.length > 0) {
+      const spinSpeed = 3.2 + this.muzzleFlash * 11.0;
+      for (let i = 0; i < this.activePlasmaCoils.length; i++) {
+        this.activePlasmaCoils[i].rotation.z += dt * spinSpeed * (i % 2 === 0 ? 1 : -1.25);
+      }
+    }
+    if (this.meleeSlashTimer > 0) {
+      this.meleeSlashTimer = Math.max(0, this.meleeSlashTimer - dt * 4.2);
     }
 
     const freq = isSprinting ? 11.0 : 7.2;
@@ -271,18 +289,26 @@ export class WeaponViewModel {
       reloadRoll *= this.reloadBlend;
     }
 
+    const slashWave = this.meleeSlashTimer > 0 ? Math.sin(this.meleeSlashTimer * Math.PI) : 0;
+    const slashX = -slashWave * 0.32;
+    const slashY = slashWave * 0.07;
+    const slashZ = -slashWave * 0.14;
+    const slashPitch = -slashWave * 0.46;
+    const slashYaw = slashWave * 0.92;
+    const slashRoll = slashWave * 0.68;
+
     this.swayGroup.position.set(
-      THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX,
-      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop,
-      THREE.MathUtils.lerp(hipZ, adsZ, this.adsBlend) + this.recoilZ + reloadShiftZ,
+      THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX + slashX,
+      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY,
+      THREE.MathUtils.lerp(hipZ, adsZ, this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
     );
 
     const sprintRoll = isSprinting && !isAds ? 0.24 : 0;
     const sprintYaw = isSprinting && !isAds ? 0.28 : 0;
     this.swayGroup.rotation.set(
-      this.recoilPitch + reloadPitch - equipDrop * 1.6,
-      sprintYaw - this.swayX * 1.8,
-      sprintRoll + this.swayX * 1.2 + reloadRoll,
+      this.recoilPitch + reloadPitch - equipDrop * 1.6 + slashPitch,
+      sprintYaw - this.swayX * 1.8 + slashYaw,
+      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll,
     );
   }
 
@@ -798,6 +824,81 @@ export class WeaponViewModel {
 
       g.add(this.buildGlovedHand('right', [0.025, -0.1, 0.06], [0.14, -0.08, 0]));
       g.add(this.buildGlovedHand('left', [-0.05, -0.07, -0.28], [0.08, 0.36, -0.2]));
+      return g;
+    }
+
+    if (id === 'ionizer9000') {
+      // Wonder Weapon: Ionizer 9000 — Sci-Fi Plasma-Coil Cannon with Rotating Magnetic Coils
+      const chassisMat = new THREE.MeshStandardMaterial({
+        color: tier >= 2 ? 0x2e1065 : 0x0f172a,
+        roughness: 0.26,
+        metalness: 0.68,
+        emissive: papEmissive,
+        emissiveIntensity: papIntensity * 0.45,
+      });
+      const plasmaMat = new THREE.MeshStandardMaterial({
+        color: 0xf0abfc,
+        emissive: tier >= 2 ? 0x22d3ee : 0xe879f9,
+        emissiveIntensity: 2.3,
+        roughness: 0.12,
+      });
+      const cyanTrimMat = new THREE.MeshStandardMaterial({
+        color: 0x67e8f9,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 1.75,
+        roughness: 0.2,
+      });
+
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.48, 16), chassisMat);
+      body.rotation.x = Math.PI / 2;
+      body.position.set(0, -0.004, -0.12);
+      g.add(body);
+
+      const coreTube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.56, 16), plasmaMat);
+      coreTube.rotation.x = Math.PI / 2;
+      coreTube.position.set(0, 0.026, -0.34);
+      g.add(coreTube);
+
+      // 3 Rotating Sci-Fi Plasma Coils along the emitter barrel
+      for (let i = 0; i < 3; i++) {
+        const coilGroup = new THREE.Group();
+        coilGroup.position.set(0, 0.026, -0.27 - i * 0.145);
+        const torus = new THREE.Mesh(new THREE.TorusGeometry(0.052 - i * 0.005, 0.007, 8, 18), cyanTrimMat);
+        coilGroup.add(torus);
+        for (let f = 0; f < 3; f++) {
+          const ang = (f / 3) * Math.PI * 2;
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.022, 0.028), brushedSteel);
+          fin.position.set(Math.cos(ang) * (0.05 - i * 0.005), Math.sin(ang) * (0.05 - i * 0.005), 0);
+          fin.rotation.z = ang;
+          coilGroup.add(fin);
+        }
+        g.add(coilGroup);
+        this.activePlasmaCoils.push(coilGroup);
+      }
+
+      // Twin energy rails & cyan holo sight
+      for (const sx of [-0.044, 0.044]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.018, 0.52), brushedSteel);
+        rail.position.set(sx, 0.026, -0.36);
+        g.add(rail);
+      }
+      const holoRing = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.004, 8, 18), cyanTrimMat);
+      holoRing.position.set(0, 0.095, -0.22);
+      g.add(holoRing);
+
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.08, 6, 10), darkPolymer);
+      grip.position.set(0, -0.095, 0.045);
+      grip.rotation.x = 0.24;
+      g.add(grip);
+
+      const trig = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, 0.03, 6, 8), cyanTrimMat);
+      trig.position.set(0, -0.055, -0.005);
+      trig.rotation.x = 0.28;
+      this.activeTrigger = trig;
+      g.add(trig);
+
+      g.add(this.buildGlovedHand('right', [0.022, -0.1, 0.065], [0.15, -0.08, 0]));
+      g.add(this.buildGlovedHand('left', [-0.052, -0.052, -0.24], [0.06, 0.36, -0.18]));
       return g;
     }
 

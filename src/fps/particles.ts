@@ -151,7 +151,7 @@ export class FpsParticles {
     mesh.rotation.z = Math.random() * Math.PI * 2;
     const sc = size * (0.85 + Math.random() * 0.35);
     mesh.scale.set(sc, sc * (0.88 + Math.random() * 0.24), 1);
-    mesh.position.set(pos.x, 0.016 + Math.random() * 0.004, pos.z);
+    mesh.position.set(pos.x, pos.y + 0.016 + Math.random() * 0.004, pos.z);
     this.scene.add(mesh);
 
     this.splatters.push({
@@ -284,7 +284,7 @@ export class FpsParticles {
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(center.x, 0.12, center.z);
+    mesh.position.set(center.x, center.y + 0.12, center.z);
     this.scene.add(mesh);
 
     this.rings.push({ mesh, life: 0, maxLife: duration, maxRadius });
@@ -311,12 +311,12 @@ export class FpsParticles {
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(pos.x, 0.03, pos.z);
+    mesh.position.set(pos.x, pos.y + 0.03, pos.z);
     this.scene.add(mesh);
 
     this.puddles.push({
       mesh,
-      position: new THREE.Vector3(pos.x, 0, pos.z),
+      position: new THREE.Vector3(pos.x, pos.y, pos.z),
       radius,
       life: 0,
       maxLife: durationSec,
@@ -341,7 +341,12 @@ export class FpsParticles {
     this.projectiles.push({ ...opts, mesh, life: 0 });
   }
 
-  public update(dt: number, onProjectileImpact: (p: LobProjectile) => void): void {
+  public update(
+    dt: number,
+    onProjectileImpact: (p: LobProjectile) => void,
+    getFloorHeightAt?: (x: number, z: number) => number,
+  ): void {
+    const floorAt = getFloorHeightAt ?? (() => 0);
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -436,8 +441,9 @@ export class FpsParticles {
       proj.pos.addScaledVector(proj.vel, dt);
       proj.mesh.position.copy(proj.pos);
 
-      if (proj.pos.y <= 0.12 || proj.life > 3.5) {
-        proj.pos.y = 0.08;
+      const groundY = floorAt(proj.pos.x, proj.pos.z);
+      if (proj.pos.y <= groundY + 0.12 || proj.life > 3.5) {
+        proj.pos.y = groundY + 0.08;
         onProjectileImpact(proj);
         this.scene.remove(proj.mesh);
         proj.mesh.geometry.dispose();

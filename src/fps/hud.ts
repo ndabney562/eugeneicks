@@ -1,6 +1,12 @@
 import type { WeaponState } from './weapons';
 import { getEffectiveEquipment, getPackAPunchName, getTierLabel } from './weapons';
-import type { FpsCareerStats, FpsPrefs } from './persistence';
+import type { DailyShiftMeta, FpsCareerStats, FpsPrefs } from './persistence';
+import {
+  fetchOnlineLeaderboard,
+  getSavedPlayerName,
+  savePlayerName,
+  submitOnlineScore,
+} from '../core/leaderboard';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -56,6 +62,7 @@ export interface HudCallbacks {
   onRestart: () => void;
   onQuitToTitle: () => void;
   onDifficultyChange: (diff: 'walkIn' | 'urgent' | 'trauma') => void;
+  onDailyShiftToggle: () => boolean;
   onPalChange: (palId: string) => void;
   onQualityChange: (ultra: boolean) => void;
   onSensitivityChange: (sens: number) => void;
@@ -64,7 +71,7 @@ export interface HudCallbacks {
   onHapticsToggle: () => boolean;
   onMuteToggle: () => boolean;
   onSelectWeapon: (idx: number) => void;
-  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy') => void;
+  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee') => void;
   onTouchMove: (dx: number, dy: number, sprinting: boolean) => void;
   onTouchLook: (dx: number, dy: number) => void;
 }
@@ -138,6 +145,9 @@ export class FpsHud {
   private readonly powerupsRowEl: HTMLDivElement;
   private readonly titleBestBadgeEl: HTMLDivElement;
   private readonly resumeSavedBtn: HTMLButtonElement;
+  private readonly dailyShiftBtn: HTMLButtonElement;
+  private readonly leaderboardBackdrop: HTMLDivElement;
+  private readonly leaderboardListEl: HTMLDivElement;
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
   private readonly mapBtn: HTMLButtonElement;
@@ -147,6 +157,19 @@ export class FpsHud {
   private readonly goSummaryEl: HTMLDivElement;
   private readonly goStatsEl: HTMLDivElement;
   private readonly goBestFooterEl: HTMLDivElement;
+  private readonly goNameInput: HTMLInputElement;
+  private readonly goSubmitBtn: HTMLButtonElement;
+  private readonly goSubmitStatus: HTMLDivElement;
+  private lastRunSubmit: {
+    round: number;
+    score: number;
+    kills: number;
+    bestStreak: number;
+    difficulty: 'walkIn' | 'urgent' | 'trauma';
+    palName: string;
+    mode: 'standard' | 'fluSeason';
+  } | null = null;
+  private dailyShiftMeta: DailyShiftMeta | null = null;
 
   private hitmarkerTimer = 0;
   private bannerTimer = 0;
@@ -293,6 +316,7 @@ export class FpsHud {
           <button class="tc-btn tc-purge" data-act="purge">PURGE</button>
           <button class="tc-btn tc-swap" data-act="swap">SWAP</button>
           <button class="tc-btn tc-decoy" data-act="decoy">DEC 2</button>
+          <button class="tc-btn tc-melee" data-act="melee">WIPE</button>
           <button class="tc-btn tc-fire" data-act="fire">SPRAY</button>
         </div>
       </div>
@@ -310,6 +334,7 @@ export class FpsHud {
 
           <div class="title-right-pills">
             <a href="?mode=2d" class="pill-btn icon-pill">2D CLASSIC</a>
+            <button class="pill-btn icon-pill" id="title-ranks-btn">🏆 RANKS</button>
             <button class="pill-btn icon-pill" id="title-mute-btn">SFX ON</button>
             <button class="pill-btn icon-pill" id="title-settings-btn">⚙ SETTINGS</button>
           </div>
@@ -330,6 +355,7 @@ export class FpsHud {
             <button class="mode-pill" data-diff="walkIn">WALK-IN</button>
             <button class="mode-pill active" data-diff="urgent">URGENT</button>
             <button class="mode-pill" data-diff="trauma">TRAUMA CENTER</button>
+            <button class="mode-pill shift-pill" id="title-shift-btn">TODAY'S SHIFT: FLU SEASON</button>
           </div>
         </div>
       </div>
@@ -388,8 +414,22 @@ export class FpsHud {
           <div class="go-note">Overwhelmed by germs.</div>
           <div class="go-stats"></div>
           <div class="go-best-footer" hidden></div>
+          <div class="go-submit-row">
+            <input type="text" class="go-name-input" id="go-name-input" maxlength="18" placeholder="Provider Name" />
+            <button class="p-row go-submit-btn" id="go-submit-btn">SUBMIT SCORE</button>
+          </div>
+          <div class="go-submit-status" hidden></div>
           <button class="p-row p-primary" id="fps-retry-btn">CLOCK BACK IN →</button>
           <button class="p-row" id="fps-go-title-btn">RETURN TO LOBBY</button>
+        </div>
+      </div>
+
+      <!-- ONLINE LEADERBOARD MODAL -->
+      <div class="leaderboard-backdrop" hidden>
+        <div class="pause-panel lb-panel">
+          <div class="pause-header">CLINIC LEADERBOARD</div>
+          <div class="lb-list">Loading scores...</div>
+          <button class="p-row p-primary" id="lb-close-btn">CLOSE</button>
         </div>
       </div>
     `;
@@ -455,6 +495,9 @@ export class FpsHud {
     this.powerupsRowEl = this.root.querySelector('.hud-powerups-row')!;
     this.titleBestBadgeEl = this.root.querySelector('.title-best-badge')!;
     this.resumeSavedBtn = this.root.querySelector('#fps-resume-saved-btn')!;
+    this.dailyShiftBtn = this.root.querySelector('#title-shift-btn')!;
+    this.leaderboardBackdrop = this.root.querySelector('.leaderboard-backdrop')!;
+    this.leaderboardListEl = this.root.querySelector('.lb-list')!;
     this.minimapCanvas = this.root.querySelector('.hud-minimap')!;
     this.minimapCtx = this.minimapCanvas.getContext('2d')!;
     this.mapBtn = this.root.querySelector('#hud-map-btn')!;
@@ -465,6 +508,10 @@ export class FpsHud {
     this.goSummaryEl = this.root.querySelector('.go-note')!;
     this.goStatsEl = this.root.querySelector('.go-stats')!;
     this.goBestFooterEl = this.root.querySelector('.go-best-footer')!;
+    this.goNameInput = this.root.querySelector('#go-name-input')!;
+    this.goSubmitBtn = this.root.querySelector('#go-submit-btn')!;
+    this.goSubmitStatus = this.root.querySelector('.go-submit-status')!;
+    this.goNameInput.value = getSavedPlayerName();
 
     this.buildCompassTape();
     this.bindEvents();
@@ -502,13 +549,29 @@ export class FpsHud {
     });
 
     // Difficulty pills
-    this.root.querySelectorAll('.mode-pill').forEach((btn) => {
+    this.root.querySelectorAll('.mode-pill[data-diff]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const diff = (btn as HTMLElement).dataset.diff as 'walkIn' | 'urgent' | 'trauma';
         this.selectedDifficulty = diff;
-        this.root.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
+        this.root.querySelectorAll('.mode-pill[data-diff]').forEach((b) => b.classList.toggle('active', b === btn));
         this.callbacks.onDifficultyChange(diff);
       });
+    });
+
+    this.dailyShiftBtn.addEventListener('click', () => {
+      const enabled = this.callbacks.onDailyShiftToggle();
+      if (this.dailyShiftMeta) this.setDailyShiftMeta(this.dailyShiftMeta, enabled);
+    });
+
+    this.root.querySelector('#title-ranks-btn')!.addEventListener('click', () => {
+      void this.openLeaderboard();
+    });
+    this.root.querySelector('#lb-close-btn')!.addEventListener('click', () => {
+      this.leaderboardBackdrop.hidden = true;
+    });
+
+    this.goSubmitBtn.addEventListener('click', () => {
+      void this.handleSubmitScore();
     });
 
     // Settings drawer
@@ -606,10 +669,20 @@ export class FpsHud {
     this.syncSettingsLabels();
   }
 
+  public setDailyShiftMeta(meta: DailyShiftMeta, enabled: boolean): void {
+    this.dailyShiftMeta = meta;
+    this.dailyShiftBtn.classList.toggle('active', enabled);
+    this.dailyShiftBtn.textContent = enabled
+      ? `TODAY'S SHIFT: ${meta.label} ✓`
+      : `TODAY'S SHIFT: ${meta.label}`;
+    this.dailyShiftBtn.title = meta.shortDesc;
+  }
+
   public setTitleMeta(stats: FpsCareerStats, checkpointRound: number | null): void {
-    if (stats.bestRound > 0 || stats.bestScore > 0) {
+    const cme = stats.cmeCredits ?? 0;
+    if (stats.bestRound > 0 || stats.bestScore > 0 || cme > 0) {
       this.titleBestBadgeEl.hidden = false;
-      this.titleBestBadgeEl.textContent = `BEST: ROUND ${stats.bestRound} • ${stats.bestScore.toLocaleString()} PTS`;
+      this.titleBestBadgeEl.textContent = `BEST: ROUND ${stats.bestRound} • ${stats.bestScore.toLocaleString()} PTS • ${cme} CME`;
     } else {
       this.titleBestBadgeEl.hidden = true;
     }
@@ -618,6 +691,51 @@ export class FpsHud {
       this.resumeSavedBtn.textContent = `RESUME ROUND ${checkpointRound} →`;
     } else {
       this.resumeSavedBtn.hidden = true;
+    }
+  }
+
+  private async openLeaderboard(): Promise<void> {
+    this.leaderboardBackdrop.hidden = false;
+    this.leaderboardListEl.innerHTML = '<div class="lb-empty">Fetching clinic records...</div>';
+    const res = await fetchOnlineLeaderboard({ limit: 10 });
+    if (!res.ok) {
+      this.leaderboardListEl.innerHTML = `<div class="lb-empty">${res.error ?? 'Leaderboard unavailable offline'}</div>`;
+      return;
+    }
+    if (res.scores.length === 0) {
+      this.leaderboardListEl.innerHTML = '<div class="lb-empty">No scores recorded yet. Be the first!</div>';
+      return;
+    }
+    this.leaderboardListEl.innerHTML = res.scores
+      .map(
+        (s, idx) =>
+          `<div class="lb-row"><span>#${idx + 1} ${s.name}</span><b>R${s.round} • ${s.score.toLocaleString()}</b></div>`,
+      )
+      .join('');
+  }
+
+  private async handleSubmitScore(): Promise<void> {
+    if (!this.lastRunSubmit) return;
+    const rawName = this.goNameInput.value.trim() || 'Dr. Eugene';
+    savePlayerName(rawName);
+    this.goSubmitBtn.disabled = true;
+    this.goSubmitStatus.hidden = false;
+    this.goSubmitStatus.textContent = 'Submitting...';
+    const res = await submitOnlineScore({
+      name: rawName,
+      score: this.lastRunSubmit.score,
+      round: this.lastRunSubmit.round,
+      mode: this.lastRunSubmit.mode,
+      difficulty: this.lastRunSubmit.difficulty,
+      provider: this.lastRunSubmit.palName,
+      streak: this.lastRunSubmit.bestStreak,
+      kills: this.lastRunSubmit.kills,
+    });
+    if (res.ok) {
+      this.goSubmitStatus.textContent = 'Score posted to Clinic Leaderboard!';
+    } else {
+      this.goSubmitStatus.textContent = res.error ?? 'Submit failed';
+      this.goSubmitBtn.disabled = false;
     }
   }
 
@@ -751,6 +869,7 @@ export class FpsHud {
           else if (act === 'swap') this.callbacks.onTouchAction('swap');
           else if (act === 'interact') this.callbacks.onTouchAction('interact');
           else if (act === 'decoy') this.callbacks.onTouchAction('decoy');
+          else if (act === 'melee') this.callbacks.onTouchAction('melee');
         });
       }
     });
@@ -773,15 +892,40 @@ export class FpsHud {
     kills: number,
     score: number,
     bestStreak: number,
-    record?: { isNewBestScore: boolean; isNewBestRound: boolean; bestRound: number; bestScore: number },
+    record?: {
+      isNewBestScore: boolean;
+      isNewBestRound: boolean;
+      bestRound: number;
+      bestScore: number;
+      cmeEarned?: number;
+      totalCme?: number;
+      difficulty?: 'walkIn' | 'urgent' | 'trauma';
+      palName?: string;
+      mode?: 'standard' | 'fluSeason';
+    },
   ): void {
     this.goSummaryEl.textContent = deathNote;
+    const cmeEarned = record?.cmeEarned ?? 0;
     this.goStatsEl.innerHTML = `
       <div><span>ROUND</span><strong>${round}</strong></div>
       <div><span>CLEANED</span><strong>${kills}</strong></div>
       <div><span>STREAK</span><strong>${bestStreak}×</strong></div>
       <div><span>SCORE</span><strong>${score.toLocaleString()}</strong></div>
+      <div><span>CME EARNED</span><strong>+${cmeEarned}</strong></div>
+      <div><span>TOTAL CME</span><strong>${record?.totalCme ?? cmeEarned}</strong></div>
     `;
+    this.lastRunSubmit = {
+      round,
+      score,
+      kills,
+      bestStreak,
+      difficulty: record?.difficulty ?? this.selectedDifficulty,
+      palName: record?.palName ?? 'Eugene',
+      mode: record?.mode ?? 'standard',
+    };
+    this.goSubmitBtn.disabled = false;
+    this.goSubmitStatus.hidden = true;
+    this.goNameInput.value = getSavedPlayerName();
     if (record && (record.isNewBestScore || record.isNewBestRound)) {
       this.goRecordBadgeEl.hidden = false;
       this.goRecordBadgeEl.textContent = record.isNewBestRound && record.isNewBestScore
@@ -1064,7 +1208,10 @@ export class FpsHud {
     const cw = this.minimapCanvas.width;
     const ch = this.minimapCanvas.height;
     const pad = 5;
-    const sx = (cw - pad * 2) / 34.0;
+    const minWorldX = -13.0;
+    const spanWorldX = 47.5;
+    const mapX = (wx: number) => pad + ((wx - minWorldX) / spanWorldX) * (cw - pad * 2);
+    const sx = (cw - pad * 2) / spanWorldX;
     const sz = (ch - pad * 2) / 28.0;
 
     ctx.clearRect(0, 0, cw, ch);
@@ -1072,7 +1219,7 @@ export class FpsHud {
     ctx.fillRect(0, 0, cw, ch);
 
     for (const r of mm.rooms) {
-      const rx = pad + r.x * sx;
+      const rx = mapX(r.x);
       const rz = pad + r.z * sz;
       const rw = r.w * sx;
       const rh = r.h * sz;
@@ -1083,8 +1230,13 @@ export class FpsHud {
       ctx.strokeRect(rx + 0.5, rz + 0.5, rw - 1, rh - 1);
     }
 
+    // Stairwell connector
+    const upstairsOpen = mm.rooms.some((r) => r.id === 'upstairs' && r.unlocked);
+    ctx.fillStyle = upstairsOpen ? 'rgba(250, 204, 21, 0.28)' : 'rgba(100, 116, 139, 0.25)';
+    ctx.fillRect(mapX(-6.4), pad + 21.4 * sz, 6.4 * sx, 2.8 * sz);
+
     for (const p of mm.pois) {
-      const px = pad + p.x * sx;
+      const px = mapX(p.x);
       const pz = pad + p.z * sz;
       ctx.fillStyle = p.kind === 'powerup' ? '#22d3ee' : p.kind === 'compounder' ? '#e879f9' : '#facc15';
       ctx.beginPath();
@@ -1093,7 +1245,7 @@ export class FpsHud {
     }
 
     for (const g of mm.germs) {
-      const gx = pad + g.x * sx;
+      const gx = mapX(g.x);
       const gz = pad + g.z * sz;
       ctx.fillStyle = g.boss ? '#ff0055' : '#ef4444';
       ctx.beginPath();
@@ -1102,7 +1254,7 @@ export class FpsHud {
     }
 
     // Player directional triangle
-    const ux = pad + mm.playerX * sx;
+    const ux = mapX(mm.playerX);
     const uz = pad + mm.playerZ * sz;
     ctx.save();
     ctx.translate(ux, uz);
@@ -1535,12 +1687,29 @@ const HUD_CSS = `
 }
 
 /* EUGENEICKS-STYLE PAUSE & SETTINGS PANELS */
-.settings-backdrop, .pause-overlay, .gameover-overlay {
+.settings-backdrop, .pause-overlay, .gameover-overlay, .leaderboard-backdrop {
   position: fixed; inset: 0; pointer-events: auto; z-index: 30;
   display: grid; place-items: center; padding: 14px;
   background: rgba(6, 17, 21, 0.74); backdrop-filter: blur(8px);
 }
-.settings-backdrop[hidden], .pause-overlay[hidden], .gameover-overlay[hidden] { display: none; }
+.settings-backdrop[hidden], .pause-overlay[hidden], .gameover-overlay[hidden], .leaderboard-backdrop[hidden] { display: none; }
+.shift-pill.active { background: rgba(250, 204, 21, 0.22); border-color: #facc15; color: #fde047; }
+.go-submit-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-bottom: 4px; }
+.go-name-input {
+  padding: 9px 10px; border-radius: 8px; border: 1px solid #224b55;
+  background: #08181d; color: #f0fdfa; font-size: 12px; font-weight: 700; min-width: 0;
+}
+.go-submit-btn { width: auto; padding: 9px 12px; white-space: nowrap; background: #1e3a4c; border-color: #38bdf8; color: #e0f2fe; }
+.go-submit-status { font-size: 11px; color: #7fffd4; font-weight: 800; }
+.go-submit-status[hidden] { display: none; }
+.lb-list { display: flex; flex-direction: column; gap: 5px; max-height: 46vh; overflow-y: auto; text-align: left; }
+.lb-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 7px 10px; border-radius: 7px; background: #14333b; border: 1px solid #224b55;
+  font-size: 12px; font-weight: 800; color: #e6fffb;
+}
+.lb-row b { color: #fde047; }
+.lb-empty { font-size: 12px; color: #94a3b8; text-align: center; padding: 14px 6px; }
 .pause-panel {
   width: min(360px, 92vw); max-height: 92vh; overflow-y: auto;
   padding: 16px; border-radius: 16px;
@@ -1615,6 +1784,7 @@ const HUD_CSS = `
 .tc-swap { right: 128px; bottom: 42px; width: 40px; height: 40px; font-size: 8.5px; }
 .tc-decoy { right: 128px; bottom: 0px; width: 38px; height: 38px; font-size: 8px; border-color: rgba(250, 204, 21, 0.55); color: #fde047; }
 .tc-decoy.empty { opacity: 0.35; }
+.tc-melee { right: 74px; bottom: 108px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(127, 255, 212, 0.55); color: #7fffd4; }
 .tc-use {
   right: 126px; bottom: 92px; width: 48px; height: 48px;
   background: rgba(250, 204, 21, 0.9); border-color: #fef08a; color: #422006; font-size: 10px;
@@ -1647,6 +1817,7 @@ const HUD_CSS = `
   .tc-purge { right: 72px; bottom: 4px; width: 42px; height: 42px; }
   .tc-swap { right: 120px; bottom: 38px; width: 38px; height: 38px; font-size: 8px; }
   .tc-decoy { right: 120px; bottom: 0px; width: 36px; height: 36px; font-size: 7.5px; }
+  .tc-melee { right: 68px; bottom: 100px; width: 38px; height: 38px; font-size: 7.5px; }
   .title-logo { font-size: 44px; }
   .start-cta { padding: 10px 32px; font-size: 15px; }
 }
