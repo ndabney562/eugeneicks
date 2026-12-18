@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -65,12 +66,51 @@ const PERK_META: Record<PerkId, { title: string; code: string; sub: string; colo
   statShot: { title: 'STAT-SHOT', code: 'CRIT', sub: '2× PURGE & +30% CRIT DMG', color: '#a855f7' },
 };
 
+const CinemaGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.28 },
+    uGrain: { value: 0.015 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uGrain;
+    varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 col = max(texel.rgb, vec3(0.0));
+      vec3 c = clamp(col, 0.0, 1.0);
+      vec3 curve = c * c * (3.0 - 2.0 * c) + max(col - 1.0, vec3(0.0));
+      col = mix(col, curve, 0.16);
+      float luma = dot(c, vec3(0.299, 0.587, 0.114));
+      col += mix(vec3(-0.008, 0.006, 0.012), vec3(0.012, 0.006, -0.006), smoothstep(0.18, 0.82, luma));
+      float d = length(vUv - 0.5) * 1.45;
+      float vig = smoothstep(0.45, 1.38, d);
+      col *= 1.0 - vig * uVignette;
+      float noise = fract(sin(dot(vUv * 420.0 + uTime * 19.3, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      col += noise * uGrain;
+      gl_FragColor = vec4(max(col, vec3(0.0)), texel.a);
+    }
+  `,
+};
+
 export class FpsGame {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly cinemaPass: ShaderPass;
   private readonly clinic: BuiltClinic;
   private readonly enemies: EnemyManager;
   private readonly particles: FpsParticles;
@@ -185,33 +225,38 @@ export class FpsGame {
     this.renderer.shadowMap.enabled = this.ultraQuality;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.94;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x060c12);
-    this.scene.fog = new THREE.FogExp2(0x060e14, 0.028);
+    this.scene.background = new THREE.Color(0x03070b);
+    this.scene.fog = new THREE.FogExp2(0x04090e, 0.042);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.45;
+    this.scene.environmentIntensity = 0.34;
     pmrem.dispose();
 
-    const hemi = new THREE.HemisphereLight(0x9ec5e8, 0x0b151c, 0.34);
+    const hemi = new THREE.HemisphereLight(0x52748c, 0x050a0f, 0.16);
     this.scene.add(hemi);
 
     this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 100);
     this.scene.add(this.camera);
 
-    // Camera-mounted Tactical Flashlight for crisp specular highlights & real-time depth shadows
-    this.flashlight = new THREE.SpotLight(0xe0f2fe, 3.8, 26, Math.PI * 0.24, 0.52, 1.35);
-    this.flashlight.position.set(0.14, -0.08, 0);
-    this.flashlight.target.position.set(0, -0.1, -8);
+    // Camera-mounted Tactical Flashlight positioned strictly AHEAD of the viewmodel to prevent self-blowout
+    this.flashlight = new THREE.SpotLight(0xdbeafe, 1.85, 22, Math.PI * 0.25, 0.72, 1.55);
+    this.flashlight.position.set(0.1, -0.06, -0.82);
+    this.flashlight.target.position.set(0, -0.08, -9);
     this.flashlight.castShadow = this.ultraQuality;
     this.flashlight.shadow.mapSize.set(1024, 1024);
     this.flashlight.shadow.bias = -0.0008;
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
+
+    // Subtle dedicated key rim light for crisp viewmodel silhouettes in dark corridors
+    const vmKey = new THREE.PointLight(0x93c5fd, 0.45, 2.2, 2.0);
+    vmKey.position.set(-0.28, 0.22, -0.25);
+    this.camera.add(vmKey);
 
     this.viewModel = new WeaponViewModel();
     this.camera.add(this.viewModel.root);
@@ -220,11 +265,13 @@ export class FpsGame {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      this.ultraQuality ? 0.32 : 0.18,
-      0.45,
-      0.92,
+      this.ultraQuality ? 0.22 : 0.12,
+      0.35,
+      1.18,
     );
     this.composer.addPass(this.bloomPass);
+    this.cinemaPass = new ShaderPass(CinemaGradeShader);
+    this.composer.addPass(this.cinemaPass);
     this.composer.addPass(new OutputPass());
 
     this.clinic = buildClinic3D(this.scene, this.ultraQuality);
@@ -263,7 +310,7 @@ export class FpsGame {
         this.renderer.shadowMap.enabled = ultra;
         this.flashlight.castShadow = ultra;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, ultra ? 2 : 1.5));
-        this.bloomPass.strength = ultra ? 0.32 : 0.18;
+        this.bloomPass.strength = ultra ? 0.22 : 0.12;
         this.persistPrefs();
       },
       onSensitivityChange: (sens) => {
@@ -623,7 +670,7 @@ export class FpsGame {
     }
 
     this.pendingSpawns = queue;
-    this.spawnTimer = roundNum === 1 ? 1.05 : isSwarm ? 0.72 : 0.95;
+    this.spawnTimer = roundNum === 1 ? 0.45 : isSwarm ? 0.72 : 0.95;
     this.betweenRoundTimer = 0;
 
     this.clearTriageZone();
@@ -2541,6 +2588,7 @@ export class FpsGame {
     }
 
     if (this.ultraQuality) {
+      this.cinemaPass.uniforms.uTime.value = this.elapsed;
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);

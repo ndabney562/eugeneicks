@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { EQUIPMENT, TIER_NAMES, type EquipmentDef } from '../data/equipment';
-import { createSoftParticleTexture } from './textures';
+import {
+  createBottleLabelTexture,
+  createPressureGaugeTexture,
+  createSoftParticleTexture,
+  createWatchFaceTexture,
+} from './textures';
 
 export interface WeaponState {
   id: string;
@@ -56,6 +61,9 @@ export class WeaponViewModel {
   private readonly muzzleLight = new THREE.PointLight(0x7dd3fc, 0, 6.5, 1.8);
   private readonly muzzleSprite: THREE.Sprite;
   private readonly muzzleSpriteMat: THREE.SpriteMaterial;
+  private readonly bottleLabelTex = createBottleLabelTexture();
+  private readonly watchFaceTex = createWatchFaceTexture();
+  private readonly pressureGaugeTex = createPressureGaugeTexture();
   private currentId = '';
   private currentTier = -1;
 
@@ -362,17 +370,18 @@ export class WeaponViewModel {
     hand.rotation.set(rot[0], rot[1], rot[2]);
 
     const gloveMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7, // clinical nitrile blue
-      roughness: 0.54,
-      metalness: 0.04,
+      color: 0x0369a1, // tactical nitrile blue
+      roughness: 0.36,
+      metalness: 0.08,
     });
     const scrubsMat = new THREE.MeshStandardMaterial({
-      color: 0x115e59, // deep EugeneLand teal scrubs
-      roughness: 0.88,
+      color: 0x0f5156, // deep EugeneLand teal scrubs
+      roughness: 0.85,
     });
     const coatMat = new THREE.MeshStandardMaterial({
-      color: 0xdbe4ea, // crisp matte doctor lab coat
-      roughness: 0.84,
+      color: 0x26313b, // sleek dark charcoal tactical medical jacket (never blows out white!)
+      roughness: 0.82,
+      metalness: 0.08,
     });
 
     // Ergonomic rounded palm (no blocky cubes)
@@ -416,6 +425,35 @@ export class WeaponViewModel {
     sleeve.rotation.x = Math.PI / 2;
     sleeve.position.set(side === 'right' ? 0.014 : -0.014, -0.022, 0.25);
     hand.add(sleeve);
+
+    if (side === 'right') {
+      const watchBand = new THREE.Mesh(
+        new THREE.TorusGeometry(0.035, 0.005, 6, 14),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 }),
+      );
+      watchBand.position.set(0, -0.01, 0.082);
+      const watchGroup = new THREE.Group();
+      watchGroup.position.set(-0.026, 0.016, 0.082);
+      watchGroup.rotation.set(-0.18, 0, 0.65);
+      const watchBezel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.022, 0.008, 0.028),
+        new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.32, metalness: 0.68 }),
+      );
+      const watchScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.018, 0.023),
+        new THREE.MeshStandardMaterial({
+          map: this.watchFaceTex,
+          emissive: 0xffffff,
+          emissiveMap: this.watchFaceTex,
+          emissiveIntensity: 0.95,
+          roughness: 0.18,
+        }),
+      );
+      watchScreen.rotation.x = -Math.PI / 2;
+      watchScreen.position.y = 0.0045;
+      watchGroup.add(watchBezel, watchScreen);
+      hand.add(watchBand, watchGroup);
+    }
 
     return hand;
   }
@@ -998,30 +1036,56 @@ export class WeaponViewModel {
       new THREE.Vector2(0.026, 0.095),
       new THREE.Vector2(0.024, 0.115),
     ];
-    // Translucent MeshStandardMaterial (zero transmission pass for 60fps iOS smoothness)
-    const bottle = new THREE.Mesh(new THREE.LatheGeometry(bottleProfile, 24), translucentShellMat);
+    // Translucent tinted clinical-glass body + tactical wraparound medical label
+    const tintedBottleMat = new THREE.MeshStandardMaterial({
+      color: 0x164e63,
+      roughness: 0.28,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    const bottle = new THREE.Mesh(new THREE.LatheGeometry(bottleProfile, 24), tintedBottleMat);
     bottle.position.set(0, -0.085, -0.14);
     g.add(bottle);
 
-    // Contoured glowing blue isopropyl fluid level inside
+    const labelWrap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0555, 0.0565, 0.085, 22, 1, true),
+      new THREE.MeshStandardMaterial({ map: this.bottleLabelTex, roughness: 0.48, metalness: 0.06 }),
+    );
+    labelWrap.position.set(0, -0.145, -0.14);
+    labelWrap.rotation.y = Math.PI * 0.68;
+    g.add(labelWrap);
+
+    // Contoured subtle cyan isopropyl fluid level inside (controlled emissive so zero bloom blowout)
     const liquidProfile = [
       new THREE.Vector2(0.0, -0.104),
-      new THREE.Vector2(0.048, -0.104),
-      new THREE.Vector2(0.05, -0.025),
-      new THREE.Vector2(0.041, 0.022),
+      new THREE.Vector2(0.047, -0.104),
+      new THREE.Vector2(0.049, -0.025),
+      new THREE.Vector2(0.04, 0.022),
       new THREE.Vector2(0.0, 0.022),
     ];
     const liquid = new THREE.Mesh(
       new THREE.LatheGeometry(liquidProfile, 20),
       new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: tier >= 2 ? 0xe879f9 : 0x0284c7,
-        emissiveIntensity: 0.85,
-        roughness: 0.2,
+        color: 0x0284c7,
+        emissive: tier >= 2 ? 0xd946ef : 0x0369a1,
+        emissiveIntensity: 0.42,
+        roughness: 0.24,
       }),
     );
     liquid.position.set(0, -0.085, -0.14);
     g.add(liquid);
+
+    // Knurled metallic bottom base cap + braided steel internal siphon tube inside translucent bottle
+    const baseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.053, 0.053, 0.014, 20), brushedSteel);
+    baseCap.position.set(0, -0.192, -0.14);
+    g.add(baseCap);
+
+    const siphonTube = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.195, 8), brushedSteel);
+    siphonTube.position.set(0.008, -0.088, -0.132);
+    siphonTube.rotation.set(0.14, 0, -0.16);
+    g.add(siphonTube);
 
     // Knurled metallic screw collar
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.031, 0.028, 18), brushedSteel);
@@ -1047,26 +1111,68 @@ export class WeaponViewModel {
     shroudBack.position.set(0, 0.064, -0.108);
     g.add(shroudBack);
 
-    // Subtle clinical mint front iron-sight bead
-    const ironSight = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0055, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0x7fffd4, emissive: 0x14b8a6, emissiveIntensity: 1.35 }),
+    // Side-mounted brass/steel PSI pressure gauge facing left-back toward the player
+    const gaugeGroup = new THREE.Group();
+    gaugeGroup.position.set(-0.028, 0.064, -0.145);
+    gaugeGroup.rotation.y = -Math.PI * 0.32;
+    const gaugeBody = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 16), brassMat);
+    gaugeBody.rotation.x = Math.PI / 2;
+    const gaugeDial = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0135, 16),
+      new THREE.MeshStandardMaterial({ map: this.pressureGaugeTex, roughness: 0.3, metalness: 0.1 }),
     );
-    ironSight.position.set(0, 0.098, -0.255);
-    g.add(ironSight);
+    gaugeDial.position.z = 0.0068;
+    gaugeGroup.add(gaugeBody, gaugeDial);
+    g.add(gaugeGroup);
 
-    // Precision tapered metallic spray barrel + rotating mist cap
+    // Top picatinny sight rail + notched ribs + dual hooded tritium rear sights + hooded front post
+    const picRail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.007, 0.13), darkPolymer);
+    picRail.position.set(0, 0.091, -0.185);
+    g.add(picRail);
+    for (let r = 0; r < 4; r++) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.004, 0.012), brushedSteel);
+      slot.position.set(0, 0.095, -0.135 - r * 0.028);
+      g.add(slot);
+    }
+
+    const rearTritiumMat = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 1.4 });
+    for (const sx of [-0.011, 0.011]) {
+      const rearPost = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.015, 0.016), darkPolymer);
+      rearPost.position.set(sx, 0.101, -0.115);
+      const tDot = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 6, 6), rearTritiumMat);
+      tDot.position.set(sx, 0.104, -0.106);
+      g.add(rearPost, tDot);
+    }
+    const frontHood = new THREE.Mesh(
+      new THREE.TorusGeometry(0.0085, 0.002, 6, 12, Math.PI * 1.25),
+      darkPolymer,
+    );
+    frontHood.position.set(0, 0.098, -0.252);
+    frontHood.rotation.z = -Math.PI * 0.125;
+    const ironSight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0042, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 1.2 }),
+    );
+    ironSight.position.set(0, 0.099, -0.252);
+    g.add(frontHood, ironSight);
+
+    // Precision tapered metallic spray barrel + dual-ring stainless atomizer muzzle flange
     const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.017, 0.095, 14), brushedSteel);
     nozzle.rotation.x = Math.PI / 2;
     nozzle.position.set(0, 0.07, -0.31);
     g.add(nozzle);
 
+    for (const fz of [-0.352, -0.376]) {
+      const flange = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0026, 8, 16), brushedSteel);
+      flange.position.set(0, 0.07, fz);
+      g.add(flange);
+    }
     const nozzleTip = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.022, 6), brassMat);
     nozzleTip.rotation.x = Math.PI / 2;
     nozzleTip.position.set(0, 0.07, -0.365);
     g.add(nozzleTip);
 
-    // Ergonomic curved red squeeze trigger
+    // Ergonomic curved red squeeze trigger + dark-metal trigger guard bow
     const redTrigger = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.0075, 0.056, 6, 8),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.38 }),
@@ -1074,7 +1180,14 @@ export class WeaponViewModel {
     redTrigger.position.set(0, 0.016, -0.222);
     redTrigger.rotation.x = 0.28;
     this.activeTrigger = redTrigger;
-    g.add(redTrigger);
+    const triggerGuard = new THREE.Mesh(
+      new THREE.TorusGeometry(0.028, 0.0036, 6, 14, Math.PI * 0.9),
+      darkPolymer,
+    );
+    triggerGuard.rotation.y = Math.PI / 2;
+    triggerGuard.rotation.x = Math.PI * 0.55;
+    triggerGuard.position.set(0, 0.026, -0.195);
+    g.add(redTrigger, triggerGuard);
 
     // Smooth sculpted nitrile-gloved right hand gripping the tapered bottle neck
     g.add(this.buildGlovedHand('right', [0.026, -0.048, -0.078], [0.16, -0.14, 0.06]));
