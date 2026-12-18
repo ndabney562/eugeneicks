@@ -23,6 +23,7 @@ import {
   createXrayDisplayTexture,
 } from './textures';
 import { getGraphicsPreset } from './graphicsPresets';
+import { computeCeilingFanSpeed, computeStormLightning } from './tacticalFx';
 
 /** Kept for compatibility with enemy/weapon stat scaling (1m = 48 logical px). */
 export const PX_TO_M = 1 / 48;
@@ -1933,6 +1934,104 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     fogWisps.push({ mesh: wisp, baseX: wx, speed: 0.35 + (i % 4) * 0.12, phase: i * 1.1 });
   }
 
+  // Wave 16: Rotating Industrial Ceiling Ventilation Fans (Waiting Room, Central Lab, Central Hall)
+  const ceilingFanRotors: THREE.Group[] = [];
+  const fanBladeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.55 });
+  for (const [fx, fz] of [[8.8, 22.8], [16.4, 12.4], [14.0, 8.2]] as const) {
+    const fanMount = new THREE.Group();
+    fanMount.position.set(fx, WALL_HEIGHT - 0.04, fz);
+
+    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.06, 12), steelMat);
+    fanMount.add(canopy);
+    const downrod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 8), darkMetalMat);
+    downrod.position.y = -0.14;
+    fanMount.add(downrod);
+
+    const rotor = new THREE.Group();
+    rotor.position.y = -0.27;
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.15, 0.09, 14), steelMat);
+    rotor.add(motor);
+    for (let b = 0; b < 4; b++) {
+      const arm = new THREE.Group();
+      arm.rotation.y = (b * Math.PI) / 2;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.016, 0.16), fanBladeMat);
+      blade.position.set(0.52, 0, 0);
+      blade.rotation.x = 0.18;
+      arm.add(blade);
+      rotor.add(arm);
+    }
+    fanMount.add(rotor);
+    group.add(fanMount);
+    ceilingFanRotors.push(rotor);
+  }
+
+  // Wave 16: Central Lab Glowing Bio-Containment Specimen Pods (flanking the Compounding Station)
+  const bioPodSpecimens: Array<{ mesh: THREE.Mesh; baseY: number; phase: number }> = [];
+  const podGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x99f6e4,
+    roughness: 0.08,
+    metalness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+  });
+  for (const [px, pz, col, phase] of [
+    [11.8, 10.65, 0x2dd4bf, 0.0],
+    [21.0, 10.65, 0x38bdf8, 1.8],
+  ] as const) {
+    const pod = new THREE.Group();
+    pod.position.set(px, 0, pz);
+
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.36, 16), darkMetalMat);
+    base.position.y = 0.18;
+    pod.add(base);
+
+    const baseRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.39, 0.025, 8, 20),
+      new THREE.MeshBasicMaterial({ color: col }),
+    );
+    baseRing.rotation.x = Math.PI / 2;
+    baseRing.position.y = 0.37;
+    pod.add(baseRing);
+
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.42, 0.24, 16), darkMetalMat);
+    cap.position.y = 2.18;
+    pod.add(cap);
+
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.72, 18, 1, true), podGlassMat);
+    glass.position.y = 1.22;
+    pod.add(glass);
+
+    // 3 brushed-steel containment struts around the glass tank
+    for (let s = 0; s < 3; s++) {
+      const ang = (s * Math.PI * 2) / 3 + 0.4;
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.78, 8), steelMat);
+      strut.position.set(Math.cos(ang) * 0.4, 1.24, Math.sin(ang) * 0.4);
+      pod.add(strut);
+    }
+
+    const specimenMat = new THREE.MeshPhysicalMaterial({
+      color: col,
+      emissive: col,
+      emissiveIntensity: 0.72,
+      roughness: 0.18,
+      metalness: 0.12,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
+      iridescence: 0.55,
+      iridescenceIOR: 1.38,
+    });
+    const specimen = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), specimenMat);
+    specimen.position.y = 1.24;
+    pod.add(specimen);
+    bioPodSpecimens.push({ mesh: specimen, baseY: 1.24, phase });
+
+    group.add(pod);
+    addBoxCollider(`bio_pod_${px}`, px, pz, 0.82, 0.82, false);
+  }
+
   // Wall-mounted clinical sanitizer dispensers & exam IV stands for richer 3D silhouettes
   for (const [sx, sz, rotY] of [[15.5, 17.68, 0], [8.2, 7.05, 0], [23.38, 14.2, Math.PI / 2]] as const) {
     const disp = new THREE.Group();
@@ -2339,6 +2438,21 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     for (const fw of fogWisps) {
       fw.mesh.position.x = fw.baseX + Math.sin(elapsed * fw.speed + fw.phase) * 0.9;
     }
+
+    // Wave 16: Rotating ceiling ventilation fans, Central Lab bio-containment pods & GTA 6 night storm lightning
+    const fanSpeed = computeCeilingFanSpeed(powerOn, bossActive);
+    for (const rotor of ceilingFanRotors) {
+      rotor.rotation.y += dt * fanSpeed;
+    }
+    for (const sp of bioPodSpecimens) {
+      sp.mesh.position.y = sp.baseY + Math.sin(elapsed * 2.1 + sp.phase) * 0.14;
+      sp.mesh.rotation.y = elapsed * 0.85 + sp.phase;
+      sp.mesh.rotation.x = Math.sin(elapsed * 1.2 + sp.phase) * 0.28;
+    }
+    const lightning = computeStormLightning(elapsed);
+    moonLight.intensity = 0.55 + lightning * 3.1;
+    moonLight.color.setHex(lightning > 0.15 ? 0xdbeafe : 0x60a5fa);
+    rainMat.opacity = 0.34 + lightning * 0.42;
 
     const strobe = 0.6 + 2.6 * Math.abs(Math.sin(elapsed * 4.5));
     const ambPulse = Math.sin(elapsed * 9.5) > 0;
