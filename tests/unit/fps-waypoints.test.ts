@@ -64,4 +64,16 @@ describe('Wave 12 3D Objective Waypoints', () => {
     separateOverlappingWaypoints(wps, 720);
     expect(Math.abs(wps[0].yPx - wps[1].yPx)).toBeGreaterThanOrEqual(44);
   });
+
+  it('separates three overlapping waypoints near the bottom edge without cycling back', () => {
+    const wps: ProjectedWaypoint[] = [
+      { id: 'a', kind: 'power', label: 'POWER', distanceM: 18, xPx: 1224, yPx: 600, clamped: true },
+      { id: 'b', kind: 'exfilRadio', label: 'EXFIL RADIO', distanceM: 8, xPx: 1224, yPx: 600, clamped: true },
+      { id: 'c', kind: 'triage', label: 'TRIAGE', distanceM: 12, xPx: 1224, yPx: 600, clamped: true },
+    ];
+    separateOverlappingWaypoints(wps, 720);
+    expect(Math.abs(wps[0].yPx - wps[1].yPx)).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(wps[0].yPx - wps[2].yPx)).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(wps[1].yPx - wps[2].yPx)).toBeGreaterThanOrEqual(44);
+  });
 });

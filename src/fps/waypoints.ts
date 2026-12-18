@@ -70,13 +70,28 @@ export function projectWaypointToScreen(
 export function separateOverlappingWaypoints(waypoints: ProjectedWaypoint[], viewportH: number): void {
   const minY = 72;
   const maxY = Math.max(minY, viewportH - (viewportH <= 460 ? 108 : 92));
-  for (let i = 0; i < waypoints.length; i++) {
-    for (let j = 0; j < i; j++) {
+  const collidesWithEarlier = (idx: number, x: number, y: number): boolean => {
+    for (let j = 0; j < idx; j++) {
       const a = waypoints[j];
-      const b = waypoints[i];
-      if (Math.abs(a.xPx - b.xPx) < 56 && Math.abs(a.yPx - b.yPx) < 44) {
-        const nextY = a.yPx + 46 <= maxY ? a.yPx + 46 : Math.max(minY, a.yPx - 46);
-        b.yPx = nextY;
+      if (Math.abs(a.xPx - x) < 56 && Math.abs(a.yPx - y) < 44) return true;
+    }
+    return false;
+  };
+
+  for (let i = 1; i < waypoints.length; i++) {
+    const b = waypoints[i];
+    if (!collidesWithEarlier(i, b.xPx, b.yPx)) continue;
+    const baseY = b.yPx;
+    for (let step = 1; step <= 8; step++) {
+      const upY = Math.max(minY, baseY - step * 46);
+      const downY = Math.min(maxY, baseY + step * 46);
+      if (!collidesWithEarlier(i, b.xPx, downY)) {
+        b.yPx = downY;
+        break;
+      }
+      if (!collidesWithEarlier(i, b.xPx, upY)) {
+        b.yPx = upY;
+        break;
       }
     }
   }
