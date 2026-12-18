@@ -41,7 +41,7 @@ import {
 } from './persistence';
 import { hasNativeHost, postNativeMessage } from '../core/platform';
 
-const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'defib', 'gelLauncher'];
+const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
 type DifficultyId = 'walkIn' | 'urgent' | 'trauma';
 
@@ -1352,6 +1352,10 @@ export class FpsGame {
         this.elapsed,
         h.isCrit,
       );
+      if (def.slow && !res.killed) {
+        h.germ.slowUntil = Math.max(h.germ.slowUntil, this.elapsed + def.slow.ms / 1000);
+        h.germ.slowFactor = Math.min(h.germ.slowFactor, def.slow.factor);
+      }
       if (h.germ.def.id === 'diamond' && h.germ.tractorActiveTimer > 0) {
         h.germ.tractorDamageTaken += res.dealt;
         if (h.germ.tractorDamageTaken >= 35) {
