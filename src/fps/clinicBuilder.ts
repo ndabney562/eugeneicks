@@ -548,6 +548,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     x: number,
     z: number,
     rotY: number,
+    baseY = 0,
   ): void => {
     const tex = createChalkWallBuyTexture(title, cost, shape);
     const mat = new THREE.MeshStandardMaterial({
@@ -560,7 +561,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.88), mat);
-    mesh.position.set(x, 1.52, z);
+    mesh.position.set(x, baseY + 1.52, z);
     mesh.rotation.y = rotY;
     group.add(mesh);
 
@@ -568,7 +569,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       id: `wallbuy_${weaponId}`,
       kind: 'wallBuy',
       weaponId,
-      position: new THREE.Vector3(x, 1.4, z),
+      position: new THREE.Vector3(x, baseY + 1.4, z),
       radius: 2.5,
       label: `BUY ${title}`,
       cost,
@@ -756,11 +757,30 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   addWindowBarricade('egress_south', 'xray', 29.0, WORLD_H - 0.16, 's');
   addWindowBarricade('xray_east', 'xray', WORLD_W - 0.16, 22.8, 'e');
 
-  // 6. Glowing CoD Chalk Wall-Buy Weapons (4 across the clinic!)
+  // 6. Glowing CoD Chalk Wall-Buy Weapons (6 across the clinic + Upstairs + Ambulance Bay!)
   addWallBuy('bleachSoaker', 'BLEACH SOAKER', 500, 'soaker', 12.4, 17.68, 0); // Waiting Room north wall!
   addWallBuy('lysolFogger', 'LYSOL FOGGER', 750, 'fogger', 16.4, 9.62, Math.PI); // North Corridor Lab wall
   addWallBuy('uvWand', 'UV-C WAND', 1000, 'uv', 23.38, 12.4, Math.PI / 2); // East Corridor Lab wall
   addWallBuy('gelLauncher', 'GEL LAUNCHER', 1250, 'launcher', 26.58, 9.2, Math.PI / 2); // Exam East interior wall
+  addWallBuy('peroxideFoamer', 'PEROXIDE FOAMER', 650, 'fogger', -12.08, 20.0, Math.PI / 2, 3.6); // Upstairs Wing
+  addWallBuy('defib', 'DEFIB PADDLES', 900, 'uv', 0.34, 31.8, Math.PI / 2, 0); // Ambulance Bay
+
+  // Wall-mounted Emergency Bulkhead Strobes (crimson pulse when Main Power is off, steady teal when on)
+  const emergencyBulbMats: THREE.MeshStandardMaterial[] = [];
+  for (const [bx, bz] of [[11.8, 17.68], [16.4, 9.62], [24.8, 17.68]] as const) {
+    const cage = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.12), darkMetalMat);
+    cage.position.set(bx, 2.55, bz);
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+    });
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), bulbMat);
+    bulb.position.set(bx, 2.55, bz + 0.05);
+    group.add(cage, bulb);
+    emergencyBulbMats.push(bulbMat);
+  }
 
   // 7. Clinic Furniture & Landmark Props (grounded, tight, clean kiting lanes)
   // Reception Desk with Glass Sneeze-Guard, EHR Monitor & Warm Lamp
@@ -1209,6 +1229,19 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const flash = Math.sin(elapsed * 11) > 0;
     ambRedMat.emissiveIntensity = flash ? 3.2 : 0.25;
     ambBlueMat.emissiveIntensity = flash ? 0.25 : 3.2;
+
+    const strobe = 0.6 + 2.6 * Math.abs(Math.sin(elapsed * 4.5));
+    for (const bm of emergencyBulbMats) {
+      if (!powerOn) {
+        bm.color.setHex(0xef4444);
+        bm.emissive.setHex(0xef4444);
+        bm.emissiveIntensity = strobe;
+      } else {
+        bm.color.setHex(0x14b8a6);
+        bm.emissive.setHex(0x14b8a6);
+        bm.emissiveIntensity = 0.85;
+      }
+    }
 
     for (const rig of roomLights) {
       const powerScale = powerOn ? 1.0 : rig.roomId === 'waiting' ? 0.72 : 0.56;
