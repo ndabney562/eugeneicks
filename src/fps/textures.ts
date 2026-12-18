@@ -1156,3 +1156,69 @@ export function createXrayDisplayTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/** Optical tactical flashlight lens cookie with crisp inner hotspot, Fresnel rings, and smooth outer falloff. */
+export function createFlashlightCookieTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
+
+  const outer = ctx.createRadialGradient(cx, cy, 10, cx, cy, size * 0.48);
+  outer.addColorStop(0.0, 'rgba(255, 252, 245, 1.0)');
+  outer.addColorStop(0.28, 'rgba(235, 245, 255, 0.92)');
+  outer.addColorStop(0.55, 'rgba(175, 215, 255, 0.46)');
+  outer.addColorStop(0.76, 'rgba(120, 175, 235, 0.24)');
+  outer.addColorStop(0.84, 'rgba(195, 225, 255, 0.34)');
+  outer.addColorStop(0.96, 'rgba(55, 95, 145, 0.05)');
+  outer.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+  ctx.fillStyle = outer;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle concentric Fresnel lens rings
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+  ctx.lineWidth = 3;
+  for (const r of [90, 142, 192]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Organic feathered alpha mask for reflective wet puddles on terrazzo and asphalt. */
+export function createWetPuddleTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
+
+  const blobs = [
+    [128, 128, 92],
+    [92, 114, 58],
+    [166, 134, 62],
+    [134, 166, 54],
+    [110, 92, 46],
+  ];
+  for (const [bx, by, br] of blobs) {
+    const g = ctx.createRadialGradient(bx, by, br * 0.2, bx, by, br);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.62, 'rgba(215,215,215,0.55)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}

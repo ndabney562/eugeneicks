@@ -3,7 +3,7 @@
 - **Goal:** Take EUGENEICKS from "works" to an App Store-ready iPhone and iPad game, and keep closing the gaps in
   `docs/COMPETITIVE.md` in order, one PR each. Owner: Noah. Ask him before anything creative, irreversible or
   public-facing. Standing order "always merge": merge green PRs without asking.
-- **Done:** 2026-12-17, PRs #28–#38 merged on `main` (`db6a063`) + **Wave 13** (`feat/fps-wave13-ammo-mods`):
+- **Done:** 2026-12-17, PRs #28–#39 merged on `main` (`de6ec44`) + **Wave 14** (`feat/fps-wave14-aaa-graphics-overhaul`):
   - **PR #28 (Wave 2):** Main Power Switch, UV-C & X-Ray Clinic Traps, Rotating Bosses, 3-Switch Protocol Omega Easter Egg, Bio-Decoys, AI Scribe Drone, Classic 2D mode preserved via `?mode=2d`.
   - **PR #29 (Wave 3):** Quick Melee / Sanitizing Wipe (`V` + touch `WIPE`, +$130 Copays), camera pitch-kick + FOV punch, 3D microbe HP bars, doorway-aware BFS pathfinding, `$650` Upstairs Wing + 18-step 3D stairwell, **Ionizer 9000** Wonder Weapon, signature boss mechanics, adaptive synth score, UTC Daily Shifts, CME Credits, and online Leaderboard modal/submit.
   - **PR #30 (Wave 4):** 3D Graphics & Lighting Overhaul (Sobel tangent-space `normalMap`s, camera-mounted Tactical Flashlight `SpotLight` with 1024×1024 shadows, ACES Filmic exposure, bloom, 3D door jambs, dispensers & IV stands), `$550` **Ambulance Bay** wing, **CME Armory** meta-progression, **Code-Blue Triage** hold-zone objectives, and Weapon Inspect (`I`).
@@ -11,8 +11,8 @@
   - **PR #32 (Wave 6, `cdfbf46`):** Emergency bulkhead strobes, PaP energy camo, upstairs/Ambulance Bay wall-buys, `T` flashlight toggle, multi-kill medals, and low-HP heartbeat.
   - **PR #33 (Wave 7, `17cd007`):** Peroxide Foamer 3D viewmodel, slow FX & crate pool, `tests/unit/fps-persistence.test.ts`.
   - **PR #34 (`9e72561`, AAA Visual & Open-Barricade Overhaul):** Carved real outer-wall window openings (`addOuterWallWithOpenings`) with recessed dark exterior breach alcoves + emerald rim backlights so approaching/tearing microbes are directly visible and shootable through window planks (plus clear view from `front_entrance` to the Ambulance Bay courtyard); eliminated white weapon/glove blowout (forward flashlight mount, dark charcoal clinical jacket, teal scrubs, nitrile gloves); fixed Waiting Room poster/TV/conduit spacing and floating chair legs; upgraded waxed terrazzo specular floors, crooked overhead troffer with volumetric light cones, pulsing crimson beacon cage light, door mullions + `QUARANTINE` caution thresholds, environmental storytelling props (toppled chair, intake sheets, textured magazines + coffee spill, biohazard bin, IV stand); added OLED ECG smartwatch, brass 85 PSI sprayer gauge, braided internal siphon tube, tritium sights, and single-pass `CinemaGradeShader` vignette/contrast pass.
-  - **PR #38 (Wave 12, `db6a063`):** CoD 3D Objective Waypoint Markers (`EXFIL`, `TRIAGE`, `POWER`, `EXFIL RADIO`, `COMPOUNDER` with edge clamping, mobile touch-arc clearance, label-width collision stacking), Animated Combat Medal Popups (mutual exclusion with banners), and platform-aware Pause Menu controls legend.
-  - **Wave 13 (`feat/fps-wave13-ammo-mods`):** CoD **Chemical Ammo Mods** (`src/fps/ammoMods.ts`, `tests/unit/fps-ammo-mods.test.ts`): **Cryo-Mist** (35% chill slow + icy emissive glow + frost burst), **Bio-Shock** (every 3rd hit chains 2-target stunning electric cyan arc), and **Chlorine Burn** (14 DPS corrosive burn DOT + ember glow); Central Lab **Chem-Mod Bench** (`$400`, deterministic cycle so players can pick their mod), elemental proc SFX (`playAmmoModProc`), and glowing `.hud-mod-pill` indicator.
+  - **PR #39 (Wave 13, `de6ec44`):** CoD Chemical Ammo Mods (Cryo-Mist, Bio-Shock 3rd-hit 2-target arc, Chlorine Burn 14 DPS DOT) + Central Lab `$400` Chem-Mod Bench + `.hud-mod-pill` + Gel Launcher blast mod support.
+  - **Wave 14 (`feat/fps-wave14-aaa-graphics-overhaul`):** CoD × GTA 6 AAA Graphics & Rendering Overhaul (`src/fps/graphicsPresets.ts`, `tests/unit/fps-graphics-preset.test.ts`): custom multi-toned procedural clinic neon IBL (`buildClinicEnvironment`), `MeshPhysicalMaterial` wet clearcoat terrazzo & asphalt floors + 8 reflective wet puddle decals (`createWetPuddleTexture`), `512×512` optical Fresnel tactical flashlight gobo (`createFlashlightCookieTexture`) with `2048×2048` soft shadows, single-pass `CinemaGradeShader` with 4-tap HDR-safe CAS sharpening + dynamic radial chromatic aberration + anamorphic lens streaks + Last Stand desaturation, hospital cove baseboards/steel chair-rails/red sprinkler pipes/ceiling beams, GTA 6–style Ambulance Bay night rain + moonlight + distant neon city skyline + ambulance headlights cutting through rain, drifting floor fog wisps, and `MeshPhysicalMaterial` clearcoat nitrile gloves.
   - **Earlier (2026-11-04, PR #23 merged, 109ff4d):** the offline PWA sound check (`tests/e2e/pwa.spec.ts`) now waits 30 s on WebKit. CI `build-and-smoke-test` passed on both runs.
   - 2026-11-03: App Store Connect record created (Noah); Claude uploaded Game Center (34 achievements, 3 leaderboards).
   - 2026-11-02: the game moved to a fresh public repo, `ndabney562/eugeneicks`, with one starting commit. Noah wanted
@@ -90,13 +90,13 @@
   - 5. [Assigned: Noah] Delete the old app from the iPhone (its bundle ID changed, so the new build installs alongside).
 - **Blockers:** Cloudflare deploys and GitHub repo deletion are blocked for Claude (auto-mode check, missing `delete_repo` scope); Noah runs those.
   GitHub's macOS runners are short on capacity: iOS CI run 41485107835 was never picked up (no code failure).
-- **Last test result:** 2026-12-17, Noah's Mac, `feat/fps-wave13-ammo-mods` (branched from `db6a063`):
-  - `npm run test:typecheck && npm run test:unit && npm run build && npm run test:bundle && npm run verify:bundle`: passed (`43/43` unit files, `247/247` tests, `7/7` bundle tests, sealed `55 files, 4493 KB`).
+- **Last test result:** 2026-12-17, Noah's Mac, `feat/fps-wave14-aaa-graphics-overhaul` (branched from `de6ec44`):
+  - `npm run test:typecheck && npm run test:unit && npm run build && npm run test:bundle && npm run verify:bundle`: passed (`44/44` unit files, `7/7` bundle tests, sealed `55 files, 4503 KB`).
   - `npx playwright test tests/e2e/fps3d.spec.ts`: passed (`2/2` across Chromium + WebKit).
-  - WebKit screenshot + HUD audit (`1280×720` Desktop + `844×390` iPhone Landscape): `0` HUD overlaps, `0` console/page errors; verified Central Lab Chem-Mod Bench and `CRYO` ammo-mod HUD pill.
-  - Preview deployed: `https://feat-fps-wave13-ammo-mods.eugeneicks-fps-preview.pages.dev`.
-- **Last commit hash:** db6a063 (base `main`; Wave 13 PR pending on `feat/fps-wave13-ammo-mods`).
-- **Model + timestamp:** gemini-4-neon (Gemini 4 Neon), 2026-12-17T21:54:00-0500.
+  - WebKit screenshot + HUD audit (`1280×720` Desktop + `844×390` iPhone Landscape): `0` HUD overlaps, `0` console/page errors; verified wet clearcoat terrazzo reflections, flashlight gobo, Ambulance Bay night rain + headlights + neon skyline, and clearcoat nitrile gloves.
+  - Preview deployed: `https://feat-fps-wave14-aaa-graphics.eugeneicks-fps-preview.pages.dev`.
+- **Last commit hash:** de6ec44 (base `main`; Wave 14 PR pending on `feat/fps-wave14-aaa-graphics-overhaul`).
+- **Model + timestamp:** gemini-4-neon (Gemini 4 Neon), 2026-12-17T22:11:00-0500.
 
 ## Read first
 - CLAUDE.md, AGENTS.md, PROJECT.md, docs/ROADMAP.md, docs/MY_CONTRIBUTIONS.md, docs/APP-STORE.md.

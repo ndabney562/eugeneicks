@@ -18,9 +18,11 @@ import {
   createQuarantineMistTexture,
   createSignTexture,
   createWallTextures,
+  createWetPuddleTexture,
   createWoodTexture,
   createXrayDisplayTexture,
 } from './textures';
+import { getGraphicsPreset } from './graphicsPresets';
 
 /** Kept for compatibility with enemy/weapon stat scaling (1m = 48 logical px). */
 export const PX_TO_M = 1 / 48;
@@ -278,6 +280,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   const doorLeafMat = new THREE.MeshStandardMaterial({ color: 0x3b4954, roughness: 0.54, metalness: 0.42 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x161f26, roughness: 0.42, metalness: 0.76 });
   const contactShadowTex = createContactShadowTexture();
+  const wetPuddleTex = createWetPuddleTexture();
+  const graphicsPreset = getGraphicsPreset(ultraQuality);
   const quarantineMistTex = createQuarantineMistTexture();
   const ehrScreenTex = createEhrScreenTexture();
   const outbreakTvTex = createOutbreakTvTexture();
@@ -801,13 +805,17 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const fTex = room.id === 'ambulanceBay'
       ? createAsphaltTextures(4, 3)
       : createFloorTextures(room.tint, Math.max(2, Math.round(room.w / 2.2)), Math.max(2, Math.round(room.h / 2.2)));
-    const fMat = new THREE.MeshStandardMaterial({
+    const fMat = new THREE.MeshPhysicalMaterial({
       map: fTex.map,
       roughnessMap: fTex.roughnessMap,
       normalMap: fTex.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: room.id === 'ambulanceBay' ? 0.88 : 0.64,
-      metalness: room.id === 'ambulanceBay' ? 0.06 : 0.14,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughness: room.id === 'ambulanceBay' ? 0.68 : 0.56,
+      metalness: room.id === 'ambulanceBay' ? 0.10 : 0.14,
+      clearcoat: graphicsPreset.clearcoatFloors ? (room.id === 'ambulanceBay' ? 0.92 : 0.85) : 0,
+      clearcoatRoughness: room.id === 'ambulanceBay' ? 0.12 : 0.16,
+      reflectivity: 0.92,
+      envMapIntensity: room.id === 'ambulanceBay' ? 1.5 : 1.4,
     });
     const floorY = room.id === 'upstairs' ? 3.6 : 0;
     const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.h), fMat);
@@ -1518,9 +1526,160 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   barRed.position.set(-1.3, 2.24, -0.45);
   const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.72), ambBlueMat);
   barBlue.position.set(-1.3, 2.24, 0.45);
-  ambGroup.add(barRed, barBlue);
+  // Reflective tinted windshield, rear step bumper, and twin headlights cutting through night rain
+  const windshield = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.58, 1.82),
+    new THREE.MeshPhysicalMaterial({ color: 0x09131c, roughness: 0.08, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.04 }),
+  );
+  windshield.position.set(-3.12, 1.24, 0);
+  const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 2.16), steelMat);
+  rearBumper.position.set(2.68, 0.38, 0);
+  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef3c7, emissiveIntensity: 3.6 });
+  const headConeMat = new THREE.MeshBasicMaterial({
+    color: 0xfef3c7,
+    map: lightShaftTex,
+    transparent: true,
+    opacity: 0.24,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  for (const hz of [-0.72, 0.72]) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.26), headlightMat);
+    lamp.position.set(-3.11, 0.74, hz);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.72, 4.2, 14, 1, true), headConeMat);
+    cone.rotation.z = -Math.PI / 2;
+    cone.position.set(-5.2, 0.65, hz);
+    ambGroup.add(lamp, cone);
+  }
+  ambGroup.add(barRed, barBlue, windshield, rearBumper);
   group.add(ambGroup);
   addBoxCollider('parked_ambulance', 9.2, 32.0, 5.8, 2.3, true);
+
+  // Glossy Reflective Wet Puddle Decals (indoor sanitizer spills + Ambulance Bay rain puddles)
+  const puddleMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0b1620,
+    alphaMap: wetPuddleTex,
+    transparent: true,
+    opacity: 0.85,
+    roughness: 0.05,
+    metalness: 0.28,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 2.1,
+    depthWrite: false,
+  });
+  for (const [px, pz, sx, sz] of [
+    [4.4, 21.8, 1.9, 1.5],
+    [11.2, 23.4, 2.2, 1.6],
+    [7.8, 16.2, 2.0, 1.7],
+    [16.2, 12.6, 2.1, 1.6],
+    [3.8, 30.2, 2.6, 2.1],
+    [8.2, 34.0, 2.8, 2.0],
+    [1.6, 33.4, 2.2, 1.8],
+    [12.4, 30.4, 2.0, 1.6],
+  ]) {
+    const puddle = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), puddleMat);
+    puddle.rotation.x = -Math.PI / 2;
+    puddle.position.set(px, 0.012, pz);
+    group.add(puddle);
+  }
+
+  // Rubber Cove Baseboards & Brushed-Steel Chair-Rail Guards along Waiting Room & Hallways
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.52, metalness: 0.12 });
+  for (const [bx, bz, bw, bd] of [
+    [1.0, 17.88, 1.8, 0.04],
+    [13.4, 17.88, 3.6, 0.04],
+    [0.08, 22.8, 0.04, 9.6],
+    [15.88, 22.8, 0.04, 9.6],
+  ]) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.14, bd), baseMat);
+    base.position.set(bx, 0.07, bz);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.045, bd * 1.15), steelMat);
+    rail.position.set(bx, 0.96, bz);
+    group.add(base, rail);
+  }
+
+  // Overhead Red Fire-Sprinkler Pipes & Structural Ceiling Cross-Beams
+  const sprinklerMat = new THREE.MeshPhysicalMaterial({ color: 0xb91c1c, roughness: 0.25, metalness: 0.55, clearcoat: 0.7 });
+  for (const px of [3.2, 12.8, 20.8]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 24, 8), sprinklerMat);
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.set(px, WALL_HEIGHT - 0.12, 15.0);
+    group.add(pipe);
+  }
+  for (const bz of [8.0, 15.2, 22.0]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(28, 0.14, 0.22), darkMetalMat);
+    beam.position.set(16.0, WALL_HEIGHT - 0.07, bz);
+    group.add(beam);
+  }
+
+  // GTA 6-Style Moonlight, Night Rain, Distant Neon City Skyline & Volumetric Quarantine Fog Wisps
+  const moonLight = new THREE.DirectionalLight(0x60a5fa, 0.55);
+  moonLight.position.set(-14, 22, 48);
+  group.add(moonLight);
+
+  const skylineGroup = new THREE.Group();
+  const bldgMat = new THREE.MeshStandardMaterial({ color: 0x060b12, roughness: 0.85, metalness: 0.2 });
+  const winGlowCols = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0x2dd4bf];
+  for (let i = 0; i < 14; i++) {
+    const bx = -22 + i * 4.4;
+    const bz = 52 + (i % 3) * 3.2;
+    const bw = 2.6 + (i % 3) * 0.9;
+    const bh = 10 + ((i * 7) % 14);
+    const bldg = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bw), bldgMat);
+    bldg.position.set(bx, bh * 0.5 - 1.0, bz);
+    skylineGroup.add(bldg);
+    const beaconCol = winGlowCols[i % winGlowCols.length];
+    const strip = new THREE.Mesh(
+      new THREE.BoxGeometry(bw * 0.72, 0.24, 0.08),
+      new THREE.MeshBasicMaterial({ color: beaconCol }),
+    );
+    strip.position.set(bx, bh - 1.4, bz - bw * 0.51);
+    skylineGroup.add(strip);
+  }
+  group.add(skylineGroup);
+
+  // Falling Night Rain over the Ambulance Bay (zero-allocation LineSegments)
+  const rainCount = graphicsPreset.rainDrops;
+  const rainPositions = new Float32Array(rainCount * 6);
+  for (let i = 0; i < rainCount; i++) {
+    const rx = -2 + Math.random() * 18;
+    const ry = Math.random() * 8;
+    const rz = 28.4 + Math.random() * 9.5;
+    rainPositions[i * 6] = rx;
+    rainPositions[i * 6 + 1] = ry;
+    rainPositions[i * 6 + 2] = rz;
+    rainPositions[i * 6 + 3] = rx - 0.05;
+    rainPositions[i * 6 + 4] = ry - 0.36;
+    rainPositions[i * 6 + 5] = rz;
+  }
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+  const rainMat = new THREE.LineBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.34 });
+  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+  group.add(rainLines);
+
+  // Low-lying Volumetric Quarantine Fog Wisps drifting across clinic floors
+  const fogWisps: Array<{ mesh: THREE.Mesh; baseX: number; speed: number; phase: number }> = [];
+  const fogWispMat = new THREE.MeshBasicMaterial({
+    color: 0x2dd4bf,
+    map: quarantineMistTex,
+    transparent: true,
+    opacity: 0.075,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  for (let i = 0; i < graphicsPreset.fogWisps; i++) {
+    const wisp = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.2), fogWispMat);
+    wisp.rotation.x = -Math.PI / 2;
+    const wx = 2.5 + (i % 6) * 4.6;
+    const wz = 4.5 + Math.floor(i / 6) * 5.8;
+    wisp.position.set(wx, 0.24 + (i % 3) * 0.08, wz);
+    group.add(wisp);
+    fogWisps.push({ mesh: wisp, baseX: wx, speed: 0.35 + (i % 4) * 0.12, phase: i * 1.1 });
+  }
 
   // Wall-mounted clinical sanitizer dispensers & exam IV stands for richer 3D silhouettes
   for (const [sx, sz, rotY] of [[15.5, 17.68, 0], [8.2, 7.05, 0], [23.38, 14.2, Math.PI / 2]] as const) {
@@ -1908,6 +2067,25 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       exfilRing.scale.set(exPulse, exPulse, 1);
       exfilPillarMat.opacity = 0.36 + Math.sin(elapsed * 8.2) * 0.12;
       exfilLight.intensity = 2.0 + Math.sin(elapsed * 7.5) * 0.6;
+    }
+
+    // Animate GTA 6-style Ambulance Bay night rain & low-lying clinic fog wisps
+    const rainPosAttr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
+    const rArr = rainPosAttr.array as Float32Array;
+    const dropStep = dt * 15.5;
+    for (let i = 0; i < rainCount; i++) {
+      rArr[i * 6 + 1] -= dropStep;
+      rArr[i * 6 + 4] -= dropStep;
+      if (rArr[i * 6 + 1] < 0) {
+        const ny = 8.0 + Math.random() * 1.2;
+        rArr[i * 6 + 1] = ny;
+        rArr[i * 6 + 4] = ny - 0.36;
+      }
+    }
+    rainPosAttr.needsUpdate = true;
+
+    for (const fw of fogWisps) {
+      fw.mesh.position.x = fw.baseX + Math.sin(elapsed * fw.speed + fw.phase) * 0.9;
     }
 
     const strobe = 0.6 + 2.6 * Math.abs(Math.sin(elapsed * 4.5));
