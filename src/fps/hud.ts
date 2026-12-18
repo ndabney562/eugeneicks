@@ -940,13 +940,24 @@ export class FpsHud {
       const act = el.dataset.act!;
       if (act === 'fire') {
         let fireId: number | null = null;
+        let lastFirePos = { x: 0, y: 0 };
         el.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           e.stopPropagation();
           fireId = e.pointerId;
+          lastFirePos = { x: e.clientX, y: e.clientY };
           try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
           el.classList.add('pressed');
           this.callbacks.onTouchAction('fireStart');
+        });
+        el.addEventListener('pointermove', (e) => {
+          if (e.pointerId !== fireId) return;
+          const rawDx = e.clientX - lastFirePos.x;
+          const rawDy = e.clientY - lastFirePos.y;
+          lastFirePos = { x: e.clientX, y: e.clientY };
+          const dx = Math.max(-75, Math.min(75, rawDx));
+          const dy = Math.max(-75, Math.min(75, rawDy));
+          this.callbacks.onTouchLook(dx * 1.25, dy * 1.0);
         });
         const endFire = (e: PointerEvent) => {
           if (fireId !== null && e.pointerId !== fireId) return;

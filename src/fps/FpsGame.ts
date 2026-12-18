@@ -51,16 +51,22 @@ import {
   stepLastStand,
 } from './wave10Rules';
 import { hasNativeHost, postNativeMessage } from '../core/platform';
+import {
+  DIFFICULTY_BALANCE,
+  getEarlyRoundDmgMult,
+  getStarterWeaponBoost,
+  PLAYER_ADS_SPEED,
+  PLAYER_HIT_IFRAMES_SEC,
+  PLAYER_SPRINT_SPEED,
+  PLAYER_WALK_SPEED,
+  REGEN_DELAY_BASE,
+  REGEN_DELAY_JUG,
+  REGEN_RATE_BASE,
+  REGEN_RATE_JUG,
+  type DifficultyId,
+} from './balanceConfig';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
-
-type DifficultyId = 'walkIn' | 'urgent' | 'trauma';
-
-const DIFFICULTY_CFG: Record<DifficultyId, { hpMult: number; dmgMult: number; label: string }> = {
-  walkIn: { hpMult: 0.78, dmgMult: 0.75, label: 'WALK-IN' },
-  urgent: { hpMult: 1.0, dmgMult: 1.0, label: 'URGENT' },
-  trauma: { hpMult: 1.35, dmgMult: 1.35, label: 'TRAUMA CENTER' },
-};
 
 const PAL_NAMES: Record<string, string> = {
   eugene: 'Eugene',
@@ -224,6 +230,10 @@ export class FpsGame {
   private cameraRoll = 0;
   private wasGrounded = true;
   private landDip = 0;
+  private hitInvulnTimer = 0;
+  private isMouseDragging = false;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
 
   // Input state
   private readonly keys = new Set<string>();
@@ -469,7 +479,8 @@ export class FpsGame {
     this.grounded = true;
     const stats = loadCareerStats();
     this.ownedArmory = new Set(stats.armoryUpgrades ?? []);
-    this.maxHp = (this.palId === 'lucien' ? 130 : 100) + (this.ownedArmory.has('titaniumScrubs') ? 25 : 0);
+    const baseHp = DIFFICULTY_BALANCE[this.difficulty].baseMaxHp;
+    this.maxHp = baseHp + (this.palId === 'lucien' ? 30 : 0) + (this.ownedArmory.has('titaniumScrubs') ? 25 : 0);
     this.hp = this.maxHp;
     this.timeSinceDamage = 99;
     this.copays = this.ownedArmory.has('expressTriage') ? 250 : 100;
@@ -522,6 +533,8 @@ export class FpsGame {
     this.cameraRoll = 0;
     this.wasGrounded = true;
     this.landDip = 0;
+    this.hitInvulnTimer = 0;
+    this.isMouseDragging = false;
     this.meleeCooldown = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
@@ -768,8 +781,17 @@ export class FpsGame {
     }
 
     this.pendingSpawns = queue;
-    this.spawnTimer = roundNum === 1 ? 0.45 : isSwarm ? 0.72 : 0.95;
+    this.spawnTimer = roundNum === 1 ? 2.0 : isSwarm ? 0.85 : 1.1;
     this.betweenRoundTimer = 0;
+    if (roundNum === 1) {
+      const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      this.hud.pushFeed(
+        isTouch
+          ? 'LEFT STICK MOVE • DRAG SPRAY TO AIM • AUTO-FIRE ON'
+          : 'WASD MOVE • MOUSE/ARROWS AIM • CLICK SPRAY • V WIPE • C SLIDE',
+        'mint',
+      );
+    }
 
     this.clearTriageZone();
     this.multiKillCount = 0;
@@ -834,11 +856,15 @@ export class FpsGame {
       if (!document.pointerLockElement && !('ontouchstart' in window)) {
         this.requestPointerLockSafe();
       }
+      this.isMouseDragging = true;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
       if (e.button === 0) this.isFiring = true;
       if (e.button === 2) this.isAds = true;
     });
 
     window.addEventListener('mouseup', (e) => {
+      this.isMouseDragging = false;
       if (e.button === 0) this.isFiring = false;
       if (e.button === 2) this.isAds = false;
     });
@@ -849,6 +875,12 @@ export class FpsGame {
       if (this.mode !== 'playing') return;
       if (document.pointerLockElement === this.renderer.domElement) {
         this.applyLookDelta(e.movementX, e.movementY);
+      } else if (this.isMouseDragging) {
+        const dx = e.clientX - this.lastMouseX;
+        const dy = e.clientY - this.lastMouseY;
+        this.lastMouseX = e.clientX;
+        this.lastMouseY = e.clientY;
+        this.applyLookDelta(dx * 1.35, dy * 1.35);
       }
     });
 
@@ -1531,7 +1563,7 @@ export class FpsGame {
       w.id === 'lysolFogger' ? 0.34 : 0.18,
     );
 
-    const coneRadius = w.id === 'lysolFogger' ? 1.35 : w.id === 'bleachSoaker' ? 0.38 : 0.5;
+    const coneRadius = w.id === 'lysolFogger' ? 1.45 : w.id === 'bleachSoaker' ? 0.52 : 0.64;
     const maxHits = w.id === 'lysolFogger' ? 5 : (def.pierce ?? 0) + 1;
     const hits = this.findGermsInRay(this.camera.position, forward, rangeM, coneRadius, maxHits);
 
@@ -1540,14 +1572,14 @@ export class FpsGame {
       : clipRayToWall(Math.min(rangeM, 14), streamCol);
     this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
 
-    const round1SquirtBoost = w.id === 'squirtBottle' && this.round === 1 ? 1.35 : 1.0;
+    const starterBoost = getStarterWeaponBoost(w.id, this.round);
     for (const h of hits) {
       const eff = def.effectiveness[h.germ.def.tag] ?? 1;
       const pelletMult = Math.max(1, def.dropletsPerShot * 0.72);
       this.trackBossWeaponHit(h.germ, w.id);
       const res = this.enemies.damageGerm(
         h.germ,
-        def.damage * pelletMult * eff * round1SquirtBoost * this.getBossMult(h.germ, h.isCrit),
+        def.damage * pelletMult * eff * starterBoost * this.getBossMult(h.germ, h.isCrit),
         w.id,
         forward,
         def.knockback,
@@ -1693,7 +1725,7 @@ export class FpsGame {
     }
 
     if (germ.def.splitInto && germ.breachState === 'chasing') {
-      const hpScale = (1 + (this.round - 1) * 0.12) * DIFFICULTY_CFG[this.difficulty].hpMult;
+      const hpScale = (1 + (this.round - 1) * 0.12) * DIFFICULTY_BALANCE[this.difficulty].germHpMult;
       for (let i = 0; i < germ.def.splitInto.count; i++) {
         const ang = (i / germ.def.splitInto.count) * Math.PI * 2;
         const sx = germ.position.x + Math.cos(ang) * 0.8;
@@ -1834,8 +1866,10 @@ export class FpsGame {
 
   private applyPlayerDamage(dmg: number, note: string, isSneeze: boolean, fromPos?: THREE.Vector3): void {
     if (this.mode !== 'playing' || this.reviveInvulnTimer > 0 || this.isDowned) return;
-    const scaledDmg = dmg * DIFFICULTY_CFG[this.difficulty].dmgMult;
+    if (this.hitInvulnTimer > 0 && !isSneeze) return;
+    const scaledDmg = dmg * DIFFICULTY_BALANCE[this.difficulty].germDmgMult * getEarlyRoundDmgMult(this.round);
     this.hp = Math.max(0, this.hp - scaledDmg);
+    this.hitInvulnTimer = PLAYER_HIT_IFRAMES_SEC;
     this.timeSinceDamage = 0;
     this.lastDeathNote = note;
     this.damageFlash = Math.min(1, this.damageFlash + 0.78);
@@ -1942,9 +1976,9 @@ export class FpsGame {
   private applyAimAssist(dt: number, isTouch: boolean): void {
     if (!this.aimAssistEnabled) return;
     const snapping = this.adsSnapTimer > 0;
-    if (!snapping && !(isTouch && this.isFiring)) return;
+    if (!snapping && !isTouch && !this.isFiring) return;
 
-    const maxAngle = snapping ? 0.2 : 0.12;
+    const maxAngle = snapping ? 0.24 : isTouch ? 0.20 : 0.12;
     const maxDist = 16;
     let bestGerm: Germ3D | null = null;
     let bestAngle = maxAngle;
@@ -1977,7 +2011,7 @@ export class FpsGame {
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
     while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
 
-    const pull = Math.min(1, dt * (snapping ? 7.5 : 2.6));
+    const pull = Math.min(1, dt * (snapping ? 8.5 : isTouch ? 4.2 : 2.8));
     this.playerYaw += yawDiff * pull;
     this.playerPitch += (desiredPitch - this.playerPitch) * pull * 0.65;
   }
@@ -2010,9 +2044,13 @@ export class FpsGame {
     let forwardIn = (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0)
       - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0)
       - this.touchMove.y - gp.moveZ;
-    let strafeIn = (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0)
-      - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0)
+    let strafeIn = (this.keys.has('KeyD') ? 1 : 0)
+      - (this.keys.has('KeyA') ? 1 : 0)
       + this.touchMove.x + gp.moveX;
+    const turnIn = (this.keys.has('ArrowLeft') ? 1 : 0) - (this.keys.has('ArrowRight') ? 1 : 0);
+    if (turnIn !== 0) {
+      this.playerYaw += turnIn * 2.1 * dt;
+    }
 
     const inputLen = Math.hypot(forwardIn, strafeIn);
     if (inputLen > 1) {
@@ -2083,7 +2121,7 @@ export class FpsGame {
       const slideSpeed = THREE.MathUtils.lerp(8.1, 3.2, slideProgress) * puddleSlow;
       this.playerVelXZ.set(this.slideDir.x * slideSpeed, this.slideDir.y * slideSpeed);
     } else {
-      const baseSpeed = (this.isCrouching ? 2.3 : isSprinting ? 5.6 * palSprintMult : this.isAds ? 2.5 : 3.9) * puddleSlow * perkSpeedMult;
+      const baseSpeed = (this.isCrouching ? 2.6 : isSprinting ? PLAYER_SPRINT_SPEED * palSprintMult : this.isAds ? PLAYER_ADS_SPEED : PLAYER_WALK_SPEED) * puddleSlow * perkSpeedMult;
       const targetVelX = (forwardVec.x * forwardIn + rightVec.x * strafeIn) * baseSpeed;
       const targetVelZ = (forwardVec.z * forwardIn + rightVec.z * strafeIn) * baseSpeed;
       const accel = inputLen > 0.05 ? 10.5 : 13.0;
@@ -2174,7 +2212,8 @@ export class FpsGame {
     this.camera.rotation.x = this.playerPitch;
     this.camera.updateMatrixWorld();
 
-    // True CoD Zombies delayed health regeneration (3.5s delay after hit; 2.4s with Vitamin-Jug)
+    // True CoD Zombies delayed health regeneration (2.6s delay after hit; 1.9s with Vitamin-Jug)
+    this.hitInvulnTimer = Math.max(0, this.hitInvulnTimer - dt);
     this.reviveInvulnTimer = Math.max(0, this.reviveInvulnTimer - dt);
     this.timeSinceDamage += dt;
     if (this.isDowned) {
@@ -2216,9 +2255,9 @@ export class FpsGame {
         return;
       }
     } else {
-      const regenDelay = this.ownedPerks.has('vitaminJug') ? 2.4 : 3.5;
+      const regenDelay = this.ownedPerks.has('vitaminJug') ? REGEN_DELAY_JUG : REGEN_DELAY_BASE;
       if (this.timeSinceDamage >= regenDelay && this.hp < this.maxHp) {
-        const regenRate = this.ownedPerks.has('vitaminJug') ? 16.0 : 11.0;
+        const regenRate = this.ownedPerks.has('vitaminJug') ? REGEN_RATE_JUG : REGEN_RATE_BASE;
         this.hp = Math.min(this.maxHp, this.hp + regenRate * dt);
       }
     }
@@ -2284,7 +2323,7 @@ export class FpsGame {
           );
           const pool = sorted.slice(0, Math.min(3, sorted.length));
           const chosen = pool[Math.floor(Math.random() * pool.length)];
-          const hpScale = (1 + (this.round - 1) * 0.16) * DIFFICULTY_CFG[this.difficulty].hpMult;
+          const hpScale = (1 + (this.round - 1) * 0.16) * DIFFICULTY_BALANCE[this.difficulty].germHpMult;
           this.enemies.spawn(nextId, chosen.outsidePos, hpScale, chosen);
         }
         this.spawnTimer = Math.max(0.58, 1.45 - (this.round - 1) * 0.1);
@@ -2385,7 +2424,7 @@ export class FpsGame {
       this.activeDecoy?.landed ? this.activeDecoy.pos : null,
       this.clinic.unlockedRooms,
       this.clinic.getFloorHeightAt,
-      this.isDailyShift('fluSeason') ? 1.3 : 1.0,
+      DIFFICULTY_BALANCE[this.difficulty].germSpeedMult * (this.isDailyShift('fluSeason') ? 1.3 : 1.0),
     );
     this.dustPoints.rotation.y = this.elapsed * 0.015;
 
@@ -2815,7 +2854,7 @@ export class FpsGame {
         g.bossSecondaryTimer -= dt;
         if (g.bossSecondaryTimer <= 0 && this.enemies.enemies.length < 22) {
           g.bossSecondaryTimer = 11.0;
-          const hpScale = (1 + (this.round - 1) * 0.14) * DIFFICULTY_CFG[this.difficulty].hpMult;
+          const hpScale = (1 + (this.round - 1) * 0.14) * DIFFICULTY_BALANCE[this.difficulty].germHpMult;
           for (const ang of [-1.2, 1.2]) {
             const sx = g.position.x + Math.cos(ang) * 1.1;
             const sz = g.position.z + Math.sin(ang) * 1.1;

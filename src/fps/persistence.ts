@@ -98,7 +98,7 @@ function defaultPrefs(): FpsPrefs {
     difficulty: 'urgent',
     ultraQuality: !isTouch,
     sensitivity: 1.0,
-    autoFireEnabled: false,
+    autoFireEnabled: isTouch,
     aimAssistEnabled: true,
     muted: false,
     hapticsEnabled: true,
