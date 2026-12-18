@@ -8,6 +8,7 @@ import {
 } from './textures';
 import type { AmmoModId } from './ammoMods';
 import { getPapCamoSpec } from './aaaMaterials';
+import { getTacticalLaserSpec } from './tacticalFx';
 
 export interface WeaponState {
   id: string;
@@ -64,11 +65,19 @@ export class WeaponViewModel {
   private readonly muzzleLight = new THREE.PointLight(0x7dd3fc, 0, 6.5, 1.8);
   private readonly muzzleSprite: THREE.Sprite;
   private readonly muzzleSpriteMat: THREE.SpriteMaterial;
+  private readonly laserGroup = new THREE.Group();
+  private readonly laserBeam: THREE.Mesh;
+  private readonly laserBeamMat: THREE.MeshBasicMaterial;
+  private readonly laserLensMat: THREE.MeshStandardMaterial;
+  private readonly ejectionPortAnchor = new THREE.Object3D();
   private readonly bottleLabelTex = createBottleLabelTexture();
   private readonly watchFaceTex = createWatchFaceTexture();
   private readonly pressureGaugeTex = createPressureGaugeTexture();
   private currentId = '';
   private currentTier = -1;
+  private currentAmmoMod: AmmoModId | undefined = undefined;
+  private laserEnabled = true;
+  private laserBaseOpacity = 0.28;
 
   private activeTrigger: THREE.Object3D | null = null;
   private activeDrum: THREE.Object3D | null = null;
@@ -114,13 +123,77 @@ export class WeaponViewModel {
     this.muzzleSprite.scale.set(0.24, 0.24, 1);
     this.swayGroup.add(this.muzzleSprite);
 
+    // Tactical rail laser sight module + additive laser beam (Wave 16)
+    const laserBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.022, 0.02, 0.068),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.32, metalness: 0.78 }),
+    );
+    this.laserGroup.add(laserBody);
+
+    this.laserLensMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x22c55e,
+      emissiveIntensity: 2.2,
+      roughness: 0.15,
+      metalness: 0.2,
+    });
+    const laserLens = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 10), this.laserLensMat);
+    laserLens.rotation.x = Math.PI / 2;
+    laserLens.position.set(0, 0, -0.036);
+    this.laserGroup.add(laserLens);
+
+    this.laserBeamMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const beamGeo = new THREE.CylinderGeometry(0.0021, 0.0021, 6.5, 6, 1, true);
+    beamGeo.rotateX(Math.PI / 2);
+    beamGeo.translate(0, 0, -3.286);
+    this.laserBeam = new THREE.Mesh(beamGeo, this.laserBeamMat);
+    this.laserGroup.add(this.laserBeam);
+
+    this.laserGroup.position.set(0.044, 0.044, -0.26);
+    this.swayGroup.add(this.laserGroup);
+
+    // Right-side cartridge/capsule ejection port anchor
+    this.ejectionPortAnchor.position.set(0.055, 0.04, -0.22);
+    this.swayGroup.add(this.ejectionPortAnchor);
+
     this.setWeapon('squirtBottle', 0);
   }
 
-  public setWeapon(id: string, tier: number): void {
-    if (this.currentId === id && this.currentTier === tier) return;
+  public setAmmoMod(ammoMod?: AmmoModId): void {
+    if (this.currentAmmoMod === ammoMod) return;
+    this.currentAmmoMod = ammoMod;
+    this.applyTacticalLaserSpec();
+  }
+
+  private applyTacticalLaserSpec(): void {
+    const spec = getTacticalLaserSpec(this.currentId, Math.max(0, this.currentTier), this.currentAmmoMod);
+    this.laserEnabled = spec.enabled;
+    this.laserBaseOpacity = spec.beamOpacity;
+    this.laserGroup.visible = spec.enabled;
+    this.laserLensMat.color.setHex(spec.colorHex);
+    this.laserLensMat.emissive.setHex(spec.colorHex);
+    this.laserBeamMat.color.setHex(spec.colorHex);
+    this.laserBeamMat.opacity = spec.beamOpacity;
+    const radiusScale = spec.beamRadius / 0.0021;
+    this.laserBeam.scale.set(radiusScale, radiusScale, 1);
+  }
+
+  public setWeapon(id: string, tier: number, ammoMod?: AmmoModId): void {
+    if (this.currentId === id && this.currentTier === tier) {
+      if (ammoMod !== this.currentAmmoMod) {
+        this.setAmmoMod(ammoMod);
+      }
+      return;
+    }
     this.currentId = id;
     this.currentTier = tier;
+    this.currentAmmoMod = ammoMod;
     this.equipBlend = 1.0; // smooth raise-from-hip animation
     this.activeTrigger = null;
     this.activeDrum = null;
@@ -161,6 +234,9 @@ export class WeaponViewModel {
             : -0.39;
     this.muzzleSprite.position.set(0, 0.05, muzzleZ);
     this.muzzleLight.position.set(0, 0.05, muzzleZ - 0.12);
+    this.laserGroup.position.set(0.044, 0.046, muzzleZ + 0.14);
+    this.ejectionPortAnchor.position.set(0.055, 0.042, muzzleZ + 0.2);
+    this.applyTacticalLaserSpec();
   }
 
   public triggerRecoil(id: string): void {
@@ -360,10 +436,28 @@ export class WeaponViewModel {
       sprintYaw - this.swayX * 1.8 + slashYaw + inspYaw + slideYaw,
       sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll + inspRoll + slideRoll,
     );
+
+    // Tactical laser beam visibility & ADS intensity polish
+    const laserActive =
+      this.laserEnabled &&
+      this.reloadBlend < 0.15 &&
+      this.meleeSlashTimer <= 0 &&
+      this.inspectTimer <= 0 &&
+      this.equipBlend < 0.35;
+    this.laserBeam.visible = laserActive;
+    if (laserActive) {
+      const adsBoost = 1 + this.adsBlend * 0.38;
+      this.laserBeamMat.opacity = Math.min(0.6, this.laserBaseOpacity * adsBoost);
+    }
   }
 
   public getMuzzleWorldPosition(target = new THREE.Vector3()): THREE.Vector3 {
     this.muzzleSprite.getWorldPosition(target);
+    return target;
+  }
+
+  public getEjectionPortWorldPosition(target = new THREE.Vector3()): THREE.Vector3 {
+    this.ejectionPortAnchor.getWorldPosition(target);
     return target;
   }
 

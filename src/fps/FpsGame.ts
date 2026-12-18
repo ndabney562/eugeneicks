@@ -69,6 +69,7 @@ import {
 } from './balanceConfig';
 import { projectWaypointToScreen, separateOverlappingWaypoints, type ProjectedWaypoint, type WaypointKind } from './waypoints';
 import { AMMO_MOD_COST, AMMO_MODS, nextAmmoMod, shouldProcShockChain, type AmmoModId } from './ammoMods';
+import { getSpentShellSpec } from './tacticalFx';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
@@ -518,7 +519,10 @@ export class FpsGame {
       },
       setAmmoMod: (mod: AmmoModId) => {
         const w = this.weapons[this.activeWeaponIdx];
-        if (w) w.ammoMod = mod;
+        if (w) {
+          w.ammoMod = mod;
+          this.viewModel.setAmmoMod(mod);
+        }
       },
       getState: () => ({
         mode: this.mode,
@@ -668,7 +672,7 @@ export class FpsGame {
 
   private syncViewModel(): void {
     const w = this.weapons[this.activeWeaponIdx];
-    if (w) this.viewModel.setWeapon(w.id, w.tier);
+    if (w) this.viewModel.setWeapon(w.id, w.tier, w.ammoMod);
   }
 
   private persistPrefs(): void {
@@ -1372,6 +1376,7 @@ export class FpsGame {
       if (!active) return;
       const nextId = nextAmmoMod(active.ammoMod);
       active.ammoMod = nextId;
+      this.viewModel.setAmmoMod(nextId);
       const meta = AMMO_MODS[nextId];
       fpsAudio.playAmmoModProc(nextId);
       fpsHaptics.success();
@@ -1551,6 +1556,13 @@ export class FpsGame {
 
     const muzzle = this.viewModel.getMuzzleWorldPosition();
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const shellSpec = getSpentShellSpec(w.id, w.tier);
+    if (shellSpec) {
+      const rightDir = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).normalize();
+      const ejectOrigin = this.viewModel.getEjectionPortWorldPosition();
+      const ejectFloorY = this.clinic.getFloorHeightAt(ejectOrigin.x, ejectOrigin.z);
+      this.particles.spawnSpentShell(ejectOrigin, rightDir, forward, shellSpec, ejectFloorY);
+    }
     const rangeM = Math.max(10, def.range * PX_TO_M * 2.3);
     const clipRayToWall = (maxR: number, impactCol: number): THREE.Vector3 => {
       const horizLen = Math.hypot(forward.x, forward.z);

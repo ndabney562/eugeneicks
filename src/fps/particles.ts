@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createSoftParticleTexture } from './textures';
 import type { AmmoModId } from './ammoMods';
+import type { SpentShellSpec } from './tacticalFx';
 
 interface SprayParticle {
   mesh: THREE.Sprite;
@@ -68,6 +69,23 @@ interface MicrobeGib {
   bounced: boolean;
 }
 
+interface SpentShell {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  floorY: number;
+  bounced: boolean;
+}
+
+interface WallDecal {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  baseOpacity: number;
+}
+
 function createSplatterTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -122,6 +140,7 @@ export class FpsParticles {
   private readonly splatterTex: THREE.CanvasTexture;
   private readonly splatterGeo: THREE.PlaneGeometry;
   private readonly gibGeo: THREE.IcosahedronGeometry;
+  private readonly shellGeo: THREE.CylinderGeometry;
   private readonly particles: SprayParticle[] = [];
   private readonly beams: BeamEffect[] = [];
   public readonly puddles: FloorPuddle[] = [];
@@ -129,10 +148,14 @@ export class FpsParticles {
   private readonly rings: ShockwaveRing[] = [];
   private readonly splatters: FloorSplatter[] = [];
   private readonly gibs: MicrobeGib[] = [];
+  private readonly shells: SpentShell[] = [];
+  private readonly wallDecals: WallDecal[] = [];
   private readonly flashLights: Array<{ light: THREE.PointLight; life: number; maxLife: number; baseIntensity: number }> = [];
   private readonly maxParticles: number;
   private readonly maxSplatters: number;
   private readonly maxGibs: number;
+  private readonly maxShells: number;
+  private readonly maxWallDecals: number;
 
   constructor(scene: THREE.Scene, ultraQuality: boolean) {
     this.scene = scene;
@@ -140,9 +163,12 @@ export class FpsParticles {
     this.splatterTex = createSplatterTexture();
     this.splatterGeo = new THREE.PlaneGeometry(1, 1);
     this.gibGeo = new THREE.IcosahedronGeometry(0.085, 0);
+    this.shellGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
     this.maxParticles = ultraQuality ? 260 : 130;
     this.maxSplatters = ultraQuality ? 32 : 18;
     this.maxGibs = ultraQuality ? 48 : 22;
+    this.maxShells = ultraQuality ? 36 : 16;
+    this.maxWallDecals = ultraQuality ? 28 : 14;
   }
 
   /** Burst spinning glossy bioluminescent organic pathogen gibs on germ elimination. */
@@ -180,11 +206,94 @@ export class FpsParticles {
     }
   }
 
-  /** Tactile rebounding wall-impact mist & spark droplets when a shot hits a wall or closed door. */
+  /** Eject a spinning spent metallic/pressurized cartridge from the right-side weapon port (Wave 16). */
+  public spawnSpentShell(
+    origin: THREE.Vector3,
+    rightDir: THREE.Vector3,
+    forwardDir: THREE.Vector3,
+    spec: SpentShellSpec,
+    floorY = 0,
+  ): void {
+    if (this.shells.length >= this.maxShells) {
+      const oldest = this.shells.shift()!;
+      this.scene.remove(oldest.mesh);
+      (oldest.mesh.material as THREE.Material).dispose();
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      color: spec.colorHex,
+      emissive: spec.emissiveHex,
+      emissiveIntensity: spec.emissiveHex ? 0.55 : 0,
+      metalness: spec.metalness,
+      roughness: spec.roughness,
+    });
+    const mesh = new THREE.Mesh(this.shellGeo, mat);
+    mesh.scale.set(spec.radius, spec.length, spec.radius);
+    mesh.position.copy(origin);
+    mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    this.scene.add(mesh);
+
+    const vel = rightDir
+      .clone()
+      .multiplyScalar(1.35 + Math.random() * 0.65)
+      .addScaledVector(forwardDir, 0.25 + (Math.random() - 0.5) * 0.4);
+    vel.y = 1.25 + Math.random() * 0.65;
+
+    this.shells.push({
+      mesh,
+      vel,
+      rotVel: new THREE.Vector3(
+        (Math.random() - 0.5) * 26,
+        (Math.random() - 0.5) * 22,
+        (Math.random() - 0.5) * 26,
+      ),
+      life: 0,
+      maxLife: 1.5,
+      floorY,
+      bounced: false,
+    });
+  }
+
+  /** Tactile rebounding wall-impact mist, spark droplets, and persistent chemical impact decal. */
   public spawnWallImpact(pos: THREE.Vector3, normal: THREE.Vector3, colorHex: number): void {
     const offset = pos.clone().addScaledVector(normal, 0.04);
     this.spawnSpray(offset, normal, colorHex, 5, 3.8, 0.85, 0.12);
     this.spawnSpray(offset, normal, 0xffffff, 1, 0.5, 0.1, 0.18);
+
+    // Persistent fading wall chemical/scorch impact decal oriented flush to the wall normal
+    if (this.wallDecals.length >= this.maxWallDecals) {
+      const oldest = this.wallDecals.shift()!;
+      this.scene.remove(oldest.mesh);
+      (oldest.mesh.material as THREE.Material).dispose();
+    }
+    const baseOpacity = 0.52;
+    const mat = new THREE.MeshStandardMaterial({
+      map: this.splatterTex,
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.35,
+      roughness: 0.3,
+      metalness: 0.05,
+      transparent: true,
+      opacity: baseOpacity,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const decal = new THREE.Mesh(this.splatterGeo, mat);
+    const nNorm = normal.clone().normalize();
+    decal.position.copy(pos).addScaledVector(nNorm, 0.016);
+    decal.lookAt(decal.position.clone().add(nNorm));
+    decal.rotateZ(Math.random() * Math.PI * 2);
+    const sc = 0.22 + Math.random() * 0.12;
+    decal.scale.set(sc, sc, 1);
+    this.scene.add(decal);
+
+    this.wallDecals.push({
+      mesh: decal,
+      life: 0,
+      maxLife: 5.5,
+      baseOpacity,
+    });
   }
 
   /** Pooled organic translucent floor splatter decal left behind on germ elimination. */
@@ -550,6 +659,53 @@ export class FpsParticles {
       gib.mesh.scale.setScalar(fadeScale);
     }
 
+    // Update ejected spent shells / mist cartridges
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const sh = this.shells[i];
+      sh.life += dt;
+      if (sh.life >= sh.maxLife) {
+        this.scene.remove(sh.mesh);
+        (sh.mesh.material as THREE.Material).dispose();
+        this.shells.splice(i, 1);
+        continue;
+      }
+      sh.vel.y -= 13.8 * dt;
+      sh.mesh.position.addScaledVector(sh.vel, dt);
+      sh.mesh.rotation.x += sh.rotVel.x * dt;
+      sh.mesh.rotation.y += sh.rotVel.y * dt;
+      sh.mesh.rotation.z += sh.rotVel.z * dt;
+      const floorClamp = sh.floorY + 0.015;
+      if (sh.mesh.position.y <= floorClamp) {
+        sh.mesh.position.y = floorClamp;
+        if (!sh.bounced) {
+          sh.bounced = true;
+          sh.vel.y = Math.abs(sh.vel.y) * 0.36;
+          sh.vel.x *= 0.45;
+          sh.vel.z *= 0.45;
+          sh.rotVel.multiplyScalar(0.4);
+        } else {
+          sh.vel.set(0, 0, 0);
+          sh.rotVel.set(0, 0, 0);
+        }
+      }
+    }
+
+    // Update persistent wall impact decals
+    for (let i = this.wallDecals.length - 1; i >= 0; i--) {
+      const wd = this.wallDecals[i];
+      wd.life += dt;
+      if (wd.life >= wd.maxLife) {
+        this.scene.remove(wd.mesh);
+        (wd.mesh.material as THREE.Material).dispose();
+        this.wallDecals.splice(i, 1);
+        continue;
+      }
+      const remaining = wd.maxLife - wd.life;
+      if (remaining < 1.5) {
+        (wd.mesh.material as THREE.MeshStandardMaterial).opacity = (remaining / 1.5) * wd.baseOpacity;
+      }
+    }
+
     // Update lobbed projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -602,6 +758,18 @@ export class FpsParticles {
       (gib.mesh.material as THREE.Material).dispose();
     }
     this.gibs.length = 0;
+
+    for (const sh of this.shells) {
+      this.scene.remove(sh.mesh);
+      (sh.mesh.material as THREE.Material).dispose();
+    }
+    this.shells.length = 0;
+
+    for (const wd of this.wallDecals) {
+      this.scene.remove(wd.mesh);
+      (wd.mesh.material as THREE.Material).dispose();
+    }
+    this.wallDecals.length = 0;
 
     for (const proj of this.projectiles) {
       this.scene.remove(proj.mesh);
