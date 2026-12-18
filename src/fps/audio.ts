@@ -830,6 +830,63 @@ class FpsAudio {
     });
   }
 
+  /** Ascending harmonic chime for rapid multi-kill medals. */
+  public playMedalChime(tier: number): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const base = 523.25 * Math.pow(1.12, Math.min(4, Math.max(0, tier - 2)));
+    [base, base * 1.25, base * 1.5].forEach((freq, i) => {
+      const t = now + i * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  /** Crisp mechanical tactical flashlight switch click. */
+  public playFlashlightClick(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1600, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.025);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
+  /** Subtle dual lub-dub low-HP heartbeat pulse. */
+  public playHeartbeat(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.22].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 58 : 48, t);
+      osc.frequency.exponentialRampToValueAtTime(32, t + 0.14);
+      g.gain.setValueAtTime(idx === 0 ? 0.2 : 0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    });
+  }
+
   /** Adaptive procedural Web Audio step-sequenced clinic tension / swarm / boss score. */
   public updateMusic(dt: number, state: 'off' | 'clinic' | 'swarm' | 'boss'): void {
     if (state !== this.musicState) {

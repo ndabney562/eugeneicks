@@ -147,6 +147,10 @@ export class FpsGame {
   private readonly flashlight: THREE.SpotLight;
   private triageZone: { mesh: THREE.Mesh; pos: THREE.Vector3; holdTime: number; durationLeft: number } | null = null;
   private ownedArmory = new Set<ArmoryUpgradeId>();
+  private multiKillCount = 0;
+  private multiKillTimer = 0;
+  private flashlightOn = true;
+  private heartbeatTimer = 0;
 
   // Input state
   private readonly keys = new Set<string>();
@@ -380,6 +384,11 @@ export class FpsGame {
     this.eeSwitchesFlipped = 0;
     this.eeCompleted = false;
     this.clearTriageZone();
+    this.multiKillCount = 0;
+    this.multiKillTimer = 0;
+    this.flashlightOn = true;
+    this.flashlight.visible = true;
+    this.heartbeatTimer = 0;
     this.meleeCooldown = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
@@ -618,6 +627,11 @@ export class FpsGame {
     this.betweenRoundTimer = 0;
 
     this.clearTriageZone();
+    this.multiKillCount = 0;
+    this.multiKillTimer = 0;
+    this.flashlightOn = true;
+    this.flashlight.visible = true;
+    this.heartbeatTimer = 0;
     if (roundNum >= 3 && roundNum % 3 === 0 && !isBoss) {
       this.spawnTriageZone();
     }
@@ -651,6 +665,12 @@ export class FpsGame {
       if (e.code === 'KeyG') this.tryThrowDecoy();
       if (e.code === 'KeyV') this.tryMeleeWipe();
       if (e.code === 'KeyI') this.viewModel.triggerInspect();
+      if (e.code === 'KeyT') {
+        this.flashlightOn = !this.flashlightOn;
+        this.flashlight.visible = this.flashlightOn;
+        fpsAudio.playFlashlightClick();
+        this.hud.pushFeed(this.flashlightOn ? 'FLASHLIGHT ON' : 'FLASHLIGHT OFF', 'mint');
+      }
       if (e.code === 'KeyM') this.hud.toggleMinimap();
       if (e.code === 'KeyQ') this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length);
       if (e.code.startsWith('Digit')) {
@@ -1413,6 +1433,21 @@ export class FpsGame {
     this.streakTimer = 4.2;
     this.fovPunch = Math.min(4.5, this.fovPunch + (wasMelee ? 2.4 : 1.4));
 
+    this.multiKillCount++;
+    this.multiKillTimer = 2.8;
+    if (this.multiKillCount >= 2) {
+      const medal = this.multiKillCount === 2
+        ? { label: 'DOUBLE STERILIZE', bonus: 50 }
+        : this.multiKillCount === 3
+          ? { label: 'TRIPLE CLEAN', bonus: 100 }
+          : this.multiKillCount === 4
+            ? { label: 'QUAD QUARANTINE', bonus: 150 }
+            : { label: 'CODE BLUE RAMPAGE', bonus: 250 };
+      this.score += medal.bonus;
+      fpsAudio.playMedalChime(this.multiKillCount);
+      this.hud.pushFeed(`${medal.label} +${medal.bonus} PTS`, 'gold');
+    }
+
     const doubleMult = (this.doubleCopaysTimer > 0 ? 2 : 1) * (this.isDailyShift('fluSeason') ? 1.25 : 1);
     const baseKillCopays = germ.def.boss ? 250 : wasMelee ? 130 : wasHeadshot ? 100 : 60;
     const earnedCopays = Math.round(baseKillCopays * doubleMult);
@@ -1825,6 +1860,19 @@ export class FpsGame {
     if (this.streak > 0) {
       this.streakTimer -= dt;
       if (this.streakTimer <= 0) this.streak = 0;
+    }
+    if (this.multiKillTimer > 0) {
+      this.multiKillTimer -= dt;
+      if (this.multiKillTimer <= 0) this.multiKillCount = 0;
+    }
+    if (this.hp > 0 && this.hp < 35) {
+      this.heartbeatTimer -= dt;
+      if (this.heartbeatTimer <= 0) {
+        fpsAudio.playHeartbeat();
+        this.heartbeatTimer = 0.95;
+      }
+    } else {
+      this.heartbeatTimer = 0;
     }
 
     // Weapon recharge / reload / fire
@@ -2436,6 +2484,11 @@ export class FpsGame {
       tz.holdTime += dt;
       if (tz.holdTime >= 10) {
         this.clearTriageZone();
+    this.multiKillCount = 0;
+    this.multiKillTimer = 0;
+    this.flashlightOn = true;
+    this.flashlight.visible = true;
+    this.heartbeatTimer = 0;
         this.copays += 300;
         this.score += 500;
         awardCmeCredits(5);
@@ -2448,6 +2501,11 @@ export class FpsGame {
     }
     if (tz.durationLeft <= 0) {
       this.clearTriageZone();
+    this.multiKillCount = 0;
+    this.multiKillTimer = 0;
+    this.flashlightOn = true;
+    this.flashlight.visible = true;
+    this.heartbeatTimer = 0;
     }
   }
 

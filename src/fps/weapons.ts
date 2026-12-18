@@ -33,6 +33,7 @@ const PACK_A_PUNCH_NAMES: Record<string, [string, string, string]> = {
   uvWand: ['UV-C WAND', 'UV-C LANCE', 'SOLAR STERILIZER'],
   gelLauncher: ['GEL LAUNCHER', 'CRYO-GEL MORTAR', 'PURELL SINGULARITY'],
   defib: ['DEFIB PADDLES', 'CODE BLUE ARC', 'ZEUS PADDLES'],
+  peroxideFoamer: ['PEROXIDE FOAMER', 'OXYGEN FOAM LANCE', 'HYDROGEN TSUNAMI'],
   ionizer9000: ['IONIZER 9000', 'IONIZER 9000-MK2', 'IONIZER 9000-X'],
 };
 
@@ -65,6 +66,7 @@ export class WeaponViewModel {
   private activePaddleLeft: THREE.Object3D | null = null;
   private activePaddleRight: THREE.Object3D | null = null;
   private activePlasmaCoils: THREE.Object3D[] = [];
+  private papGlowMats: THREE.MeshStandardMaterial[] = [];
 
   private drumTargetRot = 0;
   private pumpKick = 0;
@@ -115,6 +117,7 @@ export class WeaponViewModel {
     this.activePaddleLeft = null;
     this.activePaddleRight = null;
     this.activePlasmaCoils = [];
+    this.papGlowMats = [];
     this.drumTargetRot = 0;
     this.pumpKick = 0;
     this.paddleClap = 0;
@@ -125,6 +128,14 @@ export class WeaponViewModel {
 
     const mesh = this.buildWeaponMesh(id, tier);
     this.modelHolder.add(mesh);
+    if (tier >= 2) {
+      mesh.traverse((obj) => {
+        const m = (obj as THREE.Mesh).material;
+        if (m instanceof THREE.MeshStandardMaterial && m.emissiveIntensity > 0) {
+          this.papGlowMats.push(m);
+        }
+      });
+    }
 
     const def = getEffectiveEquipment(id, tier);
     const fxCol = tier >= 2 ? 0xe879f9 : def.color;
@@ -235,6 +246,14 @@ export class WeaponViewModel {
     if (this.inspectTimer > 0) {
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       if (isAds || isReloading || this.muzzleFlash > 0.2) this.inspectTimer = 0;
+    }
+    if (this.papGlowMats.length > 0) {
+      const pulse = 0.8 + Math.sin(this.bobTime * 1.1) * 0.35;
+      const hue = 0.82 + Math.sin(this.bobTime * 0.45) * 0.1;
+      for (const mat of this.papGlowMats) {
+        mat.emissive.setHSL(hue, 0.9, 0.55);
+        mat.emissiveIntensity = pulse;
+      }
     }
 
     const freq = isSprinting ? 11.0 : 7.2;
