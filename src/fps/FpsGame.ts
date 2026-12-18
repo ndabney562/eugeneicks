@@ -40,6 +40,16 @@ import {
   type DailyShiftId,
   fpsHaptics,
 } from './persistence';
+import {
+  computeShiftCmeCredits,
+  EXFIL_DURATION_SEC,
+  EXFIL_GERM_POOL,
+  isExfilRoundEligible,
+  LAST_STAND_BLEEDOUT_SEC,
+  MAX_SELF_REVIVES,
+  SELF_REVIVE_COST,
+  stepLastStand,
+} from './wave10Rules';
 import { hasNativeHost, postNativeMessage } from '../core/platform';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
@@ -200,6 +210,20 @@ export class FpsGame {
   private multiKillTimer = 0;
   private flashlightOn = true;
   private heartbeatTimer = 0;
+
+  // Wave 10: Last Stand Self-Revive, Ambulance Bay Exfil & Movement Juice
+  private selfRevives = 1;
+  private isDowned = false;
+  private bleedoutTimer = 0;
+  private reviveProgress = 0;
+  private reviveInvulnTimer = 0;
+  private touchReviving = false;
+  private exfilActive = false;
+  private exfilTimer = 0;
+  private exfilTriggeredRound = 0;
+  private cameraRoll = 0;
+  private wasGrounded = true;
+  private landDip = 0;
 
   // Input state
   private readonly keys = new Set<string>();
@@ -368,6 +392,45 @@ export class FpsGame {
     if (hasNativeHost()) postNativeMessage({ type: 'ready' });
 
     this.lastFrameTime = performance.now();
+    (window as unknown as { __fpsDebug?: unknown }).__fpsDebug = {
+      teleport: (x: number, z: number, yaw?: number, pitch?: number) => {
+        const fy = this.clinic.getFloorHeightAt(x, z);
+        this.playerPos.set(x, fy + PLAYER_EYE_HEIGHT, z);
+        if (typeof yaw === 'number') this.playerYaw = yaw;
+        if (typeof pitch === 'number') this.playerPitch = pitch;
+      },
+      triggerLastStand: () => {
+        if (this.mode !== 'playing') return;
+        this.selfRevives = Math.max(1, this.selfRevives);
+        this.isDowned = false;
+        this.reviveInvulnTimer = 0;
+        this.hp = 10;
+        this.applyPlayerDamage(500, 'Overwhelmed by germs.', false);
+      },
+      triggerExfil: () => {
+        if (this.mode !== 'playing') return;
+        this.round = Math.max(5, Math.ceil(this.round / 5) * 5);
+        this.exfilTriggeredRound = 0;
+        this.exfilActive = false;
+        this.activateExfil();
+      },
+      spawnPowerUp: (kind: PowerUpKind, x: number, z: number) => {
+        const fy = this.clinic.getFloorHeightAt(x, z);
+        return this.powerups.spawnDrop(kind, new THREE.Vector3(x, fy, z));
+      },
+      getState: () => ({
+        mode: this.mode,
+        round: this.round,
+        hp: this.hp,
+        isDowned: this.isDowned,
+        selfRevives: this.selfRevives,
+        bleedoutTimer: this.bleedoutTimer,
+        reviveProgress: this.reviveProgress,
+        exfilActive: this.exfilActive,
+        exfilTimer: this.exfilTimer,
+        playerPos: { x: this.playerPos.x, y: this.playerPos.y, z: this.playerPos.z },
+      }),
+    };
     this.loop();
   }
 
@@ -447,6 +510,18 @@ export class FpsGame {
     this.flashlightOn = true;
     this.flashlight.visible = true;
     this.heartbeatTimer = 0;
+    this.selfRevives = 1;
+    this.isDowned = false;
+    this.bleedoutTimer = 0;
+    this.reviveProgress = 0;
+    this.reviveInvulnTimer = 0;
+    this.touchReviving = false;
+    this.exfilActive = false;
+    this.exfilTimer = 0;
+    this.exfilTriggeredRound = 0;
+    this.cameraRoll = 0;
+    this.wasGrounded = true;
+    this.landDip = 0;
     this.meleeCooldown = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
@@ -523,6 +598,7 @@ export class FpsGame {
       activeWeaponIdx: this.activeWeaponIdx,
       ownedPerks: Array.from(this.ownedPerks),
       unlockedRooms: Array.from(this.unlockedRooms),
+      selfRevives: this.selfRevives,
       savedAt: Date.now(),
     });
   }
@@ -563,6 +639,7 @@ export class FpsGame {
     this.bestStreak = cp.bestStreak;
     this.maxHp = cp.maxHp;
     this.hp = Math.min(this.maxHp, Math.max(30, cp.hp));
+    if (typeof cp.selfRevives === 'number') this.selfRevives = cp.selfRevives;
     this.weapons = cp.weapons.map((w) => ({ ...w }));
     this.activeWeaponIdx = Math.min(this.weapons.length - 1, Math.max(0, cp.activeWeaponIdx));
     for (const perk of cp.ownedPerks) {
@@ -789,20 +866,27 @@ export class FpsGame {
     });
   }
 
-  private handleTouchAction(act: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee' | 'crouch'): void {
+  private handleTouchAction(act: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'interactEnd' | 'purge' | 'swap' | 'decoy' | 'melee' | 'crouch'): void {
     fpsAudio.unlock();
     if (act === 'fireStart') this.isFiring = true;
     else if (act === 'fireEnd') this.isFiring = false;
     else if (act === 'adsToggle') {
+      if (this.isDowned) return;
       this.isAds = !this.isAds;
       if (this.isAds) this.adsSnapTimer = 0.2;
     } else if (act === 'reload') this.startReload();
-    else if (act === 'interact') this.tryInteract();
+    else if (act === 'interact') {
+      if (this.isDowned) this.touchReviving = true;
+      else this.tryInteract();
+    } else if (act === 'interactEnd') {
+      this.touchReviving = false;
+    }
     else if (act === 'purge') this.trySinusPurge();
     else if (act === 'decoy') this.tryThrowDecoy();
-    else if (act === 'melee') this.tryMeleeWipe();
-    else if (act === 'swap') this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length);
+    else if (act === 'melee') { if (!this.isDowned) this.tryMeleeWipe(); }
+    else if (act === 'swap') { if (!this.isDowned) this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length); }
     else if (act === 'crouch') {
+      if (this.isDowned) return;
       if (this.touchMove.sprinting && -this.touchMove.y > 0.2 && this.grounded && this.slideCooldown <= 0 && this.slideTimer <= 0 && !this.isAds) {
         this.touchSlideQueued = true;
         this.touchCrouching = false;
@@ -934,12 +1018,14 @@ export class FpsGame {
   }
 
   private getNearestInteractable(): Interactable | null {
+    if (this.isDowned) return null;
     let best: Interactable | null = null;
     let bestDist = Infinity;
     for (const inter of this.clinic.interactables) {
       if ((inter.kind === 'door' || inter.kind === 'perk' || inter.kind === 'powerSwitch' || inter.kind === 'eeSwitch') && inter.used) continue;
       if (inter.kind === 'perk' && inter.perkId && this.ownedPerks.has(inter.perkId)) continue;
       if (inter.kind === 'barricade' && inter.barricade && inter.barricade.planks >= inter.barricade.maxPlanks) continue;
+      if (inter.kind === 'exfilRadio' && (!isExfilRoundEligible(this.round, this.exfilActive) || this.exfilTriggeredRound === this.round)) continue;
       const d = this.playerPos.distanceTo(inter.position);
       if (d <= inter.radius && d < bestDist) {
         best = inter;
@@ -971,6 +1057,15 @@ export class FpsGame {
     }
     if (inter.kind === 'scribeStation' && this.scribeDrone) {
       return { label: `SCRIBE DRONE ACTIVE (${Math.ceil(this.scribeDrone.timer)}s)`, cost: 0 };
+    }
+    if (inter.kind === 'exfilRadio') {
+      return { label: `CALL AMBULANCE EXFIL (RD ${this.round})`, cost: 0 };
+    }
+    if (inter.kind === 'epiStation') {
+      if (this.selfRevives >= MAX_SELF_REVIVES) {
+        return { label: `EPI-REVIVE FULL (${this.selfRevives}/${MAX_SELF_REVIVES})`, cost: 0 };
+      }
+      return { label: inter.label, cost: SELF_REVIVE_COST };
     }
     if (inter.kind === 'wallBuy' && inter.weaponId) {
       const owned = this.weapons.find((w) => w.id === inter.weaponId);
@@ -1086,6 +1181,17 @@ export class FpsGame {
       return;
     }
 
+    if (inter.kind === 'exfilRadio') {
+      if (!isExfilRoundEligible(this.round, this.exfilActive) || this.exfilTriggeredRound === this.round) return;
+      this.activateExfil();
+      return;
+    }
+
+    if (inter.kind === 'epiStation' && this.selfRevives >= MAX_SELF_REVIVES) {
+      this.hud.pushFeed(`EPI-REVIVE FULL (${MAX_SELF_REVIVES}/${MAX_SELF_REVIVES})`, 'mint');
+      return;
+    }
+
     const display = this.getInteractDisplay(inter);
     if (!display) {
       this.hud.pushFeed('ALREADY PRESCRIPTION STRENGTH', 'gold');
@@ -1116,6 +1222,15 @@ export class FpsGame {
       fpsHaptics.success();
       this.hud.showBanner('AI SCRIBE DRONE', 'AUTO-SANITIZING HOSTILES FOR 45s', 2.4);
       this.hud.pushFeed('DEPLOYED AI SCRIBE DRONE', 'mint');
+      return;
+    }
+
+    if (inter.kind === 'epiStation') {
+      this.selfRevives = Math.min(MAX_SELF_REVIVES, this.selfRevives + 1);
+      fpsAudio.playPowerUp(false);
+      fpsHaptics.success();
+      this.hud.showBanner('EPI-REVIVE ACQUIRED', `SELF-REVIVES: ${this.selfRevives}/${MAX_SELF_REVIVES}`, 2.2);
+      this.hud.pushFeed(`EPI-REVIVE +1 (${this.selfRevives}/${MAX_SELF_REVIVES})`, 'mint');
       return;
     }
 
@@ -1656,8 +1771,69 @@ export class FpsGame {
     return Math.atan2(rightDot, forwardDot);
   }
 
+  private activateExfil(): void {
+    this.exfilActive = true;
+    this.exfilTimer = EXFIL_DURATION_SEC;
+    this.exfilTriggeredRound = this.round;
+    if (!this.unlockedRooms.has('ambulanceBay')) {
+      this.unlockedRooms.add('ambulanceBay');
+      this.clinic.unlockRoom('ambulanceBay');
+    }
+    this.clinic.setExfilBeaconActive(true);
+    const extraCount = 8 + Math.min(8, this.round);
+    for (let i = 0; i < extraCount; i++) {
+      this.pendingSpawns.push(EXFIL_GERM_POOL[i % EXFIL_GERM_POOL.length]);
+    }
+    fpsAudio.playExfilRadio();
+    fpsHaptics.success();
+    this.hud.showBanner('AMBULANCE EXFIL ACTIVE', 'CLEAR HOSTILES & REACH AMBULANCE BAY!', 3.2);
+    this.hud.pushFeed('EMS DISPATCHED — REACH AMBULANCE BAY!', 'gold');
+  }
+
+  private finishShift(exfilSuccess: boolean): void {
+    this.mode = 'gameover';
+    this.isFiring = false;
+    this.isAds = false;
+    this.isDowned = false;
+    this.touchReviving = false;
+    this.exfilActive = false;
+    this.clinic.setExfilBeaconActive(false);
+    fpsAudio.setAmbienceActive(false);
+    fpsAudio.updateMusic(0, 'off');
+    clearShiftCheckpoint();
+    const cmeEarned = computeShiftCmeCredits(this.round, this.kills, exfilSuccess);
+    const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak, cmeEarned, exfilSuccess);
+    if (hasNativeHost()) {
+      postNativeMessage({
+        type: 'fpsGameOver',
+        round: this.round,
+        score: this.score,
+        kills: this.kills,
+        cmeEarned,
+        totalCme: rec.stats.cmeCredits,
+        difficulty: this.difficulty,
+      });
+    }
+    if (document.pointerLockElement) document.exitPointerLock();
+    const summaryNote = exfilSuccess
+      ? `Cleanly extracted from EugeneLand Urgent Care after Round ${this.round}!`
+      : this.lastDeathNote;
+    this.hud.showGameOver(summaryNote, this.round, this.kills, this.score, this.bestStreak, {
+      isNewBestScore: rec.isNewBestScore,
+      isNewBestRound: rec.isNewBestRound,
+      bestRound: rec.stats.bestRound,
+      bestScore: rec.stats.bestScore,
+      cmeEarned,
+      totalCme: rec.stats.cmeCredits,
+      difficulty: this.difficulty,
+      palName: PAL_NAMES[this.palId] ?? 'Eugene',
+      mode: this.isDailyShift('fluSeason') ? 'fluSeason' : 'standard',
+      exfilSuccess,
+    });
+  }
+
   private applyPlayerDamage(dmg: number, note: string, isSneeze: boolean, fromPos?: THREE.Vector3): void {
-    if (this.mode !== 'playing') return;
+    if (this.mode !== 'playing' || this.reviveInvulnTimer > 0 || this.isDowned) return;
     const scaledDmg = dmg * DIFFICULTY_CFG[this.difficulty].dmgMult;
     this.hp = Math.max(0, this.hp - scaledDmg);
     this.timeSinceDamage = 0;
@@ -1670,44 +1846,32 @@ export class FpsGame {
     fpsHaptics.heavy();
 
     if (this.hp <= 0) {
-      this.mode = 'gameover';
-      this.isFiring = false;
-      this.isAds = false;
-      fpsAudio.setAmbienceActive(false);
-      fpsAudio.updateMusic(0, 'off');
-      clearShiftCheckpoint();
-      const cmeEarned = Math.max(1, this.round * 2 + Math.floor(this.kills / 10));
-      const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak, cmeEarned);
-      if (hasNativeHost()) {
-        postNativeMessage({
-          type: 'fpsGameOver',
-          round: this.round,
-          score: this.score,
-          kills: this.kills,
-          cmeEarned,
-          totalCme: rec.stats.cmeCredits,
-          difficulty: this.difficulty,
-        });
+      if (this.selfRevives > 0) {
+        this.isDowned = true;
+        this.bleedoutTimer = LAST_STAND_BLEEDOUT_SEC;
+        this.reviveProgress = 0;
+        this.touchReviving = false;
+        this.hp = 1;
+        this.slideTimer = 0;
+        this.isCrouching = false;
+        this.isAds = false;
+        this.isFiring = false;
+        if (this.activeWeaponIdx !== 0 && this.weapons.length > 0) {
+          this.swapWeapon(0);
+        }
+        fpsAudio.playDowned();
+        this.hud.showBanner('LAST STAND', 'HOLD [E] / REVIVE TO INJECT EPI-PEN!', 3.0);
+        this.hud.pushFeed('DOWNED! HOLD [E] FOR EPI-REVIVE!', 'crimson');
+        return;
       }
-      if (document.pointerLockElement) document.exitPointerLock();
-      this.hud.showGameOver(this.lastDeathNote, this.round, this.kills, this.score, this.bestStreak, {
-        isNewBestScore: rec.isNewBestScore,
-        isNewBestRound: rec.isNewBestRound,
-        bestRound: rec.stats.bestRound,
-        bestScore: rec.stats.bestScore,
-        cmeEarned,
-        totalCme: rec.stats.cmeCredits,
-        difficulty: this.difficulty,
-        palName: PAL_NAMES[this.palId] ?? 'Eugene',
-        mode: this.isDailyShift('fluSeason') ? 'fluSeason' : 'standard',
-      });
+      this.finishShift(false);
     }
   }
 
-  private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean; crouch: boolean } {
+  private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean; crouch: boolean; interactHeld: boolean } {
     const pads = navigator.getGamepads?.();
     const gp = pads?.[0];
-    if (!gp) return { moveX: 0, moveZ: 0, sprint: false, crouch: false };
+    if (!gp) return { moveX: 0, moveZ: 0, sprint: false, crouch: false, interactHeld: false };
 
     const dead = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
     const lx = dead(gp.axes[0] ?? 0);
@@ -1717,10 +1881,17 @@ export class FpsGame {
 
     if (rx !== 0 || ry !== 0) this.applyLookDelta(rx * dt * 850, ry * dt * 650);
     this.isFiring = (gp.buttons[7]?.value ?? 0) > 0.3 || this.isFiring;
-    this.isAds = (gp.buttons[6]?.value ?? 0) > 0.3;
-    if (gp.buttons[2]?.pressed) this.tryInteract();
+    this.isAds = !this.isDowned && (gp.buttons[6]?.value ?? 0) > 0.3;
+    const interactHeld = Boolean(gp.buttons[2]?.pressed);
+    if (interactHeld && !this.isDowned) this.tryInteract();
     if (gp.buttons[5]?.pressed) this.trySinusPurge();
-    return { moveX: lx, moveZ: ly, sprint: Boolean(gp.buttons[10]?.pressed), crouch: Boolean(gp.buttons[1]?.pressed) };
+    return {
+      moveX: lx,
+      moveZ: ly,
+      sprint: Boolean(gp.buttons[10]?.pressed),
+      crouch: Boolean(gp.buttons[1]?.pressed),
+      interactHeld,
+    };
   }
 
   private handlePowerUpCollected(kind: PowerUpKind, pos: THREE.Vector3): void {
@@ -1849,12 +2020,13 @@ export class FpsGame {
       strafeIn /= inputLen;
     }
 
-    const crouchHeld = this.keys.has('KeyC') || this.keys.has('ControlLeft') || gp.crouch || this.touchCrouching;
-    const crouchJustPressed = (crouchHeld && !this.crouchKeyLatch) || this.touchSlideQueued;
+    const crouchHeld = !this.isDowned && (this.keys.has('KeyC') || this.keys.has('ControlLeft') || gp.crouch || this.touchCrouching);
+    const crouchJustPressed = !this.isDowned && ((crouchHeld && !this.crouchKeyLatch) || this.touchSlideQueued);
     this.crouchKeyLatch = crouchHeld;
     this.touchSlideQueued = false;
 
-    const wantsSprintInput = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
+    const wantsSprintInput = !this.isDowned
+      && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
       && forwardIn > 0.2 && !this.isAds;
     const forwardVec = new THREE.Vector3(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
     const rightVec = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
@@ -1899,7 +2071,14 @@ export class FpsGame {
 
     const palSprintMult = this.palId === 'kaya' ? 1.14 : 1.0;
     const perkSpeedMult = this.ownedPerks.has('speedScrub') ? 1.16 : 1.0;
-    if (this.slideTimer > 0) {
+    if (this.isDowned) {
+      const crawlSpeed = 1.25 * puddleSlow;
+      const targetVelX = (forwardVec.x * forwardIn + rightVec.x * strafeIn) * crawlSpeed;
+      const targetVelZ = (forwardVec.z * forwardIn + rightVec.z * strafeIn) * crawlSpeed;
+      const blend = 1 - Math.exp(-10.0 * dt);
+      this.playerVelXZ.x += (targetVelX - this.playerVelXZ.x) * blend;
+      this.playerVelXZ.y += (targetVelZ - this.playerVelXZ.y) * blend;
+    } else if (this.slideTimer > 0) {
       const slideProgress = 1 - this.slideTimer / 0.58;
       const slideSpeed = THREE.MathUtils.lerp(8.1, 3.2, slideProgress) * puddleSlow;
       this.playerVelXZ.set(this.slideDir.x * slideSpeed, this.slideDir.y * slideSpeed);
@@ -1916,13 +2095,15 @@ export class FpsGame {
     this.playerPos.z += this.playerVelXZ.y * dt;
 
     const jumpVel = this.isDailyShift('fullMoon') ? 4.9 * 1.35 : 4.9;
-    if (this.keys.has('Space') && this.grounded) {
+    if (!this.isDowned && this.keys.has('Space') && this.grounded) {
       this.playerVelY = jumpVel;
       this.grounded = false;
       this.slideTimer = 0;
       this.isCrouching = false;
       this.touchCrouching = false;
     }
+    const prevVelY = this.playerVelY;
+    this.wasGrounded = this.grounded;
     this.playerVelY -= 16.5 * dt;
     this.playerPos.y += this.playerVelY * dt;
 
@@ -1937,11 +2118,19 @@ export class FpsGame {
       this.playerPos.y = eyeFloor;
       this.playerVelY = 0;
       this.grounded = true;
+      if (!this.wasGrounded && prevVelY < -2.2) {
+        const intensity = Math.min(1.5, Math.abs(prevVelY) / 7.5);
+        this.landDip = Math.min(0.2, Math.abs(prevVelY) * 0.025);
+        fpsAudio.playLandThud(intensity);
+      }
     }
+    this.landDip = Math.max(0, this.landDip - dt * 1.6);
 
-    const targetCrouchDrop = this.slideTimer > 0 ? 0.68 : this.isCrouching ? 0.48 : 0;
+    const targetCrouchDrop = this.isDowned ? 1.05 : this.slideTimer > 0 ? 0.68 : this.isCrouching ? 0.48 : 0;
     this.crouchBlend = THREE.MathUtils.lerp(this.crouchBlend, targetCrouchDrop, Math.min(1, dt * 14));
     this.slideViewBlend = THREE.MathUtils.lerp(this.slideViewBlend, this.slideTimer > 0 ? 1 : 0, Math.min(1, dt * 14));
+    const targetRoll = this.isDowned ? 0.18 : this.slideTimer > 0 ? -0.045 : 0;
+    this.cameraRoll = THREE.MathUtils.lerp(this.cameraRoll, targetRoll, Math.min(1, dt * 10));
 
     fpsAudio.updateListener(this.playerPos, this.playerYaw, this.playerPitch);
     const horizSpeed = this.playerVelXZ.length();
@@ -1986,11 +2175,52 @@ export class FpsGame {
     this.camera.updateMatrixWorld();
 
     // True CoD Zombies delayed health regeneration (3.5s delay after hit; 2.4s with Vitamin-Jug)
+    this.reviveInvulnTimer = Math.max(0, this.reviveInvulnTimer - dt);
     this.timeSinceDamage += dt;
-    const regenDelay = this.ownedPerks.has('vitaminJug') ? 2.4 : 3.5;
-    if (this.timeSinceDamage >= regenDelay && this.hp < this.maxHp) {
-      const regenRate = this.ownedPerks.has('vitaminJug') ? 16.0 : 11.0;
-      this.hp = Math.min(this.maxHp, this.hp + regenRate * dt);
+    if (this.isDowned) {
+      this.damageFlash = Math.max(0.42, this.damageFlash);
+      const holdingRevive = this.keys.has('KeyE') || this.touchReviving || gp.interactHeld;
+      const step = stepLastStand(
+        { bleedoutLeft: this.bleedoutTimer, reviveProgress: this.reviveProgress },
+        dt,
+        holdingRevive,
+      );
+      this.bleedoutTimer = step.bleedoutLeft;
+      this.reviveProgress = step.reviveProgress;
+      if (step.outcome === 'revived') {
+        this.selfRevives = Math.max(0, this.selfRevives - 1);
+        this.isDowned = false;
+        this.touchReviving = false;
+        this.hp = Math.round(this.maxHp * 0.65);
+        this.reviveInvulnTimer = 3.0;
+        this.damageFlash = 0;
+        fpsAudio.playSelfRevive();
+        fpsHaptics.success();
+        this.particles.spawnShockwave(this.playerPos, 0x10b981, 5.0, 0.45);
+        for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+          const g = this.enemies.enemies[i];
+          if (!g.alive) continue;
+          const dist = g.position.distanceTo(this.playerPos);
+          if (dist < 4.5) {
+            const away = g.position.clone().sub(this.playerPos).setY(0);
+            if (away.lengthSq() > 0.0001) away.normalize();
+            else away.set(0, 0, 1);
+            const res = this.enemies.damageGerm(g, 85, 'purge', away, 260, true, this.elapsed, false);
+            if (res.killed) this.handleGermKilled(g, false);
+          }
+        }
+        this.hud.showBanner('EPI-REVIVE COMPLETE', `${this.selfRevives} SELF-REVIVE(S) LEFT • 3s SHIELD`, 2.4);
+        this.hud.pushFeed('EPI-REVIVE SUCCESSFUL!', 'mint');
+      } else if (step.outcome === 'bledOut') {
+        this.finishShift(false);
+        return;
+      }
+    } else {
+      const regenDelay = this.ownedPerks.has('vitaminJug') ? 2.4 : 3.5;
+      if (this.timeSinceDamage >= regenDelay && this.hp < this.maxHp) {
+        const regenRate = this.ownedPerks.has('vitaminJug') ? 16.0 : 11.0;
+        this.hp = Math.min(this.maxHp, this.hp + regenRate * dt);
+      }
     }
 
     if (this.streak > 0) {
@@ -2059,7 +2289,7 @@ export class FpsGame {
         }
         this.spawnTimer = Math.max(0.58, 1.45 - (this.round - 1) * 0.1);
       }
-    } else if (this.enemies.enemies.length === 0) {
+    } else if (!this.exfilActive && this.enemies.enemies.length === 0) {
       if (this.betweenRoundTimer <= 0) {
         this.betweenRoundTimer = 4.0;
         fpsHaptics.success();
@@ -2110,7 +2340,7 @@ export class FpsGame {
     }
 
     const activeBoss = this.enemies.enemies.find((e) => e.alive && e.def.boss) ?? null;
-    fpsAudio.updateMusic(dt, activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic');
+    fpsAudio.updateMusic(dt, this.exfilActive ? 'exfil' : activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic');
     this.clinic.update(dt, this.elapsed, Boolean(activeBoss), this.isSwarmRound);
     this.powerups.update(dt, this.elapsed, this.playerPos, (kind, pos) => this.handlePowerUpCollected(kind, pos));
     this.particles.update(dt, (p) => this.handleProjectileImpact(p), this.clinic.getFloorHeightAt);
@@ -2119,6 +2349,29 @@ export class FpsGame {
     this.updateScribeDrone(dt);
     this.updateBossMechanics(dt);
     this.updateTriageZone(dt);
+
+    let exfilHud: { timeLeft: number; germsLeft: number; inZone: boolean } | null = null;
+    if (this.exfilActive) {
+      this.exfilTimer = Math.max(0, this.exfilTimer - dt);
+      const germsLeft = this.enemies.enemies.filter((g) => g.alive).length + this.pendingSpawns.length;
+      const dxEx = this.playerPos.x - this.clinic.exfilExtractPos.x;
+      const dzEx = this.playerPos.z - this.clinic.exfilExtractPos.z;
+      const inZone = Math.hypot(dxEx, dzEx) <= 4.2 && this.playerPos.y < 2.2;
+      exfilHud = { timeLeft: this.exfilTimer, germsLeft, inZone };
+      if (germsLeft === 0 && inZone) {
+        fpsAudio.playPowerUp(false);
+        fpsHaptics.success();
+        this.finishShift(true);
+        return;
+      }
+      if (this.exfilTimer <= 0) {
+        this.exfilActive = false;
+        this.clinic.setExfilBeaconActive(false);
+        this.hud.showBanner('EXFIL MISSED', 'HOLD OUT UNTIL THE NEXT EXFIL WINDOW!', 2.6);
+        this.hud.pushFeed('AMBULANCE EXFIL WINDOW CLOSED', 'crimson');
+        exfilHud = null;
+      }
+    }
 
     this.enemies.update(
       dt,
@@ -2148,10 +2401,11 @@ export class FpsGame {
     const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.18;
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.18;
 
-    this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y - this.crouchBlend + shakeY, this.playerPos.z);
+    this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y - this.crouchBlend - this.landDip + shakeY, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.playerYaw;
     this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick, -1.25, 1.25);
+    this.camera.rotation.z = this.cameraRoll;
 
     const reloadProg = this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0;
     this.viewModel.update(dt, inputLen, isSprinting, this.isAds, this.isReloading, reloadProg, this.slideViewBlend);
@@ -2222,6 +2476,15 @@ export class FpsGame {
       difficulty: this.difficulty,
       palName: PAL_NAMES[this.palId] ?? 'Eugene',
       decoyCount: this.decoyCount,
+      selfRevives: this.selfRevives,
+      lastStand: this.isDowned
+        ? {
+            bleedoutLeft: this.bleedoutTimer,
+            bleedoutMax: LAST_STAND_BLEEDOUT_SEC,
+            reviveProgress: this.reviveProgress,
+          }
+        : null,
+      exfil: exfilHud,
       minimap: {
         playerX: this.playerPos.x,
         playerZ: this.playerPos.z,
@@ -2684,6 +2947,7 @@ export class FpsGame {
 
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
+    delete (window as unknown as { __fpsDebug?: unknown }).__fpsDebug;
     fpsAudio.dispose();
     this.hud.dispose();
     this.renderer.dispose();

@@ -48,6 +48,7 @@ export interface FpsCareerStats {
   totalShifts: number;
   cmeCredits: number;
   armoryUpgrades: ArmoryUpgradeId[];
+  exfilsCompleted?: number;
 }
 
 export interface FpsPrefs {
@@ -75,6 +76,7 @@ export interface FpsShiftCheckpoint {
   activeWeaponIdx: number;
   ownedPerks: PerkId[];
   unlockedRooms: string[];
+  selfRevives?: number;
   savedAt: number;
 }
 
@@ -86,6 +88,7 @@ const DEFAULT_STATS: FpsCareerStats = {
   totalShifts: 0,
   cmeCredits: 0,
   armoryUpgrades: [],
+  exfilsCompleted: 0,
 };
 
 function defaultPrefs(): FpsPrefs {
@@ -131,6 +134,7 @@ export function recordShiftStats(
   kills: number,
   bestStreak: number,
   cmeEarned = 0,
+  exfilSuccess = false,
 ): { stats: FpsCareerStats; isNewBestScore: boolean; isNewBestRound: boolean; cmeEarned: number } {
   const prev = loadCareerStats();
   const isNewBestScore = score > 0 && score > prev.bestScore;
@@ -143,6 +147,7 @@ export function recordShiftStats(
     totalShifts: prev.totalShifts + 1,
     cmeCredits: (prev.cmeCredits ?? 0) + cmeEarned,
     armoryUpgrades: prev.armoryUpgrades ?? [],
+    exfilsCompleted: (prev.exfilsCompleted ?? 0) + (exfilSuccess ? 1 : 0),
   };
   writeJson(STATS_KEY, next);
   return { stats: next, isNewBestScore, isNewBestRound, cmeEarned };

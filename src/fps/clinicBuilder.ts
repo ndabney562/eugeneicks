@@ -55,7 +55,9 @@ export type InteractKind =
   | 'powerSwitch'
   | 'trap'
   | 'eeSwitch'
-  | 'scribeStation';
+  | 'scribeStation'
+  | 'exfilRadio'
+  | 'epiStation';
 
 export interface ClinicTrap {
   id: string;
@@ -143,6 +145,8 @@ export interface BuiltClinic {
   rooms: ClinicRoomZone[];
   unlockedRooms: Set<string>;
   playerSpawn: THREE.Vector3;
+  exfilExtractPos: THREE.Vector3;
+  setExfilBeaconActive: (active: boolean) => void;
   isPowerOn: () => boolean;
   setPowerOn: (on: boolean) => void;
   activateTrap: (trapId: string) => boolean;
@@ -1585,6 +1589,110 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   addEasterEggSwitch(group, interactables, 3, 32.0, 27.62, Math.PI, darkMetalMat);
   addScribeDroneDock(group, colliders, interactables, 10.8, 16.7, steelMat, darkMetalMat);
 
+  // Emergency Dispatch Radio (Waiting Room south-east counter) for Ambulance Exfil on Round 5, 10, ...
+  const exfilRadioGroup = new THREE.Group();
+  exfilRadioGroup.position.set(12.6, 1.05, 25.2);
+  const radioPedestal = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.05, 0.42), darkMetalMat);
+  radioPedestal.position.y = -0.525;
+  const radioBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 0.26), steelMat);
+  radioBody.position.y = 0.11;
+  const radioGrille = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.12, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 }),
+  );
+  radioGrille.position.set(0, 0.11, -0.135);
+  const radioAnt = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.42, 6), darkMetalMat);
+  radioAnt.position.set(0.14, 0.36, 0.06);
+  const radioLedMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 2.0 });
+  const radioLed = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), radioLedMat);
+  radioLed.position.set(-0.12, 0.16, -0.135);
+  const radioSignTex = createSignTexture('EMS EXFIL RADIO', 'RD 5 / 10 / 15', '#06281e', '#a7f3d0', '#10b981');
+  const radioSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.44, 0.18),
+    new THREE.MeshStandardMaterial({ map: radioSignTex, emissive: 0x10b981, emissiveMap: radioSignTex, emissiveIntensity: 0.85, side: THREE.DoubleSide }),
+  );
+  radioSign.position.set(0, 0.32, 0);
+  exfilRadioGroup.add(radioPedestal, radioBody, radioGrille, radioAnt, radioLed, radioSign);
+  group.add(exfilRadioGroup);
+  interactables.push({
+    id: 'exfil_radio',
+    kind: 'exfilRadio',
+    position: new THREE.Vector3(12.6, 1.1, 25.2),
+    radius: 2.3,
+    label: 'CALL AMBULANCE EXFIL',
+    cost: 0,
+    mesh: exfilRadioGroup,
+  });
+
+  // Epi-Revive Dispenser Cabinet (Central Lab) for Last Stand Self-Revive refills
+  const epiGroup = new THREE.Group();
+  epiGroup.position.set(14.2, 1.2, 14.8);
+  const epiPedestal = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.36), steelMat);
+  epiPedestal.position.y = -0.6;
+  const epiBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.56, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 }),
+  );
+  epiBox.position.y = 0.28;
+  const epiVisor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.22, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 1.5, transparent: true, opacity: 0.85 }),
+  );
+  epiVisor.position.set(0, 0.32, 0.12);
+  const epiSignTex = createSignTexture('EPI-REVIVE', 'SELF-REVIVE $750', '#06281e', '#ecfdf5', '#34d399');
+  const epiSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.44, 0.18),
+    new THREE.MeshStandardMaterial({ map: epiSignTex, emissive: 0x10b981, emissiveMap: epiSignTex, emissiveIntensity: 0.9, side: THREE.DoubleSide }),
+  );
+  epiSign.position.set(0, 0.68, 0);
+  epiGroup.add(epiPedestal, epiBox, epiVisor, epiSign);
+  group.add(epiGroup);
+  interactables.push({
+    id: 'epi_station',
+    kind: 'epiStation',
+    position: new THREE.Vector3(14.2, 1.2, 14.8),
+    radius: 2.2,
+    label: 'EPI-REVIVE SYRINGE',
+    cost: 750,
+    mesh: epiGroup,
+  });
+
+  // Ambulance Bay Extraction Beacon (hidden until Exfil is called)
+  const exfilExtractPos = new THREE.Vector3(5.6, 0, 32.0);
+  const exfilBeaconGroup = new THREE.Group();
+  exfilBeaconGroup.position.copy(exfilExtractPos);
+  exfilBeaconGroup.visible = false;
+  const exfilRingMat = new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const exfilRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.1, 36), exfilRingMat);
+  exfilRing.rotation.x = -Math.PI / 2;
+  exfilRing.position.y = 0.05;
+  const exfilPillarMat = new THREE.MeshBasicMaterial({
+    color: 0x34d399,
+    map: lightShaftTex,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const exfilPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.35, 11, 16, 1, true), exfilPillarMat);
+  exfilPillar.position.y = 5.5;
+  const exfilLight = new THREE.PointLight(0x10b981, 2.2, 10, 2);
+  exfilLight.position.y = 1.6;
+  exfilBeaconGroup.add(exfilRing, exfilPillar, exfilLight);
+  group.add(exfilBeaconGroup);
+
+  const setExfilBeaconActive = (active: boolean): void => {
+    exfilBeaconGroup.visible = active;
+  };
+
   scene.add(group);
 
   const unlockRoom = (roomId: string): void => {
@@ -1653,6 +1761,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
   const resetSystems = (): void => {
     setPowerOn(false);
+    setExfilBeaconActive(false);
     for (const t of traps) {
       t.activeTimer = 0;
       t.cooldownTimer = 0;
@@ -1759,6 +1868,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     ambRedMat.emissiveIntensity = flash ? 3.2 : 0.25;
     ambBlueMat.emissiveIntensity = flash ? 0.25 : 3.2;
 
+    if (exfilBeaconGroup.visible) {
+      const exPulse = 1 + Math.sin(elapsed * 6.5) * 0.08;
+      exfilRing.scale.set(exPulse, exPulse, 1);
+      exfilPillarMat.opacity = 0.36 + Math.sin(elapsed * 8.2) * 0.12;
+      exfilLight.intensity = 2.0 + Math.sin(elapsed * 7.5) * 0.6;
+    }
+
     const strobe = 0.6 + 2.6 * Math.abs(Math.sin(elapsed * 4.5));
     for (const bm of emergencyBulbMats) {
       if (!powerOn) {
@@ -1820,6 +1936,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     rooms: ROOM_ZONES,
     unlockedRooms,
     playerSpawn: new THREE.Vector3(7.6, PLAYER_EYE_HEIGHT, 23.2),
+    exfilExtractPos,
+    setExfilBeaconActive,
     isPowerOn: () => powerOn,
     setPowerOn,
     activateTrap,
