@@ -11,9 +11,9 @@ test('opening the Locker while the menu art is still loading loads it once, with
     await route.continue();
   });
   await page.goto('./?god&seed=123');
-  await page.waitForFunction(() => window.game?.scene.isActive('Title'));
+  await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
   await page.evaluate(() => window.game.scene.getScene('Title').scene.start('Locker'));
-  await page.waitForFunction(() => window.game?.scene.isActive('Locker'));
+  await page.waitForFunction(() => window.game?.scene?.isActive('Locker'));
   await page.waitForFunction(() => window.game.textures.exists('menu-sprites') && window.game.textures.exists('menu-bgs'));
   // Let any second copy finish, so an error from it would show up
   await page.waitForTimeout(2500);

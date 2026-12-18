@@ -60,7 +60,7 @@ test('Tatiana rejects trainee assignments', async ({ page }) => {
 
 test('Tatiana can be distracted and reactivated with in-character banners', async ({ page }) => {
   await start(page, '?god&seed=123&doctor=eugene&scribe=alexandra&distract=alexandra');
-  await page.waitForFunction(() => !!window.game?.scene.getScene('Hud')?.banner?.text);
+  await page.waitForFunction(() => !!window.game?.scene?.getScene('Hud')?.banner?.text);
 
   const status = await page.evaluate(() => {
     const game = window.game.scene.getScene('Game');

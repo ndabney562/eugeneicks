@@ -41,7 +41,7 @@ export const test = base.extend<{ cleanRuntime: void }>({
 export { expect };
 
 export async function active(page: Page, scene: string) {
-  await page.waitForFunction((key) => window.game?.scene.isActive(key), scene);
+  await page.waitForFunction((key) => window.game?.scene?.isActive(key), scene);
 }
 export async function boot(page: Page, query = '?god&seed=123') {
   await page.goto(`./${query}`);

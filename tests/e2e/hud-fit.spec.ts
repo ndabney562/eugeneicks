@@ -47,9 +47,9 @@ for (const screen of SCREENS) {
   test(`Locker cards on the ${screen.name}: name, stars, next upgrade and button don't overlap`, async ({ page }) => {
     await page.setViewportSize({ width: screen.width, height: screen.height });
     await page.goto('./?god&seed=123');
-    await page.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
     await page.evaluate(() => window.game.scene.getScene('Title').scene.start('Locker'));
-    await page.waitForFunction(() => window.game?.scene.isActive('Locker'));
+    await page.waitForFunction(() => window.game?.scene?.isActive('Locker'));
     await page.waitForTimeout(300);
     const overlaps = await page.evaluate(() => {
       const s = window.game.scene.getScene('Locker');

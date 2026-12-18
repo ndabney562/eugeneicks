@@ -2,7 +2,7 @@ import { test, expect, start } from '../helpers/game';
 
 test('Karim is drawn to an in-world distraction with marker, state, and HUD banner', async ({ page }) => {
   await start(page, '?god&seed=123&doctor=eugene&scribe=omar&distract=omar');
-  await page.waitForFunction(() => !!window.game?.scene.getScene('Hud')?.banner?.text);
+  await page.waitForFunction(() => !!window.game?.scene?.getScene('Hud')?.banner?.text);
 
   const status = await page.evaluate(() => {
     const game = window.game.scene.getScene('Game');
@@ -54,7 +54,7 @@ test('Walking close to a distracted helper reactivates them and shows reactivati
 
 test('Gerald is called to X-ray for patient imaging with HUD banner', async ({ page }) => {
   await start(page, '?god&seed=123&doctor=eugene&scribe=donald&imaging=donald');
-  await page.waitForFunction(() => !!window.game?.scene.getScene('Hud')?.banner?.text);
+  await page.waitForFunction(() => !!window.game?.scene?.getScene('Hud')?.banner?.text);
 
   const status = await page.evaluate(() => {
     const game = window.game.scene.getScene('Game');
