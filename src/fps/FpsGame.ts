@@ -66,6 +66,7 @@ import {
   type DifficultyId,
 } from './balanceConfig';
 import { projectWaypointToScreen, separateOverlappingWaypoints, type ProjectedWaypoint, type WaypointKind } from './waypoints';
+import { AMMO_MOD_COST, AMMO_MODS, nextAmmoMod, shouldProcShockChain, type AmmoModId } from './ammoMods';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
@@ -235,6 +236,8 @@ export class FpsGame {
   private isMouseDragging = false;
   private lastMouseX = 0;
   private lastMouseY = 0;
+  private shockHitCounter = 0;
+  private modAudioCooldown = 0;
 
   // Input state
   private readonly keys = new Set<string>();
@@ -432,6 +435,10 @@ export class FpsGame {
       showMedal: (title: string, sub: string, tone: 'gold' | 'mint' | 'crimson' | 'violet' = 'gold') => {
         this.hud.showMedal(title, sub, tone);
       },
+      setAmmoMod: (mod: AmmoModId) => {
+        const w = this.weapons[this.activeWeaponIdx];
+        if (w) w.ammoMod = mod;
+      },
       getState: () => ({
         mode: this.mode,
         round: this.round,
@@ -539,6 +546,8 @@ export class FpsGame {
     this.landDip = 0;
     this.hitInvulnTimer = 0;
     this.isMouseDragging = false;
+    this.shockHitCounter = 0;
+    this.modAudioCooldown = 0;
     this.meleeCooldown = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
@@ -1072,7 +1081,7 @@ export class FpsGame {
   }
 
   private requiresMainPower(kind: Interactable['kind']): boolean {
-    return kind === 'perk' || kind === 'compounder' || kind === 'trap' || kind === 'scribeStation' || kind === 'eeSwitch';
+    return kind === 'perk' || kind === 'compounder' || kind === 'trap' || kind === 'scribeStation' || kind === 'eeSwitch' || kind === 'chemBench';
   }
 
   private getInteractDisplay(inter: Interactable): { label: string; cost: number } | null {
@@ -1102,6 +1111,11 @@ export class FpsGame {
         return { label: `EPI-REVIVE FULL (${this.selfRevives}/${MAX_SELF_REVIVES})`, cost: 0 };
       }
       return { label: inter.label, cost: SELF_REVIVE_COST };
+    }
+    if (inter.kind === 'chemBench') {
+      const active = this.weapons[this.activeWeaponIdx];
+      const nextMod = AMMO_MODS[nextAmmoMod(active?.ammoMod)];
+      return { label: `APPLY ${nextMod.label}`, cost: AMMO_MOD_COST };
     }
     if (inter.kind === 'wallBuy' && inter.weaponId) {
       const owned = this.weapons.find((w) => w.id === inter.weaponId);
@@ -1270,6 +1284,19 @@ export class FpsGame {
       return;
     }
 
+    if (inter.kind === 'chemBench') {
+      const active = this.weapons[this.activeWeaponIdx];
+      if (!active) return;
+      const nextId = nextAmmoMod(active.ammoMod);
+      active.ammoMod = nextId;
+      const meta = AMMO_MODS[nextId];
+      fpsAudio.playAmmoModProc(nextId);
+      fpsHaptics.success();
+      this.hud.showBanner(`AMMO MOD: ${meta.label}`, meta.subtitle, 2.5);
+      this.hud.pushFeed(`EQUIPPED ${meta.label}`, 'mint');
+      return;
+    }
+
     // Wall-Buy Weapon or Half-Price Ammo Refill
     if (inter.kind === 'wallBuy' && inter.weaponId) {
       fpsAudio.playWallBuy();
@@ -1368,6 +1395,48 @@ export class FpsGame {
     }
   }
 
+  private applyAmmoModOnHit(mod: AmmoModId | undefined, germ: Germ3D, hitPos: THREE.Vector3): void {
+    if (!mod) return;
+    if (mod === 'cryo') {
+      germ.slowUntil = Math.max(germ.slowUntil, this.elapsed + 2.5);
+      germ.slowFactor = Math.min(germ.slowFactor, 0.65);
+      germ.cryoUntil = Math.max(germ.cryoUntil, this.elapsed + 2.5);
+      this.particles.spawnBurst(hitPos, 0x38bdf8, 6, 0.25);
+      if (this.modAudioCooldown <= 0) {
+        fpsAudio.playAmmoModProc('cryo');
+        this.modAudioCooldown = 0.25;
+      }
+    } else if (mod === 'burn') {
+      germ.burnUntil = Math.max(germ.burnUntil, this.elapsed + 3.0);
+      germ.burnDps = 14;
+      this.particles.spawnBurst(hitPos, 0xf59e0b, 6, 0.25);
+      if (this.modAudioCooldown <= 0) {
+        fpsAudio.playAmmoModProc('burn');
+        this.modAudioCooldown = 0.25;
+      }
+    } else if (mod === 'shock') {
+      this.shockHitCounter++;
+      if (!shouldProcShockChain(this.shockHitCounter)) return;
+      fpsAudio.playAmmoModProc('shock');
+      const originPt = new THREE.Vector3(germ.position.x, germ.position.y + germ.hitHeight * 0.58, germ.position.z);
+      let chained = 0;
+      for (let i = this.enemies.enemies.length - 1; i >= 0 && chained < 2; i--) {
+        const candidate = this.enemies.enemies[i];
+        if (!candidate.alive || candidate.uid === germ.uid) continue;
+        if (candidate.position.distanceTo(germ.position) <= 3.5) {
+          chained++;
+          const cPt = new THREE.Vector3(candidate.position.x, candidate.position.y + candidate.hitHeight * 0.58, candidate.position.z);
+          this.particles.spawnBeam(originPt, cPt, 0x22d3ee, 0.032, 0.16);
+          candidate.stunUntil = Math.max(candidate.stunUntil, this.elapsed + 0.6);
+          const dir = cPt.clone().sub(originPt).setY(0).normalize();
+          const res = this.enemies.damageGerm(candidate, 22, 'shock', dir, 60, true, this.elapsed, false);
+          this.onHitFeedback(res.killed, false, cPt, res.dealt, res.blocked);
+          if (res.killed) this.handleGermKilled(candidate, false);
+        }
+      }
+    }
+  }
+
   private getBossMult(germ: Germ3D, isCrit = false): number {
     if (this.instaKillTimer > 0) return germ.def.boss ? 3.0 : 999;
     const palBoss = this.palId === 'ken' && germ.def.boss ? 1.25 : 1.0;
@@ -1446,6 +1515,7 @@ export class FpsGame {
           const center = new THREE.Vector3(current.position.x, current.hitHeight * 0.58, current.position.z);
           this.particles.spawnBeam(prevPos, center, 0x38bdf8, 0.045, 0.18);
           this.particles.spawnBurst(center, 0x7dd3fc, 8, 0.35);
+          this.applyAmmoModOnHit(w.ammoMod, current, center);
           current.stunUntil = this.elapsed + 0.55;
           const res = this.enemies.damageGerm(
             current,
@@ -1520,6 +1590,7 @@ export class FpsGame {
             t.isCrit,
           );
           this.particles.spawnBurst(t.point, 0xf0abfc, 8, 0.3);
+          this.applyAmmoModOnHit(w.ammoMod, t.germ, t.point);
           this.onHitFeedback(res.killed, res.crit, t.point, res.dealt, res.blocked);
           if (res.killed) this.handleGermKilled(t.germ, res.crit);
         }
@@ -1548,6 +1619,7 @@ export class FpsGame {
           h.isCrit,
         );
         this.particles.spawnBurst(h.point, 0xc084fc, 6, 0.25);
+        this.applyAmmoModOnHit(w.ammoMod, h.germ, h.point);
         this.onHitFeedback(res.killed, res.crit, h.point, res.dealt, res.blocked);
         if (res.killed) this.handleGermKilled(h.germ, res.crit);
       }
@@ -1556,7 +1628,7 @@ export class FpsGame {
 
     // Pressurized Sprayers (Squirt Bottle, Bleach Soaker, Lysol Fogger) — punchy visible tracer + mist!
     const spreadRad = ((def.spreadDeg * Math.PI) / 180) * (this.isAds ? 0.5 : this.isCrouching ? 0.72 : 1.0);
-    const streamCol = w.tier >= 2 ? 0xe879f9 : w.tier === 1 ? 0x38bdf8 : def.color;
+    const streamCol = w.tier >= 2 ? 0xe879f9 : w.ammoMod ? AMMO_MODS[w.ammoMod].color : w.tier === 1 ? 0x38bdf8 : def.color;
     this.particles.spawnSpray(
       muzzle,
       forward,
@@ -1603,6 +1675,7 @@ export class FpsGame {
         }
       }
       this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : 8, 0.28);
+      if (!res.killed && h.germ.alive) this.applyAmmoModOnHit(w.ammoMod, h.germ, h.point);
       this.onHitFeedback(res.killed, res.crit, h.point, res.dealt, res.blocked);
       if (res.killed) this.handleGermKilled(h.germ, res.crit);
     }
@@ -2261,6 +2334,7 @@ export class FpsGame {
     this.camera.updateMatrixWorld();
 
     // True CoD Zombies delayed health regeneration (2.6s delay after hit; 1.9s with Vitamin-Jug)
+    this.modAudioCooldown = Math.max(0, this.modAudioCooldown - dt);
     this.hitInvulnTimer = Math.max(0, this.hitInvulnTimer - dt);
     this.reviveInvulnTimer = Math.max(0, this.reviveInvulnTimer - dt);
     this.timeSinceDamage += dt;
