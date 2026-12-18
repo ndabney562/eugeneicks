@@ -19,7 +19,7 @@ import { hasNativeHost, postNativeMessage } from '../core/platform';
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
   relAngle: number;
-  kind: 'germ' | 'boss' | 'crate' | 'door' | 'compounder' | 'perk' | 'powerup' | 'wallBuy' | 'barricade' | 'powerSwitch' | 'trap' | 'eeSwitch' | 'scribeStation';
+  kind: 'germ' | 'boss' | 'crate' | 'door' | 'compounder' | 'perk' | 'powerup' | 'wallBuy' | 'barricade' | 'powerSwitch' | 'trap' | 'eeSwitch' | 'scribeStation' | 'exfilRadio' | 'epiStation';
 }
 
 export interface HudSnapshot {
@@ -54,6 +54,9 @@ export interface HudSnapshot {
   decoyCount: number;
   isCrouching?: boolean;
   isSliding?: boolean;
+  selfRevives?: number;
+  lastStand?: { bleedoutLeft: number; bleedoutMax: number; reviveProgress: number } | null;
+  exfil?: { timeLeft: number; germsLeft: number; inZone: boolean } | null;
   minimap?: {
     playerX: number;
     playerZ: number;
@@ -82,7 +85,7 @@ export interface HudCallbacks {
   onHapticsToggle: () => boolean;
   onMuteToggle: () => boolean;
   onSelectWeapon: (idx: number) => void;
-  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee' | 'crouch') => void;
+  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'interactEnd' | 'purge' | 'swap' | 'decoy' | 'melee' | 'crouch') => void;
   onTouchMove: (dx: number, dy: number, sprinting: boolean) => void;
   onTouchLook: (dx: number, dy: number) => void;
 }
@@ -169,7 +172,14 @@ export class FpsHud {
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
+  private readonly goTitleEl: HTMLDivElement;
   private readonly goSummaryEl: HTMLDivElement;
+  private readonly lastStandWrap: HTMLDivElement;
+  private readonly bleedFillEl: HTMLDivElement;
+  private readonly reviveFillEl: HTMLDivElement;
+  private readonly lastStandTextEl: HTMLDivElement;
+  private readonly exfilPillEl: HTMLDivElement;
+  private readonly epiBadgeEl: HTMLSpanElement;
   private readonly goStatsEl: HTMLDivElement;
   private readonly goBestFooterEl: HTMLDivElement;
   private readonly goNameInput: HTMLInputElement;
@@ -242,6 +252,7 @@ export class FpsHud {
             <div class="hud-boss-name">CRYSTAL THE PRACTICE MANAGER</div>
             <div class="hud-boss-track"><div class="hud-boss-fill"></div></div>
           </div>
+          <div class="hud-exfil" hidden>EXFIL 0:60 • 0 HOSTILES</div>
         </div>
 
         <!-- Top-Right: Streak + Map + Pause -->
@@ -272,6 +283,13 @@ export class FpsHud {
         <div class="hud-hitmarker"></div>
         <div class="hud-dmg-nums"></div>
 
+        <!-- Last Stand Bleed-Out & Epi-Revive Bar -->
+        <div class="hud-laststand" hidden>
+          <div class="ls-title">LAST STAND — HOLD [E] TO EPI-REVIVE</div>
+          <div class="ls-track ls-bleed"><div class="ls-fill ls-bleed-fill"></div></div>
+          <div class="ls-track ls-revive"><div class="ls-fill ls-revive-fill"></div></div>
+        </div>
+
         <!-- Diegetic World Interact Prompt -->
         <div class="hud-interact" hidden></div>
 
@@ -288,6 +306,7 @@ export class FpsHud {
           </div>
           <div class="hud-vital-row">
             <span class="hud-pal-tag">EUGENE</span>
+            <span class="hud-epi-badge">+1 EPI</span>
             <div class="hud-hp-track">
               <div class="hud-hp-fill"></div>
               <span class="hud-hp-text">100</span>
@@ -536,7 +555,14 @@ export class FpsHud {
     this.mapBtn.classList.toggle('active', this.minimapVisible);
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
+    this.goTitleEl = this.root.querySelector('.go-title')!;
     this.goSummaryEl = this.root.querySelector('.go-note')!;
+    this.lastStandWrap = this.root.querySelector('.hud-laststand')!;
+    this.bleedFillEl = this.root.querySelector('.ls-bleed-fill')!;
+    this.reviveFillEl = this.root.querySelector('.ls-revive-fill')!;
+    this.lastStandTextEl = this.root.querySelector('.ls-title')!;
+    this.exfilPillEl = this.root.querySelector('.hud-exfil')!;
+    this.epiBadgeEl = this.root.querySelector('.hud-epi-badge')!;
     this.goStatsEl = this.root.querySelector('.go-stats')!;
     this.goBestFooterEl = this.root.querySelector('.go-best-footer')!;
     this.goNameInput = this.root.querySelector('#go-name-input')!;
@@ -944,6 +970,11 @@ export class FpsHud {
           else if (act === 'melee') this.callbacks.onTouchAction('melee');
           else if (act === 'crouch') this.callbacks.onTouchAction('crouch');
         });
+        if (act === 'interact') {
+          const endInteract = () => this.callbacks.onTouchAction('interactEnd');
+          el.addEventListener('pointerup', endInteract);
+          el.addEventListener('pointercancel', endInteract);
+        }
       }
     });
   }
@@ -975,8 +1006,12 @@ export class FpsHud {
       difficulty?: 'walkIn' | 'urgent' | 'trauma';
       palName?: string;
       mode?: 'standard' | 'fluSeason';
+      exfilSuccess?: boolean;
     },
   ): void {
+    const isVictory = Boolean(record?.exfilSuccess);
+    this.goTitleEl.textContent = isVictory ? 'EXFIL SUCCESSFUL' : 'SHIFT TERMINATED';
+    this.goTitleEl.classList.toggle('victory', isVictory);
     this.goSummaryEl.textContent = deathNote;
     const cmeEarned = record?.cmeEarned ?? 0;
     this.goStatsEl.innerHTML = `
@@ -1149,6 +1184,9 @@ export class FpsHud {
     this.hpFill.classList.toggle('low', hpPct < 35);
     this.hpText.textContent = String(Math.ceil(snap.hp));
     this.palTagEl.textContent = snap.palName.toUpperCase();
+    const epiCount = snap.selfRevives ?? 0;
+    this.epiBadgeEl.hidden = epiCount <= 0;
+    if (epiCount > 0) this.epiBadgeEl.textContent = `+${epiCount} EPI`;
     this.copaysEl.textContent = `$${snap.copays}`;
     this.scoreEl.textContent = `${snap.score.toLocaleString()} PTS`;
 
@@ -1208,17 +1246,49 @@ export class FpsHud {
       }
     }
 
-    // 6. Diegetic Interact Prompt + Contextual Touch USE
-    if (snap.interactPrompt) {
-      this.interactEl.hidden = false;
-      this.interactEl.className = `hud-interact ${snap.interactPrompt.canAfford ? 'ok' : 'no'}`;
-      const costHtml = snap.interactPrompt.cost > 0 ? ` <strong>$${snap.interactPrompt.cost}</strong>` : '';
-      this.interactEl.innerHTML = `<span class="ik-key">E</span> ${snap.interactPrompt.label}${costHtml}`;
-      this.touchUseBtn.hidden = false;
-      this.touchUseBtn.textContent = snap.interactPrompt.cost > 0 ? `$${snap.interactPrompt.cost}` : 'REPAIR';
-    } else {
+    // 6. Diegetic Interact Prompt + Contextual Touch USE + Last Stand Revive + Exfil Pill
+    if (snap.lastStand) {
+      this.lastStandWrap.hidden = false;
+      const pctBleed = Math.max(0, Math.min(100, (snap.lastStand.bleedoutLeft / Math.max(1, snap.lastStand.bleedoutMax)) * 100));
+      const pctRevive = Math.max(0, Math.min(100, snap.lastStand.reviveProgress * 100));
+      this.bleedFillEl.style.width = `${pctBleed}%`;
+      this.reviveFillEl.style.width = `${pctRevive}%`;
+      this.lastStandTextEl.textContent = pctRevive > 2
+        ? `INJECTING EPI-REVIVE ${Math.round(pctRevive)}%`
+        : isTouch
+          ? `LAST STAND (${snap.lastStand.bleedoutLeft.toFixed(1)}s) — HOLD REVIVE`
+          : `LAST STAND (${snap.lastStand.bleedoutLeft.toFixed(1)}s) — HOLD [E]`;
       this.interactEl.hidden = true;
-      this.touchUseBtn.hidden = true;
+      this.touchUseBtn.hidden = false;
+      this.touchUseBtn.classList.add('revive');
+      this.touchUseBtn.textContent = 'REVIVE';
+    } else {
+      this.lastStandWrap.hidden = true;
+      this.touchUseBtn.classList.remove('revive');
+      if (snap.interactPrompt) {
+        this.interactEl.hidden = false;
+        this.interactEl.className = `hud-interact ${snap.interactPrompt.canAfford ? 'ok' : 'no'}`;
+        const costHtml = snap.interactPrompt.cost > 0 ? ` <strong>$${snap.interactPrompt.cost}</strong>` : '';
+        this.interactEl.innerHTML = `<span class="ik-key">E</span> ${snap.interactPrompt.label}${costHtml}`;
+        this.touchUseBtn.hidden = false;
+        this.touchUseBtn.textContent = snap.interactPrompt.cost > 0 ? `$${snap.interactPrompt.cost}` : 'USE';
+      } else {
+        this.interactEl.hidden = true;
+        this.touchUseBtn.hidden = true;
+      }
+    }
+
+    if (snap.exfil) {
+      this.exfilPillEl.hidden = false;
+      const secs = Math.ceil(snap.exfil.timeLeft);
+      const mins = Math.floor(secs / 60);
+      const rem = String(secs % 60).padStart(2, '0');
+      this.exfilPillEl.textContent = snap.exfil.germsLeft === 0
+        ? (snap.exfil.inZone ? 'BOARDING AMBULANCE...' : `EXFIL CLEAR (${mins}:${rem}) — REACH AMBULANCE BAY!`)
+        : `EXFIL ${mins}:${rem} • ${snap.exfil.germsLeft} HOSTILES`;
+      this.exfilPillEl.classList.toggle('ready', snap.exfil.germsLeft === 0);
+    } else {
+      this.exfilPillEl.hidden = true;
     }
 
     // 7. Boss Bar
@@ -1827,6 +1897,33 @@ const HUD_CSS = `
 }
 .go-record-badge[hidden] { display: none; }
 .go-title { color: #f87171; }
+.go-title.victory { color: #34d399; }
+.hud-epi-badge {
+  padding: 1px 5px; border-radius: 5px; font-size: 9px; font-weight: 900; letter-spacing: 0.6px;
+  background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.7); color: #6ee7b7;
+}
+.hud-epi-badge[hidden] { display: none; }
+.hud-exfil {
+  margin-top: 4px; padding: 3px 10px; border-radius: 999px;
+  background: rgba(6, 40, 30, 0.85); border: 1px solid #10b981;
+  color: #6ee7b7; font-size: 10px; font-weight: 900; letter-spacing: 1px;
+  text-shadow: 0 1px 4px #000;
+}
+.hud-exfil.ready { background: rgba(16, 185, 129, 0.34); border-color: #a7f3d0; color: #fff; }
+.hud-exfil[hidden] { display: none; }
+.hud-laststand {
+  position: fixed; left: 50%; bottom: 122px; transform: translateX(-50%);
+  width: 240px; padding: 7px 10px; border-radius: 10px;
+  background: rgba(15, 12, 18, 0.86); border: 1.5px solid #ef4444;
+  display: flex; flex-direction: column; gap: 4px; pointer-events: none; z-index: 21;
+}
+.hud-laststand[hidden] { display: none; }
+.ls-title { font-size: 10px; font-weight: 900; letter-spacing: 0.8px; color: #fecaca; text-align: center; }
+.ls-track { height: 6px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.ls-fill { height: 100%; width: 0%; transition: width 0.08s linear; }
+.ls-bleed-fill { background: linear-gradient(90deg, #dc2626, #f87171); }
+.ls-revive-fill { background: linear-gradient(90deg, #059669, #34d399); }
+.tc-use.revive { background: rgba(16, 185, 129, 0.92); border-color: #a7f3d0; color: #022c22; font-size: 8.5px; letter-spacing: 0.2px; }
 .go-note { font-size: 13px; color: #cbd5e1; margin-bottom: 4px; }
 .go-best-footer { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; color: #fde047; margin-bottom: 4px; }
 .go-best-footer[hidden] { display: none; }
@@ -1910,6 +2007,8 @@ const HUD_CSS = `
   .tc-decoy { right: 120px; bottom: 0px; width: 36px; height: 36px; font-size: 7.5px; }
   .tc-melee { right: 68px; bottom: 100px; width: 38px; height: 38px; font-size: 7.5px; }
   .tc-crouch { right: 10px; bottom: 122px; width: 38px; height: 38px; font-size: 7.5px; }
+  .hud-laststand { bottom: 92px; width: 216px; padding: 5px 8px; }
+  .hud-exfil { font-size: 9px; padding: 2px 8px; }
   .title-logo { font-size: 44px; }
   .start-cta { padding: 10px 32px; font-size: 15px; }
 }

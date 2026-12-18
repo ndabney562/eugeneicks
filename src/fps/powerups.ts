@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createLightShaftTexture } from './textures';
 
 export type PowerUpKind = 'maxRefill' | 'instaKill' | 'doubleCopays' | 'nuke' | 'fullPurge' | 'carpenter';
 
@@ -87,9 +88,38 @@ export class PowerUpManager {
   public readonly drops: ActiveDrop[] = [];
   private nextId = 1;
   private cooldown = 0;
+  private readonly lightShaftTex: THREE.Texture;
+  private readonly labelCache = new Map<PowerUpKind, THREE.CanvasTexture>();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    this.lightShaftTex = createLightShaftTexture();
+  }
+
+  private getLabelTexture(kind: PowerUpKind, meta: PowerUpMeta): THREE.CanvasTexture {
+    const cached = this.labelCache.get(kind);
+    if (cached) return cached;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 72;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
+    ctx.strokeStyle = meta.hex;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(12, 10, 232, 52, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(meta.shortLabel, 128, 37);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.labelCache.set(kind, tex);
+    return tex;
   }
 
   public clearAll(): void {
@@ -112,7 +142,7 @@ export class PowerUpManager {
   public spawnDrop(kind: PowerUpKind, pos: THREE.Vector3): ActiveDrop {
     const meta = POWERUP_META[kind];
     const group = new THREE.Group();
-    group.position.set(pos.x, 0, pos.z);
+    group.position.set(pos.x, pos.y, pos.z);
 
     // Glowing floor aura ring
     const ringGeo = new THREE.RingGeometry(0.42, 0.62, 24);
@@ -129,18 +159,30 @@ export class PowerUpManager {
     ringMesh.position.y = 0.04;
     group.add(ringMesh);
 
-    // Vertical CoD Zombies light beacon pillar
+    // Volumetric CoD Zombies light beacon pillar
     const beamMat = new THREE.MeshBasicMaterial({
       color: meta.color,
+      map: this.lightShaftTex,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.36,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.36, 3.0, 12, 1, true), beamMat);
-    beam.position.y = 1.5;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 3.2, 12, 1, true), beamMat);
+    beam.position.y = 1.6;
     group.add(beam);
+
+    // Floating holographic label sprite
+    const labelMat = new THREE.SpriteMaterial({
+      map: this.getLabelTexture(kind, meta),
+      transparent: true,
+      depthWrite: false,
+    });
+    const labelSprite = new THREE.Sprite(labelMat);
+    labelSprite.position.set(0, 1.72, 0);
+    labelSprite.scale.set(0.95, 0.27, 1);
+    group.add(labelSprite);
 
     // Distinct spinning 3D icon per power-up
     const iconMat = new THREE.MeshStandardMaterial({
@@ -203,7 +245,7 @@ export class PowerUpManager {
     const drop: ActiveDrop = {
       id: this.nextId++,
       kind,
-      position: new THREE.Vector3(pos.x, 0, pos.z),
+      position: pos.clone(),
       group,
       iconMesh: iconGroup,
       ringMesh,
@@ -243,10 +285,10 @@ export class PowerUpManager {
         d.group.visible = Math.floor(rem * 9) % 2 === 0;
       }
 
-      // Check player pickup (1.85m generous radius)
+      // Check player pickup (1.85m generous radius on same floor)
       const dx = playerPos.x - d.position.x;
       const dz = playerPos.z - d.position.z;
-      if (dx * dx + dz * dz <= 1.85 * 1.85) {
+      if (dx * dx + dz * dz <= 1.85 * 1.85 && Math.abs(playerPos.y - (d.position.y + 1.65)) < 2.2) {
         const collectedKind = d.kind;
         const collectedPos = d.position.clone();
         this.scene.remove(d.group);

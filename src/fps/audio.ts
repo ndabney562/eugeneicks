@@ -17,7 +17,7 @@ class FpsAudio {
   // Adaptive procedural synth score
   private musicTimer = 0;
   private musicStep = 0;
-  private musicState: 'off' | 'clinic' | 'swarm' | 'boss' = 'off';
+  private musicState: 'off' | 'clinic' | 'swarm' | 'boss' | 'exfil' = 'off';
 
   public unlock(): void {
     if (!this.ctx) {
@@ -921,15 +921,123 @@ class FpsAudio {
     });
   }
 
-  /** Adaptive procedural Web Audio step-sequenced clinic tension / swarm / boss score. */
-  public updateMusic(dt: number, state: 'off' | 'clinic' | 'swarm' | 'boss'): void {
+  /** Dramatic Last Stand downed sub-drop + brief tinnitus tone. */
+  public playDowned(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(130, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.45);
+    sg.gain.setValueAtTime(0.3, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    sub.connect(sg).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.5);
+
+    const ring = ctx.createOscillator();
+    const rg = ctx.createGain();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(1850, now);
+    rg.gain.setValueAtTime(0.06, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    ring.connect(rg).connect(ctx.destination);
+    ring.start(now);
+    ring.stop(now + 0.3);
+  }
+
+  /** Epi-Revive syringe injection hiss + ascending triad chime. */
+  public playSelfRevive(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (this.noiseBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1800, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.14, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      src.connect(hp).connect(ng).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.17);
+    }
+    [440, 554.37, 659.25].forEach((freq, idx) => {
+      const t = now + idx * 0.06;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  /** Two-tone EMS dispatch chirp + radio squelch when calling Ambulance Exfil. */
+  public playExfilRadio(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [980, 1320].forEach((freq, idx) => {
+      const t = now + idx * 0.11;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    });
+    if (this.noiseBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400, now + 0.22);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.1, now + 0.22);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      src.connect(bp).connect(ng).connect(ctx.destination);
+      src.start(now + 0.22);
+      src.stop(now + 0.35);
+    }
+  }
+
+  /** Soft low-pass landing thud after jumping or dropping down. */
+  public playLandThud(intensity = 1): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+    g.gain.setValueAtTime(Math.min(0.16, 0.08 * intensity), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  /** Adaptive procedural Web Audio step-sequenced clinic tension / swarm / boss / exfil score. */
+  public updateMusic(dt: number, state: 'off' | 'clinic' | 'swarm' | 'boss' | 'exfil'): void {
     if (state !== this.musicState) {
       this.musicState = state;
       this.musicTimer = 0;
     }
     if (state === 'off' || this.muted || !this.ctx || this.ctx.state !== 'running') return;
 
-    const stepSec = state === 'swarm' ? 0.234 : state === 'boss' ? 0.258 : 0.319;
+    const stepSec = state === 'exfil' ? 0.195 : state === 'swarm' ? 0.234 : state === 'boss' ? 0.258 : 0.319;
     this.musicTimer -= dt;
     if (this.musicTimer > 0) return;
     this.musicTimer += stepSec;
@@ -943,7 +1051,8 @@ class FpsAudio {
     const swarmBass = [73.42, 73.42, 146.83, 73.42, 87.31, 87.31, 174.61, 87.31, 65.41, 65.41, 130.81, 65.41, 82.41, 82.41, 164.81, 82.41];
     const bossBass = [61.74, 0, 61.74, 92.5, 65.41, 0, 73.42, 0, 58.27, 0, 58.27, 87.31, 73.42, 65.41, 61.74, 0];
 
-    const bassFreq = state === 'boss' ? bossBass[step] : state === 'swarm' ? swarmBass[step] : clinicBass[step];
+    const exfilBass = [82.41, 82.41, 164.81, 82.41, 98.0, 98.0, 196.0, 98.0, 110.0, 110.0, 220.0, 110.0, 98.0, 123.47, 146.83, 164.81];
+    const bassFreq = state === 'exfil' ? exfilBass[step] : state === 'boss' ? bossBass[step] : state === 'swarm' ? swarmBass[step] : clinicBass[step];
     if (bassFreq > 0) {
       const osc = ctx.createOscillator();
       const lp = ctx.createBiquadFilter();
@@ -951,8 +1060,8 @@ class FpsAudio {
       osc.type = state === 'clinic' ? 'triangle' : 'sawtooth';
       osc.frequency.setValueAtTime(bassFreq, now);
       lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(state === 'clinic' ? 280 : state === 'swarm' ? 540 : 480, now);
-      const peak = state === 'clinic' ? 0.036 : 0.048;
+      lp.frequency.setValueAtTime(state === 'exfil' ? 680 : state === 'clinic' ? 280 : state === 'swarm' ? 540 : 480, now);
+      const peak = state === 'exfil' ? 0.056 : state === 'clinic' ? 0.036 : 0.048;
       g.gain.setValueAtTime(0.001, now);
       g.gain.linearRampToValueAtTime(peak, now + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, now + stepSec * 0.85);
@@ -961,8 +1070,8 @@ class FpsAudio {
       osc.stop(now + stepSec * 0.9);
     }
 
-    if (step % 4 === 0 || (state === 'boss' && step % 2 === 1)) {
-      const leadNotes = state === 'boss' ? [246.94, 293.66, 369.99, 329.63] : [293.66, 349.23, 440.0, 392.0];
+    if (step % 4 === 0 || (state === 'boss' && step % 2 === 1) || (state === 'exfil' && step % 2 === 0)) {
+      const leadNotes = state === 'exfil' ? [329.63, 392.0, 493.88, 659.25] : state === 'boss' ? [246.94, 293.66, 369.99, 329.63] : [293.66, 349.23, 440.0, 392.0];
       const leadFreq = leadNotes[(step >> 2) % leadNotes.length];
       const lead = ctx.createOscillator();
       const lg = ctx.createGain();
