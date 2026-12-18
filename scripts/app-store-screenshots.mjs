@@ -35,7 +35,7 @@ const ACHIEVEMENTS = [...readFileSync('src/data/achievements.ts', 'utf8').matchA
 
 const game = (page, fn, arg) => page.evaluate(fn, arg);
 const settle = (page, ms) => page.waitForTimeout(ms);
-const active = (page, key) => page.waitForFunction((k) => window.game?.scene.isActive(k), key, { timeout: 60000 });
+const active = (page, key) => page.waitForFunction((k) => window.game?.scene?.isActive(k), key, { timeout: 60000 });
 
 /** Starts a shift as a player would (no test switches in the address, so no debug overlay), then sets the scene up. */
 async function startShift(page, { round, copays }) {

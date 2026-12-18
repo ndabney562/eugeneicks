@@ -2,7 +2,7 @@ import { test, expect, start } from '../helpers/game';
 
 test('Karim receives a trainee with 33% stats, visual tint, and HUD banner', async ({ page }) => {
   await start(page, '?god&seed=123&doctor=eugene&scribe=omar&trainee=omar');
-  await page.waitForFunction(() => !!window.game?.scene.getScene('Hud')?.banner?.text);
+  await page.waitForFunction(() => !!window.game?.scene?.getScene('Hud')?.banner?.text);
 
   const status = await page.evaluate(() => {
     const game = window.game.scene.getScene('Game');
@@ -42,7 +42,7 @@ test('Ineligible helpers (Nate and Gerald) reject trainee assignments', async ({
 
 test('Lena receives a trainee at the front desk with visual tint and HUD banner', async ({ page }) => {
   await start(page, '?god&seed=123&doctor=eugene&scribe=selina&trainee=selina');
-  await page.waitForFunction(() => !!window.game?.scene.getScene('Hud')?.banner?.text);
+  await page.waitForFunction(() => !!window.game?.scene?.getScene('Hud')?.banner?.text);
 
   const status = await page.evaluate(() => {
     const game = window.game.scene.getScene('Game');

@@ -91,7 +91,7 @@ const check = (ok, msg) => {
 
 try {
   await page.goto(url);
-  await page.waitForFunction(() => window.game?.scene.isActive('Title'));
+  await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
   await page.screenshot({ path: 'smoke-title.png' });
 
   await startShift(page);
@@ -1591,7 +1591,7 @@ try {
   const dbgErrors = [];
   dbg.on('pageerror', (e) => dbgErrors.push(where(e)));
   await dbg.goto(url + '?round=6&copays=999&god&fps=30');
-  await dbg.waitForFunction(() => window.game?.scene.isActive('Title'));
+  await dbg.waitForFunction(() => window.game?.scene?.isActive('Title'));
   await startShift(dbg);
   await dbg.waitForFunction(() => window.game.scene.getScene('Game')?.waves?.round === 6, null, { timeout: 90000 });
   await dbg.waitForTimeout(6000); // germs reach Eugene and bump him
@@ -1631,7 +1631,7 @@ try {
     p.on('pageerror', (e) => errs.push(where(e)));
     p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
     await p.goto(url + query);
-    await p.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await p.waitForFunction(() => window.game?.scene?.isActive('Title'));
     return { c, p, errs };
   };
   /** Taps a Title-scene object (by property name) or a text containing `match`. */
@@ -1756,7 +1756,7 @@ try {
   const tallErrors = [];
   pp.on('pageerror', (e) => tallErrors.push(where(e)));
   await pp.goto(url);
-  await pp.waitForFunction(() => window.game?.scene.isActive('Title'));
+  await pp.waitForFunction(() => window.game?.scene?.isActive('Title'));
   await startShift(pp);
   await pp.waitForFunction(() => window.game.scene.isActive('Hud'), null, { timeout: 15000 });
   await pp.waitForTimeout(400);
@@ -1792,7 +1792,7 @@ try {
   sw.on('pageerror', (e) => swErrors.push(where(e)));
   await sw.route('**/version.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ version: 'v99.0.0 (newer)' }) }));
   await sw.goto(url + '?sw', { timeout: 90000 });
-  await sw.waitForFunction(() => window.game?.scene.isActive('Title'));
+  await sw.waitForFunction(() => window.game?.scene?.isActive('Title'));
   const pill = await sw.waitForFunction(() => window.game.scene.getScene('Title').updatePill?.visible, null, { timeout: 10000 }).then(() => true, () => false);
   check(pill, 'a newer build on the server shows UPDATE READY on the title screen');
   // waitForFunction treats an async predicate's Promise as truthy; poll the awaited value in Node.
@@ -1813,7 +1813,7 @@ try {
   check(cached > 0, `the service worker caches the game (${cached} files)`);
   await swc.setOffline(true);
   await sw.reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
-  const offline = await sw.waitForFunction(() => window.game?.scene.isActive('Title'), null, { timeout: 60000 }).then(() => true, () => false);
+  const offline = await sw.waitForFunction(() => window.game?.scene?.isActive('Title'), null, { timeout: 60000 }).then(() => true, () => false);
   check(offline, 'with no network, the game still launches to the title screen');
   check(swErrors.length === 0, `no errors offline${swErrors.length ? ': ' + swErrors.join(' | ') : ''}`);
   await swc.close();
@@ -1831,7 +1831,7 @@ try {
     const hireErrors = [];
     hp.on('pageerror', (e) => hireErrors.push(where(e)));
     await hp.goto(url, { timeout: 90000 });
-    await hp.waitForFunction(() => window.game?.scene.isActive('Title'), null, { timeout: 90000 });
+    await hp.waitForFunction(() => window.game?.scene?.isActive('Title'), null, { timeout: 90000 });
     const before = await hp.evaluate(() => window.game.scene.getScene('Title').pickInfo.text);
     await hp.evaluate(() => window.game.scene.getScene('Title').scene.start('Providers'));
     await hp.waitForFunction(() => window.game.scene.isActive('Providers'));
@@ -1865,7 +1865,7 @@ try {
     const lockerErrors = [];
     lp.on('pageerror', (e) => lockerErrors.push(where(e)));
     await lp.goto(url + '?god', { timeout: 90000 });
-    await lp.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await lp.waitForFunction(() => window.game?.scene?.isActive('Title'));
     const tapIn = async (key, match) => {
       const at = await lp.evaluate(([k, m]) => {
         const sc = window.game.scene.getScene(k);
@@ -1916,7 +1916,7 @@ try {
     const palErrors = [];
     pp2.on('pageerror', (e) => palErrors.push(where(e)));
     await pp2.goto(url + '?god', { timeout: 90000 });
-    await pp2.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await pp2.waitForFunction(() => window.game?.scene?.isActive('Title'));
     await startShift(pp2);
     await pp2.waitForFunction(() => window.game.scene.isActive('Hud'), null, { timeout: 15000 });
     const start = await pp2.evaluate(() => {
@@ -1955,7 +1955,7 @@ try {
     const kenErrors = [];
     kp.on('pageerror', (e) => kenErrors.push(where(e)));
     await kp.goto(url + '?god&doctor=ken', { timeout: 90000 });
-    await kp.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await kp.waitForFunction(() => window.game?.scene?.isActive('Title'));
     await startShift(kp);
     await kp.waitForFunction(() => window.game.scene.isActive('Hud'), null, { timeout: 15000 });
     const ken = await kp.evaluate(() => {
@@ -2098,7 +2098,7 @@ try {
     const scribeErrors = [];
     sp1.on('pageerror', (e) => scribeErrors.push(where(e)));
     await sp1.goto(url, { timeout: 90000 });
-    await sp1.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await sp1.waitForFunction(() => window.game?.scene?.isActive('Title'));
     const tapIn = async (scene, match) => {
       const at = await sp1.evaluate(([key, m]) => {
         const list = window.game.scene.getScene(key).children.list;
@@ -2121,7 +2121,7 @@ try {
     check(hired && afterHire.owned.includes('scribe:omar') && afterHire.credits === 18,
       `the Residency Board hires Karim for 12 CME (${JSON.stringify({ owned: afterHire.owned, credits: afterHire.credits })})`);
     await sp1.goto(url + '?god&scribe=alan&callout=none', { timeout: 90000 });
-    await sp1.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await sp1.waitForFunction(() => window.game?.scene?.isActive('Title'));
     await startShift(sp1);
     await scribeWorks(sp1, 'alan');
     const pool1 = await sp1.evaluate(() => window.game.scene.getScene('Game').powerups.dropPool);
@@ -2151,7 +2151,7 @@ try {
     const scribeErrors2 = [];
     sp2.on('pageerror', (e) => scribeErrors2.push(where(e)));
     await sp2.goto(url + '?god&scribe=omar&callout=none', { timeout: 90000 });
-    await sp2.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await sp2.waitForFunction(() => window.game?.scene?.isActive('Title'));
     await startShift(sp2);
     await scribeWorks(sp2, 'omar');
     const drops = await sp2.evaluate(() => {
@@ -2207,7 +2207,7 @@ try {
     const deskErrors = [];
     fp.on('pageerror', (e) => deskErrors.push(where(e)));
     await fp.goto(url + '?god&scribe=selina', { timeout: 90000 });
-    await fp.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await fp.waitForFunction(() => window.game?.scene?.isActive('Title'));
     const tapIn = async (key, match) => {
       const at = await fp.evaluate(([k, m]) => {
         const list = window.game.scene.getScene(k).children.list;
@@ -2290,7 +2290,7 @@ try {
     const saveErrors = [];
     sp.on('pageerror', (e) => saveErrors.push(where(e)));
     await sp.goto(url + '?god&callout=none', { timeout: 90000 });
-    await sp.waitForFunction(() => window.game?.scene.isActive('Title'), null, { timeout: 90000 });
+    await sp.waitForFunction(() => window.game?.scene?.isActive('Title'), null, { timeout: 90000 });
     await startShift(sp);
     await sp.waitForFunction(() => window.game.scene.isActive('Hud'), null, { timeout: 60000 });
     const built = await sp.evaluate(() => {
@@ -2349,7 +2349,7 @@ try {
     const cureErrors = [];
     mp.on('pageerror', (e) => cureErrors.push(where(e)));
     await mp.goto(url + '?god&copays=500', { timeout: 90000 });
-    await mp.waitForFunction(() => window.game?.scene.isActive('Title'));
+    await mp.waitForFunction(() => window.game?.scene?.isActive('Title'));
     await startShift(mp);
     await mp.waitForFunction(() => window.game.scene.isActive('Hud'), null, { timeout: 60000 });
     const clues = await mp.evaluate(() => {
