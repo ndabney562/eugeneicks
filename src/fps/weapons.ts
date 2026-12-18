@@ -376,10 +376,12 @@ export class WeaponViewModel {
     hand.position.set(pos[0], pos[1], pos[2]);
     hand.rotation.set(rot[0], rot[1], rot[2]);
 
-    const gloveMat = new THREE.MeshStandardMaterial({
+    const gloveMat = new THREE.MeshPhysicalMaterial({
       color: 0x0369a1, // tactical nitrile blue
-      roughness: 0.36,
-      metalness: 0.08,
+      roughness: 0.34,
+      metalness: 0.12,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.24,
     });
     const scrubsMat = new THREE.MeshStandardMaterial({
       color: 0x0f5156, // deep EugeneLand teal scrubs

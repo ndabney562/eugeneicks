@@ -4,7 +4,9 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+import { computeDynamicChroma, getGraphicsPreset } from './graphicsPresets';
+import { createFlashlightCookieTexture } from './textures';
 
 import {
   buildClinic3D,
@@ -88,8 +90,12 @@ const CinemaGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uVignette: { value: 0.28 },
-    uGrain: { value: 0.015 },
+    uVignette: { value: 0.32 },
+    uGrain: { value: 0.014 },
+    uResolution: { value: new THREE.Vector2(1280, 720) },
+    uChroma: { value: 0.0014 },
+    uCasStrength: { value: 0.24 },
+    uDesat: { value: 0.0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -103,24 +109,85 @@ const CinemaGradeShader = {
     uniform float uTime;
     uniform float uVignette;
     uniform float uGrain;
+    uniform vec2 uResolution;
+    uniform float uChroma;
+    uniform float uCasStrength;
+    uniform float uDesat;
     varying vec2 vUv;
+    vec3 sampleScene(vec2 uv) {
+      return max(texture2D(tDiffuse, clamp(uv, vec2(0.0), vec2(1.0))).rgb, vec3(0.0));
+    }
     void main() {
-      vec4 texel = texture2D(tDiffuse, vUv);
-      vec3 col = max(texel.rgb, vec3(0.0));
+      vec2 dir = vUv - 0.5;
+      vec2 chromaOff = dir * uChroma;
+      float r = sampleScene(vUv + chromaOff).r;
+      vec3 center = sampleScene(vUv);
+      float b = sampleScene(vUv - chromaOff).b;
+      vec3 col = vec3(r, center.g, b);
+
+      // 4-tap Contrast-Adaptive Sharpening (CAS) in linear HDR space
+      vec2 px = 1.0 / max(uResolution, vec2(1.0));
+      vec3 n = sampleScene(vUv + vec2(0.0, px.y));
+      vec3 s = sampleScene(vUv - vec2(0.0, px.y));
+      vec3 e = sampleScene(vUv + vec2(px.x, 0.0));
+      vec3 w = sampleScene(vUv - vec2(px.x, 0.0));
+      vec3 mn = min(col, min(min(n, s), min(e, w)));
+      vec3 mx = max(col, max(max(n, s), max(e, w)));
+      vec3 sharp = col + (col - 0.25 * (n + s + e + w)) * uCasStrength;
+      col = max(clamp(sharp, mn, mx), vec3(0.0));
+
+      // Subtle anamorphic horizontal lens glare on bright neon/strobes
+      vec3 hL = sampleScene(vUv - vec2(px.x * 7.0, 0.0));
+      vec3 hR = sampleScene(vUv + vec2(px.x * 7.0, 0.0));
+      vec3 streak = max((hL + hR) * 0.5 - vec3(0.95), vec3(0.0));
+      col += streak * vec3(0.28, 0.42, 0.55);
+
+      // Filmic S-curve & cool-shadow / warm-highlight split tone
       vec3 c = clamp(col, 0.0, 1.0);
       vec3 curve = c * c * (3.0 - 2.0 * c) + max(col - 1.0, vec3(0.0));
-      col = mix(col, curve, 0.16);
+      col = mix(col, curve, 0.20);
       float luma = dot(c, vec3(0.299, 0.587, 0.114));
-      col += mix(vec3(-0.008, 0.006, 0.012), vec3(0.012, 0.006, -0.006), smoothstep(0.18, 0.82, luma));
-      float d = length(vUv - 0.5) * 1.45;
-      float vig = smoothstep(0.45, 1.38, d);
+      col += mix(vec3(-0.01, 0.006, 0.016), vec3(0.015, 0.007, -0.008), smoothstep(0.16, 0.84, luma));
+
+      // Last Stand desaturation pulse
+      if (uDesat > 0.001) {
+        float gLuma = dot(col, vec3(0.299, 0.587, 0.114));
+        col = mix(col, vec3(gLuma * 1.08, gLuma * 0.88, gLuma * 0.88), uDesat);
+      }
+
+      float d = length(dir) * 1.45;
+      float vig = smoothstep(0.42, 1.36, d);
       col *= 1.0 - vig * uVignette;
       float noise = fract(sin(dot(vUv * 420.0 + uTime * 19.3, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       col += noise * uGrain;
-      gl_FragColor = vec4(max(col, vec3(0.0)), texel.a);
+      gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
     }
   `,
 };
+
+function buildClinicEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x050a10);
+
+  const addPanel = (x: number, y: number, z: number, sx: number, sy: number, sz: number, col: number, mult = 3.8) => {
+    const c = new THREE.Color(col).multiplyScalar(mult);
+    const mat = new THREE.MeshBasicMaterial({ color: c });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+    mesh.position.set(x, y, z);
+    envScene.add(mesh);
+  };
+  addPanel(0, 6, 0, 10, 0.3, 2, 0xdbeafe, 4.2);
+  addPanel(0, 6, -6, 8, 0.3, 1.5, 0x93c5fd, 3.6);
+  addPanel(-8, 1.5, 0, 0.3, 1.2, 12, 0x14b8a6, 3.0);
+  addPanel(8, 1.5, 0, 0.3, 1.2, 12, 0x38bdf8, 2.8);
+  addPanel(0, 2.2, 8, 4, 0.8, 0.3, 0xef4444, 3.4);
+  addPanel(-5, 3.0, -8, 3, 0.6, 0.3, 0xf59e0b, 2.6);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const rt = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return rt.texture;
+}
 
 export class FpsGame {
   private readonly renderer: THREE.WebGLRenderer;
@@ -263,40 +330,40 @@ export class FpsGame {
     fpsAudio.setMuted(savedPrefs.muted);
     fpsHaptics.setEnabled(savedPrefs.hapticsEnabled);
 
+    const preset = getGraphicsPreset(this.ultraQuality);
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.ultraQuality ? 2 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = this.ultraQuality;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = preset.exposure;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x03070b);
-    this.scene.fog = new THREE.FogExp2(0x04090e, 0.042);
+    this.scene.fog = new THREE.FogExp2(0x04090e, 0.038);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.34;
-    pmrem.dispose();
+    this.scene.environment = buildClinicEnvironment(this.renderer);
+    this.scene.environmentIntensity = preset.envIntensity;
 
-    const hemi = new THREE.HemisphereLight(0x52748c, 0x050a0f, 0.16);
+    const hemi = new THREE.HemisphereLight(0x60a5fa, 0x050a0f, 0.18);
     this.scene.add(hemi);
 
-    this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 100);
+    this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 110);
     this.scene.add(this.camera);
 
-    // Camera-mounted Tactical Flashlight positioned strictly AHEAD of the viewmodel to prevent self-blowout
-    this.flashlight = new THREE.SpotLight(0xdbeafe, 1.85, 22, Math.PI * 0.25, 0.72, 1.55);
+    // Camera-mounted Tactical Flashlight with Fresnel gobo cookie positioned strictly AHEAD of the viewmodel
+    this.flashlight = new THREE.SpotLight(0xeef6ff, 2.35, 24, Math.PI * 0.25, 0.82, 1.5);
+    this.flashlight.map = createFlashlightCookieTexture();
     this.flashlight.position.set(0.1, -0.06, -0.82);
     this.flashlight.target.position.set(0, -0.08, -9);
     this.flashlight.castShadow = this.ultraQuality;
-    this.flashlight.shadow.mapSize.set(1024, 1024);
-    this.flashlight.shadow.bias = -0.0008;
+    this.flashlight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+    this.flashlight.shadow.bias = -0.0006;
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlight.target);
 
@@ -312,12 +379,16 @@ export class FpsGame {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      this.ultraQuality ? 0.22 : 0.12,
-      0.35,
-      1.18,
+      preset.bloomStrength,
+      preset.bloomRadius,
+      preset.bloomThreshold,
     );
     this.composer.addPass(this.bloomPass);
     this.cinemaPass = new ShaderPass(CinemaGradeShader);
+    const dpr = this.renderer.getPixelRatio();
+    this.cinemaPass.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
+    this.cinemaPass.uniforms.uCasStrength.value = preset.casStrength;
+    this.cinemaPass.uniforms.uChroma.value = preset.chromaBase;
     this.composer.addPass(this.cinemaPass);
     this.composer.addPass(new OutputPass());
 
@@ -354,10 +425,20 @@ export class FpsGame {
       },
       onQualityChange: (ultra) => {
         this.ultraQuality = ultra;
+        const p = getGraphicsPreset(ultra);
         this.renderer.shadowMap.enabled = ultra;
         this.flashlight.castShadow = ultra;
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, ultra ? 2 : 1.5));
-        this.bloomPass.strength = ultra ? 0.22 : 0.12;
+        this.renderer.toneMappingExposure = p.exposure;
+        this.scene.environmentIntensity = p.envIntensity;
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.maxPixelRatio));
+        const dpr = this.renderer.getPixelRatio();
+        const rw = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
+        const rh = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
+        this.cinemaPass.uniforms.uResolution.value.set(rw * dpr, rh * dpr);
+        this.bloomPass.strength = p.bloomStrength;
+        this.bloomPass.radius = p.bloomRadius;
+        this.bloomPass.threshold = p.bloomThreshold;
+        this.cinemaPass.uniforms.uCasStrength.value = p.casStrength;
         this.persistPrefs();
       },
       onSensitivityChange: (sens) => {
@@ -825,6 +906,8 @@ export class FpsGame {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
+      const dpr = this.renderer.getPixelRatio();
+      this.cinemaPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
     };
     window.addEventListener('resize', handleResize);
     window.visualViewport?.addEventListener('resize', handleResize);
@@ -3107,7 +3190,15 @@ export class FpsGame {
     }
 
     if (this.ultraQuality) {
+      const p = getGraphicsPreset(true);
       this.cinemaPass.uniforms.uTime.value = this.elapsed;
+      this.cinemaPass.uniforms.uChroma.value = computeDynamicChroma(
+        p.chromaBase,
+        this.damageFlash,
+        this.isDowned,
+        this.slideTimer > 0,
+      );
+      this.cinemaPass.uniforms.uDesat.value = this.isDowned ? 0.55 + Math.sin(this.elapsed * 6) * 0.15 : 0;
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
