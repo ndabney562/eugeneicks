@@ -411,6 +411,40 @@ class FpsAudio {
     }
   }
 
+  public playSlide(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.noiseBuf) return;
+    const now = ctx.currentTime;
+
+    // Linoleum tactical slide swoosh
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, now);
+    bp.frequency.exponentialRampToValueAtTime(240, now + 0.42);
+    bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.46);
+
+    // Subtle low-end knee drop thump
+    const thump = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(115, now);
+    thump.frequency.exponentialRampToValueAtTime(48, now + 0.12);
+    tg.gain.setValueAtTime(0.18, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    thump.connect(tg).connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.14);
+  }
+
   public playDoorUnlock(): void {
     const ctx = this.ready();
     if (!ctx) return;

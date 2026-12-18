@@ -5,6 +5,7 @@ import {
   createBiohazardBinTexture,
   createCeilingTextures,
   createContactShadowTexture,
+  createCrateStencilTexture,
   createEhrScreenTexture,
   createFabricTexture,
   createFloorTextures,
@@ -13,10 +14,12 @@ import {
   createMagazineTexture,
   createOutbreakTvTexture,
   createPosterTexture,
+  createPressureGaugeTexture,
   createQuarantineMistTexture,
   createSignTexture,
   createWallTextures,
   createWoodTexture,
+  createXrayDisplayTexture,
 } from './textures';
 
 /** Kept for compatibility with enemy/weapon stat scaling (1m = 48 logical px). */
@@ -279,6 +282,9 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   const bioBinTex = createBiohazardBinTexture();
   const magUrgentTex = createMagazineTexture('URGENT CARE', '#0284c7');
   const magVirologyTex = createMagazineTexture('VIROLOGY ALERT', '#dc2626');
+  const crateStencilTex = createCrateStencilTexture();
+  const pressureGaugeTex = createPressureGaugeTexture();
+  const xrayDisplayTex = createXrayDisplayTexture();
   const woodTex = createWoodTexture(3, 1);
   const woodMat = new THREE.MeshStandardMaterial({
     map: woodTex.map,
@@ -1306,13 +1312,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
   // Exam Tables in Exam Rooms 1-4 & 5-7
   for (const [ex, ez] of [[2.8, 2.4], [14.5, 2.4], [20.4, 2.4], [31.2, 2.8], [31.2, 8.8], [31.2, 14.8]]) {
-    buildExamTable(group, ex, ez, steelMat);
+    buildExamTable(group, ex, ez, steelMat, darkMetalMat, contactShadowTex);
     addBoxCollider(`exam_tbl_${ex}_${ez}`, ex, ez, 1.8, 0.95, false);
   }
 
-  // Lab Benches + Compounding Station (Pack-a-Punch) in Central Lab
+  // Lab Benches + CoD Pack-a-Punch Bio-Compounding Station in Central Lab
   const compPos = new THREE.Vector3(16.4, 0, 12.4);
-  const compGroup = buildCompoundingStation(steelMat, darkMetalMat);
+  const compGroup = buildCompoundingStation(steelMat, darkMetalMat, contactShadowTex, pressureGaugeTex, lightShaftTex);
   compGroup.position.copy(compPos);
   group.add(compGroup);
   addBoxCollider('compounder_lab', compPos.x, compPos.z, 1.5, 1.0, false);
@@ -1326,14 +1332,14 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     mesh: compGroup,
   });
 
-  // X-Ray Gantry Machine in X-Ray Suite
-  buildXrayMachine(group, 26.8, 22.8, darkMetalMat, steelMat);
+  // Hospital Diagnostic X-Ray Gantry Machine & Radiology Monitor in X-Ray Suite
+  buildXrayMachine(group, 26.8, 22.8, darkMetalMat, steelMat, contactShadowTex, xrayDisplayTex, lightShaftTex);
   addBoxCollider('xray_machine', 26.8, 22.8, 3.0, 1.6, false);
 
-  // Mystery Supply Crates (3 locations: Central Hallway + East Exam Wing + Upstairs Breakroom)
-  addMysteryCrate(group, colliders, interactables, 21.8, 16.4, darkMetalMat);
-  addMysteryCrate(group, colliders, interactables, 28.0, 2.2, darkMetalMat);
-  addMysteryCrate(group, colliders, interactables, -10.6, 18.2, darkMetalMat, 3.6);
+  // Mystery Supply Crates with CoD sky-pillar beacons (3 locations: Central Hallway + East Exam Wing + Upstairs Breakroom)
+  addMysteryCrate(group, colliders, interactables, 21.8, 16.4, darkMetalMat, steelMat, crateStencilTex, contactShadowTex, lightShaftTex);
+  addMysteryCrate(group, colliders, interactables, 28.0, 2.2, darkMetalMat, steelMat, crateStencilTex, contactShadowTex, lightShaftTex);
+  addMysteryCrate(group, colliders, interactables, -10.6, 18.2, darkMetalMat, steelMat, crateStencilTex, contactShadowTex, lightShaftTex, 3.6);
 
   // ── UPSTAIRS STAIRWELL & BREAKROOM/RECORDS WING (x: -12.4..-6.4, z: 16.0..27.6, y = 3.6m) ──
   const UP_Y = 3.6;
@@ -1537,14 +1543,38 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   }
 
   // Supply Carts (Full Ammo Refill: West Supply Closet + X-Ray Suite)
-  addSupplyCart(group, colliders, interactables, 2.2, 9.2, steelMat);
-  addSupplyCart(group, colliders, interactables, 21.2, 26.4, steelMat);
+  addSupplyCart(group, colliders, interactables, 2.2, 9.2, steelMat, darkMetalMat, contactShadowTex);
+  addSupplyCart(group, colliders, interactables, 21.2, 26.4, steelMat, darkMetalMat, contactShadowTex);
+
+  // Suspended Double-Sided Illuminated Hospital Corridor Wayfinding Signs
+  const wayfinding: Array<{ x: number; z: number; title: string; sub: string; glow: number; border: string }> = [
+    { x: 8.0, z: 18.4, title: 'MAIN HALLWAYS ↑', sub: 'LAB • EXAMS • POWER', glow: 0x14b8a6, border: '#2dd4bf' },
+    { x: 8.0, z: 14.5, title: '← SUPPLY & POWER', sub: 'CENTRAL LAB →', glow: 0x38bdf8, border: '#38bdf8' },
+    { x: 16.4, z: 7.6, title: 'EXAM ROOMS 1-4 ↑', sub: 'CENTRAL LAB ↓', glow: 0x14b8a6, border: '#2dd4bf' },
+    { x: 24.8, z: 12.4, title: 'EXAM 5-7 →', sub: 'X-RAY SUITE ↓', glow: 0x38bdf8, border: '#38bdf8' },
+  ];
+  for (const wf of wayfinding) {
+    const wfGroup = new THREE.Group();
+    wfGroup.position.set(wf.x, WALL_HEIGHT - 0.36, wf.z);
+    for (const rx of [-0.78, 0.78]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 6), steelMat);
+      rod.position.set(rx, 0.22, 0);
+      wfGroup.add(rod);
+    }
+    const signTex = createSignTexture(wf.title, wf.sub, '#071b24', '#e0f2fe', wf.border);
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(2.05, 0.34, 0.08),
+      new THREE.MeshStandardMaterial({ map: signTex, emissive: wf.glow, emissiveMap: signTex, emissiveIntensity: 0.95 }),
+    );
+    wfGroup.add(panel);
+    group.add(wfGroup);
+  }
 
   // Framed Clinic Posters + X-Ray Lightbox
   addClinicPosters(group, darkMetalMat);
 
   // 4 Perk-a-Cola Machines spread across the clinic wings
-  addClinicPerkMachines(group, colliders, interactables, steelMat, darkMetalMat);
+  addClinicPerkMachines(group, colliders, interactables, steelMat, darkMetalMat, contactShadowTex);
 
   // Main Power Breaker Panel (Supply Closet), 2 Clinic Traps, 3 Easter Egg Switches & Scribe Drone Dock
   const powerRig = addMainPowerPanel(group, interactables, steelMat, darkMetalMat);
@@ -1660,10 +1690,20 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
           inter.doorMesh.visible = false;
         }
       }
+      if (inter.kind === 'compounder') {
+        const coilL = inter.mesh.getObjectByName('papCoilL');
+        const coilR = inter.mesh.getObjectByName('papCoilR');
+        const papLight = inter.mesh.getObjectByName('papGlowLight') as THREE.PointLight | undefined;
+        if (coilL) coilL.rotation.y = elapsed * 2.2;
+        if (coilR) coilR.rotation.y = -elapsed * 2.2;
+        if (papLight) papLight.intensity = 2.0 + Math.sin(elapsed * 4.2) * 0.45;
+      }
       if (inter.kind === 'crate') {
         const lidLight = inter.mesh.getObjectByName('crateBeacon') as THREE.Mesh | undefined;
         const lidPivot = inter.mesh.getObjectByName('crateLidPivot');
         const holo = inter.mesh.getObjectByName('crateHologram') as THREE.Mesh | undefined;
+        const glowLight = inter.mesh.getObjectByName('crateGlowLight') as THREE.PointLight | undefined;
+        const pillar = inter.mesh.getObjectByName('cratePillar') as THREE.Mesh | undefined;
         const rolling = (inter.crateRollTimer ?? 0) > 0;
         if (rolling) {
           inter.crateRollTimer = Math.max(0, (inter.crateRollTimer ?? 0) - dt);
@@ -1685,6 +1725,15 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
         }
         if (lidLight) {
           (lidLight.material as THREE.MeshStandardMaterial).emissiveIntensity = (rolling ? 2.8 : 1.4) + Math.sin(elapsed * (rolling ? 14 : 4.5)) * 0.7;
+        }
+        if (glowLight) {
+          glowLight.color.setHex(rolling ? 0xfacc15 : 0x38bdf8);
+          glowLight.intensity = rolling ? 3.4 : 1.3 + Math.sin(elapsed * 3.0) * 0.25;
+        }
+        if (pillar) {
+          const pMat = pillar.material as THREE.MeshBasicMaterial;
+          pMat.opacity = rolling ? 0.28 + Math.sin(elapsed * 10) * 0.08 : 0.14 + Math.sin(elapsed * 2.4) * 0.03;
+          pMat.color.setHex(rolling ? 0xfef08a : 0xfde047);
         }
       }
     }
@@ -1946,18 +1995,59 @@ function buildChairRow(
   parent.add(g);
 }
 
-function buildExamTable(parent: THREE.Group, cx: number, cz: number, steelMat: THREE.MeshStandardMaterial): void {
+function buildExamTable(
+  parent: THREE.Group,
+  cx: number,
+  cz: number,
+  steelMat: THREE.MeshStandardMaterial,
+  darkMetalMat: THREE.MeshStandardMaterial,
+  contactShadowTex: THREE.CanvasTexture,
+): void {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.7, 0.68), steelMat);
-  base.position.y = 0.35;
-  g.add(base);
-  const pad = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 0.15, 0.86),
-    new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.48 }),
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.15, 1.25),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.7, depthWrite: false }),
   );
-  pad.position.y = 0.78;
-  g.add(pad);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  g.add(shadow);
+
+  const kick = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 0.66), darkMetalMat);
+  kick.position.y = 0.06;
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.56, 0.68), steelMat);
+  cabinet.position.y = 0.4;
+  cabinet.castShadow = true;
+  g.add(kick, cabinet);
+
+  for (const dy of [0.22, 0.38, 0.54]) {
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.018, 0.02), darkMetalMat);
+    seam.position.set(0, dy + 0.06, 0.345);
+    const pull = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.022, 0.03), darkMetalMat);
+    pull.position.set(0, dy, 0.355);
+    g.add(seam, pull);
+  }
+
+  const cushionMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.48 });
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.12, 0.84), cushionMat);
+  pad.position.y = 0.74;
+  const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.76), cushionMat);
+  headrest.position.set(-0.64, 0.84, 0);
+  headrest.rotation.z = 0.24;
+  const paperMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.86 });
+  const paperRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.66, 12), paperMat);
+  paperRoll.rotation.x = Math.PI / 2;
+  paperRoll.position.set(-0.84, 0.73, 0);
+  const paperStrip = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.012, 0.64), paperMat);
+  paperStrip.position.set(0.06, 0.806, 0);
+  g.add(pad, headrest, paperRoll, paperStrip);
+
+  const stoolFrame = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.3), darkMetalMat);
+  stoolFrame.position.set(0.25, 0.08, 0.56);
+  const stoolTop = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.03, 0.32), steelMat);
+  stoolTop.position.set(0.25, 0.175, 0.56);
+  g.add(stoolFrame, stoolTop);
   parent.add(g);
 }
 
@@ -1967,21 +2057,100 @@ function buildXrayMachine(
   cz: number,
   darkMetalMat: THREE.MeshStandardMaterial,
   steelMat: THREE.MeshStandardMaterial,
+  contactShadowTex: THREE.CanvasTexture,
+  xrayDisplayTex: THREE.CanvasTexture,
+  lightShaftTex: THREE.CanvasTexture,
 ): void {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
-  const table = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.86, 1.1), darkMetalMat);
-  table.position.y = 0.43;
-  g.add(table);
-  const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.5, 0.42), steelMat);
-  col.position.set(-0.9, 1.25, -0.4);
-  g.add(col);
-  const emitter = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.24, 0.32, 0.4, 14),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 2.0 }),
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 2.0),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.74, depthWrite: false }),
   );
-  emitter.position.set(0.15, 1.92, 0);
-  g.add(emitter);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  g.add(shadow);
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.76, 1.05), darkMetalMat);
+  chassis.position.y = 0.38;
+  chassis.castShadow = true;
+  const tablePad = new THREE.Mesh(
+    new THREE.BoxGeometry(2.62, 0.12, 1.12),
+    new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.44 }),
+  );
+  tablePad.position.y = 0.82;
+  g.add(chassis, tablePad);
+
+  // Dual telescoping columns + overhead gantry bridge track
+  for (const colX of [-1.05, 1.05]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.65, 0.28), steelMat);
+    col.position.set(colX, 1.325, -0.52);
+    g.add(col);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.18, 0.36), darkMetalMat);
+  bridge.position.set(0, 2.65, -0.35);
+  const carriageArm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.62, 0.28), steelMat);
+  carriageArm.position.set(0.15, 2.3, -0.05);
+  g.add(bridge, carriageArm);
+
+  // Collimator emitter head with radiation hazard trim + cyan laser crosshair & volumetric beam
+  const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.36, 14), darkMetalMat);
+  emitter.position.set(0.15, 1.88, 0);
+  const radCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.27, 0.27, 0.07, 16),
+    new THREE.MeshStandardMaterial({ color: 0xeab308, emissive: 0xca8a04, emissiveIntensity: 0.55 }),
+  );
+  radCollar.position.set(0.15, 1.98, 0);
+  const emitterLens = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.2, 0.04, 14),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 2.2 }),
+  );
+  emitterLens.position.set(0.15, 1.7, 0);
+  const xrayCone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.5, 0.9, 14, 1, true),
+    new THREE.MeshBasicMaterial({
+      map: lightShaftTex,
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  xrayCone.position.set(0.15, 1.28, 0);
+  g.add(emitter, radCollar, emitterLens, xrayCone);
+
+  // Projected cyan laser alignment crosshair on table pad
+  const laserMat = new THREE.MeshBasicMaterial({
+    color: 0x22d3ee,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (const [w, d] of [[0.85, 0.024], [0.024, 0.65]] as const) {
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(w, d), laserMat);
+    bar.rotation.x = -Math.PI / 2;
+    bar.position.set(0.15, 0.89, 0);
+    g.add(bar);
+  }
+
+  // Side Radiology Display Workstation
+  const stand = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.96, 0.45), darkMetalMat);
+  stand.position.set(1.45, 0.48, -0.5);
+  const monBezel = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.48, 0.06), darkMetalMat);
+  monBezel.position.set(1.45, 1.26, -0.5);
+  monBezel.rotation.y = -0.38;
+  const monScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.7, 0.42),
+    new THREE.MeshStandardMaterial({ map: xrayDisplayTex, emissive: 0xffffff, emissiveMap: xrayDisplayTex, emissiveIntensity: 0.85 }),
+  );
+  monScreen.position.set(1.45, 1.26, -0.5);
+  monScreen.rotation.y = -0.38;
+  monScreen.translateZ(0.032);
+  g.add(stand, monBezel, monScreen);
   parent.add(g);
 }
 
@@ -1992,16 +2161,45 @@ function addMysteryCrate(
   cx: number,
   cz: number,
   darkMetalMat: THREE.MeshStandardMaterial,
+  steelMat: THREE.MeshStandardMaterial,
+  crateStencilTex: THREE.CanvasTexture,
+  contactShadowTex: THREE.CanvasTexture,
+  lightShaftTex: THREE.CanvasTexture,
   baseY = 0,
 ): void {
   const g = new THREE.Group();
   g.position.set(cx, baseY, cz);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 1.3),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  g.add(shadow);
+
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 0.7, 0.9),
-    new THREE.MeshStandardMaterial({ color: 0x1e3a4c, roughness: 0.42, metalness: 0.58 }),
+    new THREE.MeshStandardMaterial({ map: crateStencilTex, roughness: 0.46, metalness: 0.42 }),
   );
   base.position.y = 0.35;
+  base.castShadow = true;
   g.add(base);
+
+  // Corner brackets + front latches
+  for (const sx of [-0.74, 0.74]) {
+    for (const sz of [-0.44, 0.44]) {
+      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.08), steelMat);
+      bracket.position.set(sx, 0.36, sz);
+      g.add(bracket);
+    }
+  }
+  for (const hx of [-0.36, 0.36]) {
+    const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.05), steelMat);
+    hasp.position.set(hx, 0.66, 0.47);
+    g.add(hasp);
+  }
+
   const lidPivot = new THREE.Group();
   lidPivot.name = 'crateLidPivot';
   lidPivot.position.set(0, 0.7, -0.45);
@@ -2016,6 +2214,28 @@ function addMysteryCrate(
   beacon.position.set(0, 0.16, 0.45);
   lidPivot.add(beacon);
   g.add(lidPivot);
+
+  const glowLight = new THREE.PointLight(0x38bdf8, 1.3, 6.5, 2.0);
+  glowLight.name = 'crateGlowLight';
+  glowLight.position.set(0, 0.95, 0);
+  g.add(glowLight);
+
+  // Classic CoD Mystery Box vertical golden sky-pillar
+  const pillar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.34, 2.25, 14, 1, true),
+    new THREE.MeshBasicMaterial({
+      map: lightShaftTex,
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  pillar.name = 'cratePillar';
+  pillar.position.set(0, 1.85, 0);
+  g.add(pillar);
 
   const holo = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.26, 0),
@@ -2054,18 +2274,60 @@ function addSupplyCart(
   cx: number,
   cz: number,
   steelMat: THREE.MeshStandardMaterial,
+  darkMetalMat: THREE.MeshStandardMaterial,
+  contactShadowTex: THREE.CanvasTexture,
 ): void {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.72), steelMat);
-  frame.position.y = 0.45;
-  g.add(frame);
-  const jug = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16, 0.18, 0.38, 12),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.2 }),
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 1.05),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.68, depthWrite: false }),
   );
-  jug.position.set(0, 1.09, 0);
-  g.add(jug);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.012;
+  g.add(shadow);
+
+  // 4 caster wheels + 4 corner upright posts + 3 stainless shelves
+  for (const sx of [-0.54, 0.54]) {
+    for (const sz of [-0.31, 0.31]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.035, 10), darkMetalMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(sx, 0.05, sz);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.84, 8), steelMat);
+      post.position.set(sx, 0.48, sz);
+      g.add(wheel, post);
+    }
+  }
+  for (const sy of [0.16, 0.52, 0.88]) {
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.04, 0.68), steelMat);
+    shelf.position.y = sy;
+    g.add(shelf);
+  }
+  const pushHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.68, 8), darkMetalMat);
+  pushHandle.rotation.x = Math.PI / 2;
+  pushHandle.position.set(0.66, 0.94, 0);
+  g.add(pushHandle);
+
+  // Twin glowing blue isopropyl jugs + olive tactical ammo boxes
+  const jugMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.05 });
+  for (const jx of [-0.3, -0.02]) {
+    const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.3, 12), jugMat);
+    jug.position.set(jx, 1.05, -0.08);
+    g.add(jug);
+  }
+  const ammoMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.55 });
+  const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.22), ammoMat);
+  ammoBox.position.set(0.3, 0.99, 0.06);
+  const lowerBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.3), ammoMat);
+  lowerBox.position.set(-0.15, 0.64, 0);
+  const signTex = createSignTexture('FULL AMMO', '$100 REFILL', '#07222b', '#7dd3fc', '#0ea5e9');
+  const plaque = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 0.22, 0.03),
+    new THREE.MeshStandardMaterial({ map: signTex, emissive: 0x0ea5e9, emissiveMap: signTex, emissiveIntensity: 0.75 }),
+  );
+  plaque.position.set(0, 0.7, 0.35);
+  g.add(ammoBox, lowerBox, plaque);
   parent.add(g);
 
   colliders.push({
@@ -2091,27 +2353,111 @@ function addSupplyCart(
 function buildCompoundingStation(
   steelMat: THREE.MeshStandardMaterial,
   darkMetalMat: THREE.MeshStandardMaterial,
+  contactShadowTex: THREE.CanvasTexture,
+  pressureGaugeTex: THREE.CanvasTexture,
+  lightShaftTex: THREE.CanvasTexture,
 ): THREE.Group {
   const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.95), darkMetalMat);
-  base.position.y = 0.5;
-  g.add(base);
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.9, 0.8), steelMat);
-  hood.position.set(0, 1.45, -0.05);
-  g.add(hood);
-  const core = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.26, 0.26, 0.68, 16),
-    new THREE.MeshStandardMaterial({ color: 0xe879f9, emissive: 0xd946ef, emissiveIntensity: 2.2 }),
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 1.55),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.78, depthWrite: false }),
   );
-  core.position.set(0, 1.42, 0.16);
-  g.add(core);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.014;
+  g.add(shadow);
+
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.92, 1.0), darkMetalMat);
+  base.position.y = 0.46;
+  base.castShadow = true;
+  const consoleLip = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 1.12), steelMat);
+  consoleLip.position.set(0, 0.94, 0.04);
+  g.add(base, consoleLip);
+
+  // Recessed illuminated weapon intake bay with steel feed rails
+  const bayFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(1.06, 0.06, 0.56),
+    new THREE.MeshStandardMaterial({ color: 0xf0abfc, emissive: 0xd946ef, emissiveIntensity: 1.3 }),
+  );
+  bayFloor.position.set(0, 1.0, 0.08);
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.85, 0.24), darkMetalMat);
+  backWall.position.set(0, 1.4, -0.32);
+  g.add(bayFloor, backWall);
+  for (const sx of [-0.58, 0.58]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.82, 0.76), steelMat);
+    pillar.position.set(sx, 1.38, 0);
+    g.add(pillar);
+  }
+  for (const rz of [0.02, 0.2]) {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.96, 8), steelMat);
+    rail.rotation.z = Math.PI / 2;
+    rail.position.set(0, 1.08, rz);
+    g.add(rail);
+  }
+
+  // Twin counter-rotating Pack-a-Punch centrifuge coils mounted clear of hood & sign
+  const coilMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x06b6d4, emissiveIntensity: 1.9 });
+  const coreMat = new THREE.MeshStandardMaterial({ color: 0xf0abfc, emissive: 0xe879f9, emissiveIntensity: 2.3 });
+  for (const [cx, name] of [[-0.78, 'papCoilL'], [0.78, 'papCoilR']] as const) {
+    const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.14), steelMat);
+    strut.position.set(cx * 0.9, 1.88, 0.02);
+    g.add(strut);
+    const coil = new THREE.Group();
+    coil.name = name;
+    coil.position.set(cx, 1.95, 0.02);
+    const torus = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.032, 8, 16), coilMat);
+    torus.rotation.x = Math.PI / 2;
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), coreMat);
+    coil.add(torus, core);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const vane = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.04), steelMat);
+      vane.position.set(Math.cos(a) * 0.16, 0, Math.sin(a) * 0.16);
+      vane.rotation.y = a;
+      coil.add(vane);
+    }
+    g.add(coil);
+  }
+
+  // Overhead hood + marquee + mounted analog PSI gauge
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.22, 0.88), steelMat);
+  hood.position.set(0, 1.88, -0.02);
+  g.add(hood);
+  const gaugeBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 16), darkMetalMat);
+  gaugeBezel.rotation.x = Math.PI / 2;
+  gaugeBezel.position.set(-0.56, 0.72, 0.51);
+  const gaugeDial = new THREE.Mesh(
+    new THREE.CircleGeometry(0.075, 16),
+    new THREE.MeshStandardMaterial({ map: pressureGaugeTex, roughness: 0.3 }),
+  );
+  gaugeDial.position.set(-0.56, 0.72, 0.532);
+  g.add(gaugeBezel, gaugeDial);
+
   const signTex = createSignTexture('COMPOUNDER', 'PACK-A-PUNCH LAB', '#1f0b2e', '#f0abfc', '#d946ef');
   const sign = new THREE.Mesh(
-    new THREE.BoxGeometry(1.3, 0.32, 0.08),
-    new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xd946ef, emissiveMap: signTex, emissiveIntensity: 1.1 }),
+    new THREE.BoxGeometry(1.36, 0.34, 0.08),
+    new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xd946ef, emissiveMap: signTex, emissiveIntensity: 1.15 }),
   );
-  sign.position.set(0, 2.1, 0.32);
+  sign.position.set(0, 2.15, 0.34);
   g.add(sign);
+
+  const papLight = new THREE.PointLight(0xd946ef, 2.2, 7.5, 2.0);
+  papLight.name = 'papGlowLight';
+  papLight.position.set(0, 1.45, 0.65);
+  const papCone = new THREE.Mesh(
+    new THREE.ConeGeometry(1.35, 2.2, 16, 1, true),
+    new THREE.MeshBasicMaterial({
+      map: lightShaftTex,
+      color: 0xe879f9,
+      transparent: true,
+      opacity: 0.09,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  papCone.position.set(0, 1.15, 0.15);
+  g.add(papLight, papCone);
   return g;
 }
 
@@ -2173,6 +2519,7 @@ function addClinicPerkMachines(
   interactables: Interactable[],
   steelMat: THREE.MeshStandardMaterial,
   darkMetalMat: THREE.MeshStandardMaterial,
+  contactShadowTex: THREE.CanvasTexture,
 ): void {
   const machines: Array<{
     perkId: PerkId;
@@ -2255,6 +2602,14 @@ function addClinicPerkMachines(
     const g = new THREE.Group();
     g.position.set(m.x, 0, m.z);
     g.rotation.y = m.rotY;
+
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.45, 1.15),
+      new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.72, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.012;
+    g.add(shadow);
 
     const cab = new THREE.Mesh(
       new THREE.BoxGeometry(1.0, 1.98, 0.68),

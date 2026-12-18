@@ -971,6 +971,75 @@ export function resolveCircleColliders(pos: THREE.Vector3, radius: number, colli
   return collided;
 }
 
+export interface ColliderRayHit {
+  dist: number;
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+}
+
+/** Fast 2D XZ ray-AABB intersection against active line-of-sight-blocking wall/door colliders. */
+export function raycastCollidersXZ(
+  ox: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  maxDist: number,
+  colliders: BoxCollider[],
+): ColliderRayHit | null {
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-6 || maxDist <= 0) return null;
+  const ux = dx / len;
+  const uz = dz / len;
+
+  let best: ColliderRayHit | null = null;
+  for (const c of colliders) {
+    if (!c.active || !c.blocksLos) continue;
+    let tMin = -Infinity;
+    let tMax = Infinity;
+    let hitXAxis = true;
+
+    if (Math.abs(ux) < 1e-7) {
+      if (ox < c.minX || ox > c.maxX) continue;
+    } else {
+      const invX = 1 / ux;
+      let t1 = (c.minX - ox) * invX;
+      let t2 = (c.maxX - ox) * invX;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      tMin = t1;
+      tMax = t2;
+      hitXAxis = true;
+    }
+
+    if (Math.abs(uz) < 1e-7) {
+      if (oz < c.minZ || oz > c.maxZ) continue;
+    } else {
+      const invZ = 1 / uz;
+      let t1 = (c.minZ - oz) * invZ;
+      let t2 = (c.maxZ - oz) * invZ;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tMin) {
+        tMin = t1;
+        hitXAxis = false;
+      }
+      tMax = Math.min(tMax, t2);
+    }
+
+    if (tMin > tMax || tMin <= 0.001 || tMin > maxDist) continue;
+    if (!best || tMin < best.dist) {
+      best = {
+        dist: tMin,
+        x: ox + ux * tMin,
+        z: oz + uz * tMin,
+        nx: hitXAxis ? (ux > 0 ? -1 : 1) : 0,
+        nz: hitXAxis ? 0 : (uz > 0 ? -1 : 1),
+      };
+    }
+  }
+  return best;
+}
+
 /** Fast 2D XZ slab intersection against active wall/door colliders that block line of sight. */
 export function hasLineOfSightXZ(
   ax: number,

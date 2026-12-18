@@ -52,6 +52,8 @@ export interface HudSnapshot {
   difficulty: 'walkIn' | 'urgent' | 'trauma';
   palName: string;
   decoyCount: number;
+  isCrouching?: boolean;
+  isSliding?: boolean;
   minimap?: {
     playerX: number;
     playerZ: number;
@@ -80,7 +82,7 @@ export interface HudCallbacks {
   onHapticsToggle: () => boolean;
   onMuteToggle: () => boolean;
   onSelectWeapon: (idx: number) => void;
-  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee') => void;
+  onTouchAction: (action: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee' | 'crouch') => void;
   onTouchMove: (dx: number, dy: number, sprinting: boolean) => void;
   onTouchLook: (dx: number, dy: number) => void;
 }
@@ -149,6 +151,7 @@ export class FpsHud {
   private readonly touchUseBtn: HTMLButtonElement;
   private readonly touchPurgeBtn: HTMLButtonElement;
   private readonly touchDecoyBtn: HTMLButtonElement;
+  private readonly touchCrouchBtn: HTMLButtonElement;
 
   private readonly perksRowEl: HTMLDivElement;
   private readonly powerupsRowEl: HTMLDivElement;
@@ -329,6 +332,7 @@ export class FpsHud {
           <button class="tc-btn tc-swap" data-act="swap">SWAP</button>
           <button class="tc-btn tc-decoy" data-act="decoy">DEC 2</button>
           <button class="tc-btn tc-melee" data-act="melee">WIPE</button>
+          <button class="tc-btn tc-crouch" data-act="crouch">SLIDE</button>
           <button class="tc-btn tc-fire" data-act="fire">SPRAY</button>
         </div>
       </div>
@@ -514,6 +518,7 @@ export class FpsHud {
     this.touchUseBtn = this.root.querySelector('.tc-use')!;
     this.touchPurgeBtn = this.root.querySelector('.tc-purge')!;
     this.touchDecoyBtn = this.root.querySelector('.tc-decoy')!;
+    this.touchCrouchBtn = this.root.querySelector('.tc-crouch')!;
     this.perksRowEl = this.root.querySelector('.hud-perks-row')!;
     this.powerupsRowEl = this.root.querySelector('.hud-powerups-row')!;
     this.titleBestBadgeEl = this.root.querySelector('.title-best-badge')!;
@@ -937,6 +942,7 @@ export class FpsHud {
           else if (act === 'interact') this.callbacks.onTouchAction('interact');
           else if (act === 'decoy') this.callbacks.onTouchAction('decoy');
           else if (act === 'melee') this.callbacks.onTouchAction('melee');
+          else if (act === 'crouch') this.callbacks.onTouchAction('crouch');
         });
       }
     });
@@ -1157,6 +1163,7 @@ export class FpsHud {
     this.touchPurgeBtn.classList.toggle('ready', purgeReady);
     this.touchDecoyBtn.textContent = `DEC ${snap.decoyCount}`;
     this.touchDecoyBtn.classList.toggle('empty', snap.decoyCount <= 0);
+    this.touchCrouchBtn.classList.toggle('active', Boolean(snap.isCrouching || snap.isSliding));
 
     // 5. Weapon & Bottle Meter (custom Pack-a-Punch names on Tier 1/2)
     const active = snap.weapons[snap.activeIndex];
@@ -1844,7 +1851,7 @@ const HUD_CSS = `
 }
 .touch-look-zone { position: fixed; right: 0; top: 56px; width: 56vw; bottom: 0; pointer-events: auto; touch-action: none; }
 
-.touch-arc { position: fixed; right: var(--safe-r); bottom: calc(var(--safe-b) + 84px); width: 172px; height: 154px; pointer-events: none; }
+.touch-arc { position: fixed; right: var(--safe-r); bottom: calc(var(--safe-b) + 84px); width: 172px; height: 176px; pointer-events: none; }
 .tc-btn {
   position: absolute; pointer-events: auto; cursor: pointer; border-radius: 50%; touch-action: none;
   display: grid; place-items: center;
@@ -1867,6 +1874,8 @@ const HUD_CSS = `
 .tc-decoy { right: 128px; bottom: 0px; width: 38px; height: 38px; font-size: 8px; border-color: rgba(250, 204, 21, 0.55); color: #fde047; }
 .tc-decoy.empty { opacity: 0.35; }
 .tc-melee { right: 74px; bottom: 108px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(127, 255, 212, 0.55); color: #7fffd4; }
+.tc-crouch { right: 14px; bottom: 132px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(56, 189, 248, 0.52); color: #bae6fd; }
+.tc-crouch.active { background: rgba(14, 165, 233, 0.36); box-shadow: 0 0 12px rgba(56, 189, 248, 0.65); color: #fff; }
 .tc-use {
   right: 126px; bottom: 92px; width: 48px; height: 48px;
   background: rgba(250, 204, 21, 0.9); border-color: #fef08a; color: #422006; font-size: 10px;
@@ -1892,7 +1901,7 @@ const HUD_CSS = `
   .hud-ammo-res { font-size: 11px; }
   .hud-bottle-meter { height: 20px; width: 9px; }
   .hud-slots { display: none; } /* SWAP button handles switching cleanly on phones */
-  .touch-arc { bottom: calc(var(--safe-b) + 64px); width: 164px; height: 140px; }
+  .touch-arc { bottom: calc(var(--safe-b) + 64px); width: 164px; height: 164px; }
   .tc-fire { width: 62px; height: 62px; font-size: 10px; }
   .tc-ads { right: 8px; bottom: 72px; width: 42px; height: 42px; }
   .tc-reload { right: 70px; bottom: 54px; width: 40px; height: 40px; font-size: 8px; }
@@ -1900,6 +1909,7 @@ const HUD_CSS = `
   .tc-swap { right: 120px; bottom: 38px; width: 38px; height: 38px; font-size: 8px; }
   .tc-decoy { right: 120px; bottom: 0px; width: 36px; height: 36px; font-size: 7.5px; }
   .tc-melee { right: 68px; bottom: 100px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-crouch { right: 10px; bottom: 122px; width: 38px; height: 38px; font-size: 7.5px; }
   .title-logo { font-size: 44px; }
   .start-cta { padding: 10px 32px; font-size: 15px; }
 }

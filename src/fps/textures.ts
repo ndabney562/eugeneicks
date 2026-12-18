@@ -1066,3 +1066,93 @@ export function createQuarantineMistTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/** Stenciled dark military-medical containment crate texture for Mystery Supply Crates. */
+export function createCrateStencilTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 256);
+  ctx.fillStyle = '#162633';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Recessed horizontal ribbing & corner hazard chevrons
+  ctx.fillStyle = '#0d1821';
+  for (const ry of [28, 198]) ctx.fillRect(0, ry, 512, 22);
+  ctx.fillStyle = '#eab308';
+  for (const cx of [14, 466]) {
+    ctx.fillRect(cx, 18, 32, 8);
+    ctx.fillRect(cx, 230, 32, 8);
+  }
+  // Steel rivet studs
+  ctx.fillStyle = '#64748b';
+  for (let x = 36; x < 480; x += 54) {
+    ctx.beginPath();
+    ctx.arc(x, 16, 4, 0, Math.PI * 2);
+    ctx.arc(x, 240, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(56, 68, 400, 120);
+  ctx.fillStyle = '#7dd3fc';
+  ctx.textAlign = 'center';
+  ctx.font = '900 22px system-ui, sans-serif';
+  ctx.fillText('EUGENELAND BIO-ARMORY', 256, 114);
+  ctx.fillStyle = '#fde047';
+  ctx.font = '900 28px system-ui, sans-serif';
+  ctx.fillText('MYSTERY CRATE // $350', 256, 158);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Glowing cyan radiology display monitor texture for the X-Ray Suite gantry workstation. */
+export function createXrayDisplayTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 320);
+  ctx.fillStyle = '#04121b';
+  ctx.fillRect(0, 0, 512, 320);
+
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(0, 0, 512, 40);
+  ctx.fillStyle = '#f0f9ff';
+  ctx.font = '900 18px system-ui, sans-serif';
+  ctx.fillText('RADIOLOGY SUITE // CODE BLUE SCAN', 16, 27);
+
+  // Stylized cyan ribcage radiograph + glowing pathogen cluster highlights
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.72)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(154, 68); ctx.lineTo(154, 278);
+  ctx.stroke();
+  for (let i = 0; i < 6; i++) {
+    const y = 92 + i * 28;
+    const rx = 56 + Math.sin((i / 5) * Math.PI) * 30;
+    ctx.beginPath();
+    ctx.ellipse(154, y, rx, 11, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(244, 63, 94, 0.78)';
+  ctx.beginPath();
+  ctx.arc(182, 138, 16, 0, Math.PI * 2);
+  ctx.arc(124, 174, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Telemetry sidebar
+  ctx.fillStyle = '#092230';
+  ctx.fillRect(284, 62, 206, 232);
+  ctx.fillStyle = '#7fffd4';
+  ctx.font = '800 17px monospace';
+  ctx.fillText('DOSE: 420 mSv', 300, 102);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('SPORE LOAD: CRITICAL', 300, 138);
+  ctx.fillStyle = '#fde047';
+  ctx.fillText('SWITCH #3: SOUTH WALL', 300, 174);
+  ctx.fillStyle = '#fda4af';
+  ctx.fillText('X-RAY TRAP: ONLINE', 300, 210);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}

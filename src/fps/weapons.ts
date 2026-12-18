@@ -197,6 +197,7 @@ export class WeaponViewModel {
     isAds: boolean,
     isReloading: boolean,
     reloadProgress = 0,
+    slideBlend = 0,
   ): void {
     this.adsBlend = THREE.MathUtils.lerp(this.adsBlend, isAds && !isReloading ? 1 : 0, Math.min(1, dt * 12));
     this.reloadBlend = THREE.MathUtils.lerp(this.reloadBlend, isReloading ? 1 : 0, Math.min(1, dt * 10));
@@ -339,9 +340,13 @@ export class WeaponViewModel {
     const inspYaw = inspectWave * 0.72;
     const inspRoll = -inspectWave * 0.42;
 
+    const slideDropY = 0.045 * slideBlend;
+    const slideYaw = 0.14 * slideBlend;
+    const slideRoll = -0.26 * slideBlend;
+
     this.swayGroup.position.set(
       THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX + slashX + inspX,
-      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY + inspY,
+      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
       THREE.MathUtils.lerp(hipZ, adsZ, this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
     );
 
@@ -349,8 +354,8 @@ export class WeaponViewModel {
     const sprintYaw = isSprinting && !isAds ? 0.28 : 0;
     this.swayGroup.rotation.set(
       this.recoilPitch + reloadPitch - equipDrop * 1.6 + slashPitch,
-      sprintYaw - this.swayX * 1.8 + slashYaw + inspYaw,
-      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll + inspRoll,
+      sprintYaw - this.swayX * 1.8 + slashYaw + inspYaw + slideYaw,
+      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll + inspRoll + slideRoll,
     );
   }
 
@@ -515,10 +520,23 @@ export class WeaponViewModel {
       receiverCap.position.set(0, -0.005, 0.18);
       g.add(receiverCap);
 
-      // Matte top rail + reflex sight ring + clinical mint dot
+      // Matte top rail + notched picatinny ribs + reflex sight ring + rear tritium dots
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.018, 0.38), darkPolymer);
       rail.position.set(0, 0.068, -0.14);
       g.add(rail);
+      for (let r = 0; r < 6; r++) {
+        const notch = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.006, 0.016), brushedSteel);
+        notch.position.set(0, 0.079, 0.02 - r * 0.052);
+        g.add(notch);
+      }
+      const tritiumMat = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 1.5 });
+      for (const tx of [-0.012, 0.012]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.016, 0.014), darkPolymer);
+        post.position.set(tx, 0.088, -0.05);
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 6, 6), tritiumMat);
+        dot.position.set(tx, 0.092, -0.042);
+        g.add(post, dot);
+      }
 
       const sight = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0045, 8, 18), brushedSteel);
       sight.position.set(0, 0.108, -0.26);
@@ -531,19 +549,19 @@ export class WeaponViewModel {
       sightDot.position.set(0, 0.108, -0.26);
       g.add(sightDot);
 
-      // Brass pressure gauge mounted on upper left receiver
-      const gaugeHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 16), brassMat);
-      gaugeHousing.rotation.x = Math.PI / 2 - 0.35;
-      gaugeHousing.position.set(-0.042, 0.066, 0.04);
-      g.add(gaugeHousing);
-
+      // Textured brass 85 PSI pressure gauge mounted on upper left receiver facing the eye
+      const gaugeGroup = new THREE.Group();
+      gaugeGroup.position.set(-0.042, 0.068, 0.038);
+      gaugeGroup.rotation.set(-0.28, -0.26, 0);
+      const gaugeHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.016, 16), brassMat);
+      gaugeHousing.rotation.x = Math.PI / 2;
       const gaugeFace = new THREE.Mesh(
-        new THREE.CircleGeometry(0.017, 14),
-        new THREE.MeshBasicMaterial({ color: 0xf8fafc }),
+        new THREE.CircleGeometry(0.018, 16),
+        new THREE.MeshStandardMaterial({ map: this.pressureGaugeTex, roughness: 0.28 }),
       );
-      gaugeFace.rotation.x = -0.35;
-      gaugeFace.position.set(-0.042, 0.07, 0.05);
-      g.add(gaugeFace);
+      gaugeFace.position.z = 0.009;
+      gaugeGroup.add(gaugeHousing, gaugeFace);
+      g.add(gaugeGroup);
 
       // Dual sculpted LatheGeometry translucent pressurized bleach tanks + glowing inner fluid
       const tankProfile = [
@@ -718,13 +736,27 @@ export class WeaponViewModel {
       canister.position.set(0, -0.02, -0.08);
       g.add(canister);
 
-      // Matte clinical band + warning stripe around canister
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.085, 22), darkPolymer);
+      // Matte clinical band + hazard warning label collar around canister + top carry handle/sight bar
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.074, 0.074, 0.095, 22, 1, true),
+        new THREE.MeshStandardMaterial({ map: this.bottleLabelTex, roughness: 0.44 }),
+      );
       band.rotation.x = Math.PI / 2;
+      band.rotation.y = Math.PI * 0.7;
       band.position.set(0, -0.02, -0.08);
       g.add(band);
 
-      // Brass pressure regulator valve + side dial
+      const carryBar = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.28, 10), brushedSteel);
+      carryBar.rotation.x = Math.PI / 2;
+      carryBar.position.set(0, 0.092, -0.22);
+      g.add(carryBar);
+      for (const cz of [-0.09, -0.35]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.042, 0.022), darkPolymer);
+        post.position.set(0, 0.07, cz);
+        g.add(post);
+      }
+
+      // Brass pressure regulator valve + side PSI dial
       const valveStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.042, 14), brassMat);
       valveStem.position.set(0, 0.065, -0.02);
       g.add(valveStem);
@@ -733,6 +765,19 @@ export class WeaponViewModel {
       valveWheel.rotation.x = Math.PI / 2;
       valveWheel.position.set(0, 0.088, -0.02);
       g.add(valveWheel);
+
+      const foggerGauge = new THREE.Group();
+      foggerGauge.position.set(-0.042, 0.056, -0.02);
+      foggerGauge.rotation.y = -Math.PI * 0.32;
+      const fGBody = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.014, 16), brassMat);
+      fGBody.rotation.x = Math.PI / 2;
+      const fGDial = new THREE.Mesh(
+        new THREE.CircleGeometry(0.015, 16),
+        new THREE.MeshStandardMaterial({ map: this.pressureGaugeTex, roughness: 0.3 }),
+      );
+      fGDial.position.z = 0.008;
+      foggerGauge.add(fGBody, fGDial);
+      g.add(foggerGauge);
 
       // Sculpted LatheGeometry flared dispersion bell
       const bellProfile = [
@@ -870,20 +915,35 @@ export class WeaponViewModel {
       this.activeDrum = drumGroup;
       g.add(drumGroup);
 
-      // Top bridge rail + reflex sight ring over drum
+      // Top bridge rail + notched ribs + reflex sight ring + cyan reticle dot
       const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.018, 0.44), darkPolymer);
       topRail.position.set(0, 0.074, -0.22);
       g.add(topRail);
+      for (let r = 0; r < 6; r++) {
+        const notch = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.006, 0.016), brushedSteel);
+        notch.position.set(0, 0.085, -0.04 - r * 0.06);
+        g.add(notch);
+      }
 
       const sightRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 8, 16), brushedSteel);
       sightRing.position.set(0, 0.106, -0.34);
-      g.add(sightRing);
+      const reticleDot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.004, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee }),
+      );
+      reticleDot.position.set(0, 0.106, -0.34);
+      g.add(sightRing, reticleDot);
 
-      // Fluted launcher barrel + steel muzzle brake
+      // Fluted launcher barrel + 3 cooling rings + steel muzzle brake
       const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.35, 18), darkPolymer);
       tube.rotation.x = Math.PI / 2;
       tube.position.set(0, 0.022, -0.37);
       g.add(tube);
+      for (const rz of [-0.26, -0.36, -0.46]) {
+        const cool = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.0045, 8, 18), brushedSteel);
+        cool.position.set(0, 0.022, rz);
+        g.add(cool);
+      }
 
       const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.007, 8, 18), brushedSteel);
       muzzleRing.position.set(0, 0.022, -0.545);
@@ -1008,6 +1068,28 @@ export class WeaponViewModel {
       );
       fizzRing.position.set(0, 0.018, -0.58);
       g.add(fizzRing);
+
+      // Left-flank brass PSI pressure gauge + hooded cyan front sight bead
+      const foamGauge = new THREE.Group();
+      foamGauge.position.set(-0.046, 0.06, -0.14);
+      foamGauge.rotation.y = -Math.PI * 0.32;
+      const fmBody = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.012, 16), brassMat);
+      fmBody.rotation.x = Math.PI / 2;
+      const fmDial = new THREE.Mesh(
+        new THREE.CircleGeometry(0.014, 16),
+        new THREE.MeshStandardMaterial({ map: this.pressureGaugeTex, roughness: 0.3 }),
+      );
+      fmDial.position.z = 0.007;
+      foamGauge.add(fmBody, fmDial);
+      const hood = new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.0024, 6, 12, Math.PI * 1.25), darkPolymer);
+      hood.position.set(0, 0.056, -0.49);
+      hood.rotation.z = -Math.PI * 0.125;
+      const sightBead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.004, 6, 6),
+        new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: 1.4 }),
+      );
+      sightBead.position.set(0, 0.056, -0.49);
+      g.add(foamGauge, hood, sightBead);
 
       const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.075, 6, 10), darkPolymer);
       grip.position.set(0, -0.095, 0.045);
