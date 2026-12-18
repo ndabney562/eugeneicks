@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GERMS, type GermDef } from '../data/germs';
 import { PX_TO_M, type BoxCollider, type WindowBarricade } from './clinicBuilder';
+import { WINDOW_TEAR_INTERVAL_SEC } from './balanceConfig';
 import { createContactShadowTexture, createOrganicNormalTexture } from './textures';
 import type { FpsParticles } from './particles';
 
@@ -708,7 +709,7 @@ export class EnemyManager {
               if (win.plankMeshes[win.planks]) win.plankMeshes[win.planks].visible = false;
               onBoardRipped?.(win);
               particles.spawnBurst(win.breachPos.clone().setY(1.2), 0xd6a66a, 8, 0.35);
-              g.tearTimer = 1.05;
+              g.tearTimer = WINDOW_TEAR_INTERVAL_SEC;
               if (win.planks <= 0) g.breachState = 'climbingIn';
             }
           }
