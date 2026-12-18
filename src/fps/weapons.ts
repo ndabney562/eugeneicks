@@ -6,6 +6,7 @@ import {
   createSoftParticleTexture,
   createWatchFaceTexture,
 } from './textures';
+import type { AmmoModId } from './ammoMods';
 
 export interface WeaponState {
   id: string;
@@ -14,6 +15,7 @@ export interface WeaponState {
   reserve: number;
   maxMag: number;
   maxReserve: number;
+  ammoMod?: AmmoModId;
 }
 
 export function getEffectiveEquipment(id: string, tier: number): EquipmentDef {

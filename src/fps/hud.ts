@@ -16,11 +16,12 @@ import {
 } from '../core/leaderboard';
 import { hasNativeHost, postNativeMessage } from '../core/platform';
 import type { ProjectedWaypoint } from './waypoints';
+import { AMMO_MODS } from './ammoMods';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
   relAngle: number;
-  kind: 'germ' | 'boss' | 'crate' | 'door' | 'compounder' | 'perk' | 'powerup' | 'wallBuy' | 'barricade' | 'powerSwitch' | 'trap' | 'eeSwitch' | 'scribeStation' | 'exfilRadio' | 'epiStation';
+  kind: 'germ' | 'boss' | 'crate' | 'door' | 'compounder' | 'perk' | 'powerup' | 'wallBuy' | 'barricade' | 'powerSwitch' | 'trap' | 'eeSwitch' | 'scribeStation' | 'exfilRadio' | 'epiStation' | 'chemBench';
 }
 
 export interface HudSnapshot {
@@ -130,6 +131,7 @@ export class FpsHud {
 
   private readonly weaponNameEl: HTMLDivElement;
   private readonly weaponTierEl: HTMLDivElement;
+  private readonly weaponModEl: HTMLSpanElement;
   private readonly ammoMagEl: HTMLSpanElement;
   private readonly ammoReserveEl: HTMLSpanElement;
   private readonly bottleFillEl: HTMLDivElement;
@@ -341,6 +343,7 @@ export class FpsHud {
           <div class="hud-reload-hint" hidden>[R] REFILL</div>
           <div class="hud-weapon-meta">
             <span class="hud-tier-pill" data-tier="0">GENERIC</span>
+            <span class="hud-mod-pill" hidden>CRYO</span>
             <span class="hud-weapon-name">ISOPROPYL SQUIRT BOTTLE</span>
           </div>
           <div class="hud-ammo-cluster">
@@ -525,6 +528,7 @@ export class FpsHud {
 
     this.weaponNameEl = this.root.querySelector('.hud-weapon-name')!;
     this.weaponTierEl = this.root.querySelector('.hud-tier-pill')!;
+    this.weaponModEl = this.root.querySelector('.hud-mod-pill')!;
     this.ammoMagEl = this.root.querySelector('.hud-ammo-mag')!;
     this.ammoReserveEl = this.root.querySelector('.hud-ammo-res')!;
     this.bottleFillEl = this.root.querySelector('.hud-bottle-fill')!;
@@ -1282,6 +1286,15 @@ export class FpsHud {
       this.weaponNameEl.textContent = getPackAPunchName(active.id, active.tier);
       this.weaponTierEl.textContent = getTierLabel(active.tier);
       this.weaponTierEl.dataset.tier = String(active.tier);
+      if (active.ammoMod) {
+        const modMeta = AMMO_MODS[active.ammoMod];
+        this.weaponModEl.hidden = false;
+        this.weaponModEl.textContent = modMeta.shortLabel;
+        this.weaponModEl.style.color = modMeta.hex;
+        this.weaponModEl.style.borderColor = modMeta.hex;
+      } else {
+        this.weaponModEl.hidden = true;
+      }
       this.ammoMagEl.textContent = String(Math.ceil(active.mag));
       this.ammoReserveEl.textContent = def.rechargePerSecond
         ? '∞ CHARGE'
@@ -1823,6 +1836,11 @@ const HUD_CSS = `
   background: rgba(56, 189, 248, 0.25); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45);
 }
 .hud-tier-pill[data-tier="2"] { background: rgba(217, 70, 239, 0.35); color: #f5d0fe; border-color: #e879f9; }
+.hud-mod-pill {
+  font-size: 9px; font-weight: 900; letter-spacing: 1px; padding: 2px 6px; border-radius: 4px;
+  background: rgba(8, 20, 28, 0.85); border: 1px solid #38bdf8; color: #38bdf8;
+}
+.hud-mod-pill[hidden] { display: none; }
 .hud-weapon-name { font-size: 12px; font-weight: 900; letter-spacing: 0.7px; text-shadow: 0 2px 6px #000; }
 .hud-ammo-cluster { display: flex; align-items: flex-end; gap: 10px; }
 .hud-bottle-meter {

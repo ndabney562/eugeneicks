@@ -1012,6 +1012,49 @@ class FpsAudio {
     }
   }
 
+  /** Chemical ammo mod proc SFX: Cryo crystalline shimmer, Bio-Shock zap, or Chlorine sizzle. */
+  public playAmmoModProc(mod: 'cryo' | 'shock' | 'burn'): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (mod === 'cryo') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(2400, now);
+      osc.frequency.exponentialRampToValueAtTime(3600, now + 0.11);
+      g.gain.setValueAtTime(0.06, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    } else if (mod === 'shock') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(1400, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.11);
+      g.gain.setValueAtTime(0.11, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    } else if (this.noiseBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2600, now);
+      bp.Q.value = 1.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.13);
+    }
+  }
+
   /** Soft low-pass landing thud after jumping or dropping down. */
   public playLandThud(intensity = 1): void {
     const ctx = this.ready();

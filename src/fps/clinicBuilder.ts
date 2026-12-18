@@ -57,7 +57,8 @@ export type InteractKind =
   | 'eeSwitch'
   | 'scribeStation'
   | 'exfilRadio'
-  | 'epiStation';
+  | 'epiStation'
+  | 'chemBench';
 
 export interface ClinicTrap {
   id: string;
@@ -1655,6 +1656,40 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     label: 'EPI-REVIVE SYRINGE',
     cost: 750,
     mesh: epiGroup,
+  });
+
+  // Central Lab Chem-Mod Bench (x = 18.6, z = 14.8) for Cryo / Bio-Shock / Chlorine Burn ammo mods
+  const chemGroup = new THREE.Group();
+  chemGroup.position.set(18.6, 0, 14.8);
+  const chemTable = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.92, 0.56), steelMat);
+  chemTable.position.y = 0.46;
+  chemGroup.add(chemTable);
+  const flaskColors = [0x38bdf8, 0x22d3ee, 0xf59e0b];
+  flaskColors.forEach((col, idx) => {
+    const flask = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.085, 0.24, 10),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.55, roughness: 0.15 }),
+    );
+    flask.position.set((idx - 1) * 0.26, 1.04, 0);
+    chemGroup.add(flask);
+  });
+  const chemSignTex = createSignTexture('CHEM-MOD BENCH', 'AMMO MODS $400', '#081b26', '#e0f2fe', '#38bdf8');
+  const chemSignMat = new THREE.MeshStandardMaterial({ map: chemSignTex, emissive: 0x38bdf8, emissiveMap: chemSignTex, emissiveIntensity: 0.9 });
+  const chemSignFront = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.24), chemSignMat);
+  chemSignFront.position.set(0, 1.38, 0.015);
+  const chemSignBack = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.24), chemSignMat);
+  chemSignBack.position.set(0, 1.38, -0.015);
+  chemSignBack.rotation.y = Math.PI;
+  chemGroup.add(chemSignFront, chemSignBack);
+  group.add(chemGroup);
+  interactables.push({
+    id: 'chem_bench',
+    kind: 'chemBench',
+    position: new THREE.Vector3(18.6, 1.15, 14.8),
+    radius: 2.3,
+    label: 'APPLY CHEM AMMO MOD',
+    cost: 400,
+    mesh: chemGroup,
   });
 
   // Ambulance Bay Extraction Beacon (hidden until Exfil is called)

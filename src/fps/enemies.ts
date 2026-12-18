@@ -40,6 +40,9 @@ export interface Germ3D {
   staggerTimer: number;
   slowUntil: number;
   slowFactor: number;
+  burnUntil: number;
+  burnDps: number;
+  cryoUntil: number;
   flippedUntil: number;
   stunUntil: number;
   attackCooldown: number;
@@ -130,6 +133,9 @@ export class EnemyManager {
       staggerTimer: 0,
       slowUntil: 0,
       slowFactor: 1,
+      burnUntil: 0,
+      burnDps: 0,
+      cryoUntil: 0,
       flippedUntil: 0,
       stunUntil: 0,
       attackCooldown: 0,
@@ -657,6 +663,24 @@ export class EnemyManager {
         g.hitFlash = Math.max(0, g.hitFlash - dt * 6.5);
         g.bodyMat.emissive.setHex(g.hitFlash > 0.25 ? 0xffffff : g.def.color);
         g.bodyMat.emissiveIntensity = (g.def.boss ? 0.42 : 0.24) + g.hitFlash * 2.2;
+      } else if (nowSec < g.burnUntil && g.burnDps > 0) {
+        g.bodyMat.emissive.setHex(0xf97316);
+        g.bodyMat.emissiveIntensity = 0.65 + Math.sin(nowSec * 16) * 0.2;
+      } else if (nowSec < g.cryoUntil) {
+        g.bodyMat.emissive.setHex(0x38bdf8);
+        g.bodyMat.emissiveIntensity = 0.55;
+      } else {
+        g.bodyMat.emissive.setHex(g.def.color);
+        g.bodyMat.emissiveIntensity = g.def.boss ? 0.42 : 0.24;
+      }
+
+      if (nowSec < g.burnUntil && g.burnDps > 0) {
+        g.hp -= g.burnDps * dt;
+        if (g.hp <= 0) {
+          g.alive = false;
+          onGermKilledByDot(g);
+          continue;
+        }
       }
 
       // Friendly gel puddles DOT & slow

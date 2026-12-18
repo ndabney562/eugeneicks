@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createSoftParticleTexture } from './textures';
+import type { AmmoModId } from './ammoMods';
 
 interface SprayParticle {
   mesh: THREE.Sprite;
@@ -39,6 +40,7 @@ export interface LobProjectile {
   puddleMs: number;
   puddleDps: number;
   puddleSlow: number;
+  ammoMod?: AmmoModId;
   life: number;
 }
 
