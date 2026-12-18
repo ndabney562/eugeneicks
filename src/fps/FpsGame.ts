@@ -186,6 +186,8 @@ export class FpsGame {
   private slideCooldown = 0;
   private readonly slideDir = new THREE.Vector2();
   private crouchKeyLatch = false;
+  private touchCrouching = false;
+  private touchSlideQueued = false;
   private slideViewBlend = 0;
   private dailyShiftEnabled = false;
   private readonly todaysShift = getTodaysShift();
@@ -424,6 +426,8 @@ export class FpsGame {
     this.isReloading = false;
     this.isFiring = false;
     this.isAds = false;
+    this.touchCrouching = false;
+    this.touchSlideQueued = false;
     this.adsSnapTimer = 0;
     this.ownedPerks.clear();
     this.unlockedRooms.clear();
@@ -451,6 +455,8 @@ export class FpsGame {
     this.slideTimer = 0;
     this.slideCooldown = 0;
     this.crouchKeyLatch = false;
+    this.touchCrouching = false;
+    this.touchSlideQueued = false;
     this.slideViewBlend = 0;
     this.weaponHitCounts.clear();
     this.toxicTickTimer = 0;
@@ -594,6 +600,8 @@ export class FpsGame {
     this.mode = 'paused';
     this.isFiring = false;
     this.isAds = false;
+    this.touchCrouching = false;
+    this.touchSlideQueued = false;
     fpsAudio.setAmbienceActive(false);
     this.hud.setMode('paused');
     if (document.pointerLockElement) document.exitPointerLock();
@@ -781,7 +789,7 @@ export class FpsGame {
     });
   }
 
-  private handleTouchAction(act: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee'): void {
+  private handleTouchAction(act: 'fireStart' | 'fireEnd' | 'adsToggle' | 'reload' | 'interact' | 'purge' | 'swap' | 'decoy' | 'melee' | 'crouch'): void {
     fpsAudio.unlock();
     if (act === 'fireStart') this.isFiring = true;
     else if (act === 'fireEnd') this.isFiring = false;
@@ -794,6 +802,14 @@ export class FpsGame {
     else if (act === 'decoy') this.tryThrowDecoy();
     else if (act === 'melee') this.tryMeleeWipe();
     else if (act === 'swap') this.swapWeapon((this.activeWeaponIdx + 1) % this.weapons.length);
+    else if (act === 'crouch') {
+      if (this.touchMove.sprinting && -this.touchMove.y > 0.2 && this.grounded && this.slideCooldown <= 0 && this.slideTimer <= 0 && !this.isAds) {
+        this.touchSlideQueued = true;
+        this.touchCrouching = false;
+      } else {
+        this.touchCrouching = !this.touchCrouching;
+      }
+    }
   }
 
   private applyLookDelta(dx: number, dy: number): void {
@@ -1779,9 +1795,9 @@ export class FpsGame {
     }
     if (!bestGerm) return;
 
-    const dx = bestGerm.position.x - this.playerPos.x;
-    const dz = bestGerm.position.z - this.playerPos.z;
-    const dy = bestGerm.position.y + bestGerm.hitHeight * 0.72 - this.playerPos.y;
+    const dx = bestGerm.position.x - this.camera.position.x;
+    const dz = bestGerm.position.z - this.camera.position.z;
+    const dy = bestGerm.position.y + bestGerm.hitHeight * 0.72 - this.camera.position.y;
     const horizDist = Math.max(0.01, Math.hypot(dx, dz));
     const desiredYaw = Math.atan2(-dx, -dz);
     const desiredPitch = THREE.MathUtils.clamp(Math.atan2(dy, horizDist), -1.1, 1.1);
@@ -1833,9 +1849,10 @@ export class FpsGame {
       strafeIn /= inputLen;
     }
 
-    const crouchHeld = this.keys.has('KeyC') || this.keys.has('ControlLeft') || gp.crouch;
-    const crouchJustPressed = crouchHeld && !this.crouchKeyLatch;
+    const crouchHeld = this.keys.has('KeyC') || this.keys.has('ControlLeft') || gp.crouch || this.touchCrouching;
+    const crouchJustPressed = (crouchHeld && !this.crouchKeyLatch) || this.touchSlideQueued;
     this.crouchKeyLatch = crouchHeld;
+    this.touchSlideQueued = false;
 
     const wantsSprintInput = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
       && forwardIn > 0.2 && !this.isAds;
@@ -1904,6 +1921,7 @@ export class FpsGame {
       this.grounded = false;
       this.slideTimer = 0;
       this.isCrouching = false;
+      this.touchCrouching = false;
     }
     this.playerVelY -= 16.5 * dt;
     this.playerPos.y += this.playerVelY * dt;
@@ -2190,9 +2208,11 @@ export class FpsGame {
       damageFlash: this.damageFlash,
       damageAngleRad: this.damageAngleRad,
       mucusFlash: this.mucusFlash,
-      crosshairSpread: this.isAds ? 2 : 7 + inputLen * 9 + (this.isFiring || wantsAutoFire ? 6 : 0),
+      crosshairSpread: this.isAds ? 2 : (7 + inputLen * 9 + (this.isFiring || wantsAutoFire ? 6 : 0)) * (this.isCrouching ? 0.72 : 1),
       isAds: this.isAds,
       isSprinting,
+      isCrouching: this.isCrouching,
+      isSliding: this.slideTimer > 0,
       targetLocked,
       streak: this.streak,
       playerYaw: this.playerYaw,
