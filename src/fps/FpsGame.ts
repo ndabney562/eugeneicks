@@ -1496,6 +1496,7 @@ export class FpsGame {
           puddleMs: 4200,
           puddleDps: 18,
           puddleSlow: 0.42,
+          ammoMod: w.ammoMod,
         },
         0x22d3ee,
         0.16,
@@ -1675,7 +1676,9 @@ export class FpsGame {
         }
       }
       this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : 8, 0.28);
-      if (!res.killed && h.germ.alive) this.applyAmmoModOnHit(w.ammoMod, h.germ, h.point);
+      if (!res.blocked && (w.ammoMod === 'shock' || (!res.killed && h.germ.alive))) {
+        this.applyAmmoModOnHit(w.ammoMod, h.germ, h.point);
+      }
       this.onHitFeedback(res.killed, res.crit, h.point, res.dealt, res.blocked);
       if (res.killed) this.handleGermKilled(h.germ, res.crit);
     }
@@ -1849,7 +1852,11 @@ export class FpsGame {
             this.elapsed,
             false,
           );
-          this.onHitFeedback(res.killed, false, new THREE.Vector3(g.position.x, g.hitHeight * 0.65, g.position.z), res.dealt, res.blocked);
+          const hitPt = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.65, g.position.z);
+          if (!res.blocked && (proj.ammoMod === 'shock' || (!res.killed && g.alive))) {
+            this.applyAmmoModOnHit(proj.ammoMod, g, hitPt);
+          }
+          this.onHitFeedback(res.killed, false, hitPt, res.dealt, res.blocked);
           if (res.killed) this.handleGermKilled(g, false);
         }
       }
