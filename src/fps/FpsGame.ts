@@ -14,7 +14,7 @@ import {
   type Interactable,
   type PerkId,
 } from './clinicBuilder';
-import { EnemyManager, hasLineOfSightXZ, resolveCircleColliders, type Germ3D } from './enemies';
+import { EnemyManager, hasLineOfSightXZ, raycastCollidersXZ, resolveCircleColliders, type Germ3D } from './enemies';
 import { FpsParticles, type LobProjectile } from './particles';
 import { PowerUpManager, POWERUP_META, type PowerUpKind } from './powerups';
 import {
@@ -180,6 +180,13 @@ export class FpsGame {
   private meleeCooldown = 0;
   private recoilPitchKick = 0;
   private fovPunch = 0;
+  private isCrouching = false;
+  private crouchBlend = 0;
+  private slideTimer = 0;
+  private slideCooldown = 0;
+  private readonly slideDir = new THREE.Vector2();
+  private crouchKeyLatch = false;
+  private slideViewBlend = 0;
   private dailyShiftEnabled = false;
   private readonly todaysShift = getTodaysShift();
   private readonly weaponHitCounts = new Map<string, number>();
@@ -439,6 +446,12 @@ export class FpsGame {
     this.meleeCooldown = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
+    this.isCrouching = false;
+    this.crouchBlend = 0;
+    this.slideTimer = 0;
+    this.slideCooldown = 0;
+    this.crouchKeyLatch = false;
+    this.slideViewBlend = 0;
     this.weaponHitCounts.clear();
     this.toxicTickTimer = 0;
     this.clearDecoy();
@@ -1220,6 +1233,18 @@ export class FpsGame {
     const muzzle = this.viewModel.getMuzzleWorldPosition();
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
     const rangeM = Math.max(10, def.range * PX_TO_M * 2.3);
+    const clipRayToWall = (maxR: number, impactCol: number): THREE.Vector3 => {
+      const horizLen = Math.hypot(forward.x, forward.z);
+      const hit = horizLen > 1e-4
+        ? raycastCollidersXZ(this.camera.position.x, this.camera.position.z, forward.x, forward.z, maxR * horizLen, this.clinic.colliders)
+        : null;
+      const t3d = hit ? Math.min(maxR, hit.dist / horizLen) : maxR;
+      const endPt = this.camera.position.clone().addScaledVector(forward, t3d);
+      if (hit && endPt.y >= -0.2 && endPt.y <= 3.3 + this.clinic.getFloorHeightAt(endPt.x, endPt.z)) {
+        this.particles.spawnWallImpact(endPt, new THREE.Vector3(hit.nx, 0.15, hit.nz), impactCol);
+      }
+      return endPt;
+    };
 
     if (w.id === 'gelLauncher') {
       const vel = forward.clone().multiplyScalar(17);
@@ -1283,7 +1308,7 @@ export class FpsGame {
           current = nextBest;
         }
       } else {
-        this.particles.spawnBeam(muzzle, muzzle.clone().addScaledVector(forward, 6.5), 0x38bdf8, 0.035, 0.14);
+        this.particles.spawnBeam(muzzle, clipRayToWall(6.5, 0x38bdf8), 0x38bdf8, 0.035, 0.14);
       }
       return;
     }
@@ -1292,7 +1317,7 @@ export class FpsGame {
       const hits = this.findGermsInRay(this.camera.position, forward, rangeM, 0.55, 1);
       const primaryPoint = hits.length > 0
         ? hits[0].point
-        : this.camera.position.clone().addScaledVector(forward, rangeM);
+        : clipRayToWall(rangeM, 0xe879f9);
       this.particles.spawnBeam(muzzle, primaryPoint, 0xe879f9, 0.045, 0.14);
       this.particles.spawnBeam(muzzle, primaryPoint, 0x22d3ee, 0.02, 0.12);
 
@@ -1340,7 +1365,7 @@ export class FpsGame {
       const hits = this.findGermsInRay(this.camera.position, forward, rangeM, 0.42, maxTargets);
       const beamEnd = hits.length > 0
         ? hits[hits.length - 1].point
-        : this.camera.position.clone().addScaledVector(forward, rangeM);
+        : clipRayToWall(rangeM, w.tier >= 2 ? 0xf0abfc : 0xa855f7);
       this.particles.spawnBeam(muzzle, beamEnd, w.tier >= 2 ? 0xf0abfc : 0xa855f7, 0.038, 0.11);
 
       for (const h of hits) {
@@ -1363,7 +1388,7 @@ export class FpsGame {
     }
 
     // Pressurized Sprayers (Squirt Bottle, Bleach Soaker, Lysol Fogger) — punchy visible tracer + mist!
-    const spreadRad = ((def.spreadDeg * Math.PI) / 180) * (this.isAds ? 0.5 : 1.0);
+    const spreadRad = ((def.spreadDeg * Math.PI) / 180) * (this.isAds ? 0.5 : this.isCrouching ? 0.72 : 1.0);
     const streamCol = w.tier >= 2 ? 0xe879f9 : w.tier === 1 ? 0x38bdf8 : def.color;
     this.particles.spawnSpray(
       muzzle,
@@ -1381,7 +1406,7 @@ export class FpsGame {
 
     const tracerEnd = hits.length > 0
       ? hits[0].point
-      : this.camera.position.clone().addScaledVector(forward, Math.min(rangeM, 14));
+      : clipRayToWall(Math.min(rangeM, 14), streamCol);
     this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
 
     const round1SquirtBoost = w.id === 'squirtBottle' && this.round === 1 ? 1.35 : 1.0;
@@ -1478,6 +1503,12 @@ export class FpsGame {
   }
 
   private handleGermKilled(germ: Germ3D, wasHeadshot = false, wasMelee = false): void {
+    this.particles.spawnMicrobeGibs(
+      new THREE.Vector3(germ.position.x, germ.position.y + germ.hitHeight * 0.5, germ.position.z),
+      germ.def.color,
+      wasHeadshot || wasMelee ? 8 : 5,
+      germ.position.y,
+    );
     this.kills++;
     this.streak++;
     this.bestStreak = Math.max(this.bestStreak, this.streak);
@@ -1657,10 +1688,10 @@ export class FpsGame {
     }
   }
 
-  private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean } {
+  private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean; crouch: boolean } {
     const pads = navigator.getGamepads?.();
     const gp = pads?.[0];
-    if (!gp) return { moveX: 0, moveZ: 0, sprint: false };
+    if (!gp) return { moveX: 0, moveZ: 0, sprint: false, crouch: false };
 
     const dead = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
     const lx = dead(gp.axes[0] ?? 0);
@@ -1673,7 +1704,7 @@ export class FpsGame {
     this.isAds = (gp.buttons[6]?.value ?? 0) > 0.3;
     if (gp.buttons[2]?.pressed) this.tryInteract();
     if (gp.buttons[5]?.pressed) this.trySinusPurge();
-    return { moveX: lx, moveZ: ly, sprint: Boolean(gp.buttons[10]?.pressed) };
+    return { moveX: lx, moveZ: ly, sprint: Boolean(gp.buttons[10]?.pressed), crouch: Boolean(gp.buttons[1]?.pressed) };
   }
 
   private handlePowerUpCollected(kind: PowerUpKind, pos: THREE.Vector3): void {
@@ -1802,8 +1833,35 @@ export class FpsGame {
       strafeIn /= inputLen;
     }
 
-    const isSprinting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
+    const crouchHeld = this.keys.has('KeyC') || this.keys.has('ControlLeft') || gp.crouch;
+    const crouchJustPressed = crouchHeld && !this.crouchKeyLatch;
+    this.crouchKeyLatch = crouchHeld;
+
+    const wantsSprintInput = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
       && forwardIn > 0.2 && !this.isAds;
+    const forwardVec = new THREE.Vector3(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
+    const rightVec = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
+
+    this.slideCooldown = Math.max(0, this.slideCooldown - dt);
+    if (crouchJustPressed && wantsSprintInput && this.grounded && this.slideCooldown <= 0 && this.slideTimer <= 0) {
+      const sdx = forwardVec.x * forwardIn + rightVec.x * strafeIn;
+      const sdz = forwardVec.z * forwardIn + rightVec.z * strafeIn;
+      const sLen = Math.hypot(sdx, sdz) || 1;
+      this.slideDir.set(sdx / sLen, sdz / sLen);
+      this.slideTimer = 0.58;
+      this.slideCooldown = 1.05;
+      this.isCrouching = false;
+      fpsAudio.playSlide();
+      fpsHaptics.light(60);
+      this.fovPunch = Math.min(5.0, this.fovPunch + 2.5);
+    }
+    if (this.slideTimer > 0) {
+      this.slideTimer = Math.max(0, this.slideTimer - dt);
+    } else {
+      this.isCrouching = crouchHeld;
+    }
+
+    const isSprinting = wantsSprintInput && !this.isCrouching && this.slideTimer <= 0;
 
     this.toxicTickTimer = Math.max(0, this.toxicTickTimer - dt);
     let puddleSlow = 1.0;
@@ -1824,16 +1882,19 @@ export class FpsGame {
 
     const palSprintMult = this.palId === 'kaya' ? 1.14 : 1.0;
     const perkSpeedMult = this.ownedPerks.has('speedScrub') ? 1.16 : 1.0;
-    const baseSpeed = (isSprinting ? 5.6 * palSprintMult : this.isAds ? 2.5 : 3.9) * puddleSlow * perkSpeedMult;
-    const forwardVec = new THREE.Vector3(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
-    const rightVec = new THREE.Vector3(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
-
-    const targetVelX = (forwardVec.x * forwardIn + rightVec.x * strafeIn) * baseSpeed;
-    const targetVelZ = (forwardVec.z * forwardIn + rightVec.z * strafeIn) * baseSpeed;
-    const accel = inputLen > 0.05 ? 10.5 : 13.0;
-    const blend = 1 - Math.exp(-accel * dt);
-    this.playerVelXZ.x += (targetVelX - this.playerVelXZ.x) * blend;
-    this.playerVelXZ.y += (targetVelZ - this.playerVelXZ.y) * blend;
+    if (this.slideTimer > 0) {
+      const slideProgress = 1 - this.slideTimer / 0.58;
+      const slideSpeed = THREE.MathUtils.lerp(8.1, 3.2, slideProgress) * puddleSlow;
+      this.playerVelXZ.set(this.slideDir.x * slideSpeed, this.slideDir.y * slideSpeed);
+    } else {
+      const baseSpeed = (this.isCrouching ? 2.3 : isSprinting ? 5.6 * palSprintMult : this.isAds ? 2.5 : 3.9) * puddleSlow * perkSpeedMult;
+      const targetVelX = (forwardVec.x * forwardIn + rightVec.x * strafeIn) * baseSpeed;
+      const targetVelZ = (forwardVec.z * forwardIn + rightVec.z * strafeIn) * baseSpeed;
+      const accel = inputLen > 0.05 ? 10.5 : 13.0;
+      const blend = 1 - Math.exp(-accel * dt);
+      this.playerVelXZ.x += (targetVelX - this.playerVelXZ.x) * blend;
+      this.playerVelXZ.y += (targetVelZ - this.playerVelXZ.y) * blend;
+    }
     this.playerPos.x += this.playerVelXZ.x * dt;
     this.playerPos.z += this.playerVelXZ.y * dt;
 
@@ -1841,6 +1902,8 @@ export class FpsGame {
     if (this.keys.has('Space') && this.grounded) {
       this.playerVelY = jumpVel;
       this.grounded = false;
+      this.slideTimer = 0;
+      this.isCrouching = false;
     }
     this.playerVelY -= 16.5 * dt;
     this.playerPos.y += this.playerVelY * dt;
@@ -1858,9 +1921,13 @@ export class FpsGame {
       this.grounded = true;
     }
 
+    const targetCrouchDrop = this.slideTimer > 0 ? 0.68 : this.isCrouching ? 0.48 : 0;
+    this.crouchBlend = THREE.MathUtils.lerp(this.crouchBlend, targetCrouchDrop, Math.min(1, dt * 14));
+    this.slideViewBlend = THREE.MathUtils.lerp(this.slideViewBlend, this.slideTimer > 0 ? 1 : 0, Math.min(1, dt * 14));
+
     fpsAudio.updateListener(this.playerPos, this.playerYaw, this.playerPitch);
     const horizSpeed = this.playerVelXZ.length();
-    if (this.grounded && horizSpeed > 0.7) {
+    if (this.grounded && horizSpeed > 0.7 && this.slideTimer <= 0) {
       this.footstepTimer -= dt;
       if (this.footstepTimer <= 0) {
         fpsAudio.playFootstep(isSprinting);
@@ -1885,7 +1952,7 @@ export class FpsGame {
       this.germAudioTimer = 2.4 + Math.random() * 1.8;
     }
 
-    this.camera.position.set(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+    this.camera.position.set(this.playerPos.x, this.playerPos.y - this.crouchBlend, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.playerYaw;
     this.camera.rotation.x = this.playerPitch;
@@ -2053,7 +2120,7 @@ export class FpsGame {
 
     this.recoilPitchKick = THREE.MathUtils.lerp(this.recoilPitchKick, 0, Math.min(1, dt * 15));
     this.fovPunch = THREE.MathUtils.lerp(this.fovPunch, 0, Math.min(1, dt * 12));
-    const targetFov = (this.isAds ? 56 : isSprinting ? 79 : 74) + this.fovPunch;
+    const targetFov = (this.isAds ? 56 : isSprinting ? 79 : 74) + (this.slideTimer > 0 ? 7 : 0) + this.fovPunch;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
       this.camera.updateProjectionMatrix();
@@ -2063,13 +2130,13 @@ export class FpsGame {
     const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.18;
     const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.18;
 
-    this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y + shakeY, this.playerPos.z);
+    this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y - this.crouchBlend + shakeY, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.playerYaw;
     this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick, -1.25, 1.25);
 
     const reloadProg = this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0;
-    this.viewModel.update(dt, inputLen, isSprinting, this.isAds, this.isReloading, reloadProg);
+    this.viewModel.update(dt, inputLen, isSprinting, this.isAds, this.isReloading, reloadProg, this.slideViewBlend);
 
     this.damageFlash = Math.max(0, this.damageFlash - dt * 1.4);
     if (this.damageFlash <= 0.05) this.damageAngleRad = null;

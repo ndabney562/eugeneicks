@@ -56,6 +56,16 @@ interface FloorSplatter {
   baseOpacity: number;
 }
 
+interface MicrobeGib {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  floorY: number;
+  bounced: boolean;
+}
+
 function createSplatterTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -109,23 +119,70 @@ export class FpsParticles {
   private readonly spriteTex: THREE.CanvasTexture;
   private readonly splatterTex: THREE.CanvasTexture;
   private readonly splatterGeo: THREE.PlaneGeometry;
+  private readonly gibGeo: THREE.IcosahedronGeometry;
   private readonly particles: SprayParticle[] = [];
   private readonly beams: BeamEffect[] = [];
   public readonly puddles: FloorPuddle[] = [];
   public readonly projectiles: LobProjectile[] = [];
   private readonly rings: ShockwaveRing[] = [];
   private readonly splatters: FloorSplatter[] = [];
+  private readonly gibs: MicrobeGib[] = [];
   private readonly flashLights: Array<{ light: THREE.PointLight; life: number; maxLife: number; baseIntensity: number }> = [];
   private readonly maxParticles: number;
   private readonly maxSplatters: number;
+  private readonly maxGibs: number;
 
   constructor(scene: THREE.Scene, ultraQuality: boolean) {
     this.scene = scene;
     this.spriteTex = createSoftParticleTexture();
     this.splatterTex = createSplatterTexture();
     this.splatterGeo = new THREE.PlaneGeometry(1, 1);
+    this.gibGeo = new THREE.IcosahedronGeometry(0.085, 0);
     this.maxParticles = ultraQuality ? 260 : 130;
     this.maxSplatters = ultraQuality ? 32 : 18;
+    this.maxGibs = ultraQuality ? 48 : 22;
+  }
+
+  /** Burst spinning glossy bioluminescent organic pathogen gibs on germ elimination. */
+  public spawnMicrobeGibs(pos: THREE.Vector3, colorHex: number, count = 6, floorY = 0): void {
+    for (let i = 0; i < count; i++) {
+      if (this.gibs.length >= this.maxGibs) {
+        const oldest = this.gibs.shift()!;
+        this.scene.remove(oldest.mesh);
+        (oldest.mesh.material as THREE.Material).dispose();
+      }
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+        metalness: 0.08,
+      });
+      const mesh = new THREE.Mesh(this.gibGeo, mat);
+      const sc = 0.72 + Math.random() * 0.65;
+      mesh.scale.set(sc, sc * 0.85, sc);
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 3.2;
+      this.gibs.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 2.8, Math.sin(ang) * spd),
+        rotVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
+        life: 0,
+        maxLife: 0.85,
+        floorY,
+        bounced: false,
+      });
+    }
+  }
+
+  /** Tactile rebounding wall-impact mist & spark droplets when a shot hits a wall or closed door. */
+  public spawnWallImpact(pos: THREE.Vector3, normal: THREE.Vector3, colorHex: number): void {
+    const offset = pos.clone().addScaledVector(normal, 0.04);
+    this.spawnSpray(offset, normal, colorHex, 5, 3.8, 0.85, 0.12);
+    this.spawnSpray(offset, normal, 0xffffff, 1, 0.5, 0.1, 0.18);
   }
 
   /** Pooled organic translucent floor splatter decal left behind on germ elimination. */
@@ -459,6 +516,38 @@ export class FpsParticles {
       }
     }
 
+    // Update microbe disintegration gibs
+    for (let i = this.gibs.length - 1; i >= 0; i--) {
+      const gib = this.gibs[i];
+      gib.life += dt;
+      if (gib.life >= gib.maxLife) {
+        this.scene.remove(gib.mesh);
+        (gib.mesh.material as THREE.Material).dispose();
+        this.gibs.splice(i, 1);
+        continue;
+      }
+      gib.vel.y -= 14.5 * dt;
+      gib.mesh.position.addScaledVector(gib.vel, dt);
+      gib.mesh.rotation.x += gib.rotVel.x * dt;
+      gib.mesh.rotation.y += gib.rotVel.y * dt;
+      gib.mesh.rotation.z += gib.rotVel.z * dt;
+      const bounceY = gib.floorY + 0.06;
+      if (gib.mesh.position.y <= bounceY) {
+        gib.mesh.position.y = bounceY;
+        if (!gib.bounced) {
+          gib.bounced = true;
+          gib.vel.y = Math.abs(gib.vel.y) * 0.35;
+          gib.vel.x *= 0.55;
+          gib.vel.z *= 0.55;
+        } else {
+          gib.vel.set(0, 0, 0);
+        }
+      }
+      const t = gib.life / gib.maxLife;
+      const fadeScale = Math.max(0.05, 1 - t);
+      gib.mesh.scale.setScalar(fadeScale);
+    }
+
     // Update lobbed projectiles
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -505,6 +594,12 @@ export class FpsParticles {
       (sp.mesh.material as THREE.Material).dispose();
     }
     this.splatters.length = 0;
+
+    for (const gib of this.gibs) {
+      this.scene.remove(gib.mesh);
+      (gib.mesh.material as THREE.Material).dispose();
+    }
+    this.gibs.length = 0;
 
     for (const proj of this.projectiles) {
       this.scene.remove(proj.mesh);
