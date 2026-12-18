@@ -7,6 +7,7 @@ import {
   createWatchFaceTexture,
 } from './textures';
 import type { AmmoModId } from './ammoMods';
+import { getPapCamoSpec } from './aaaMaterials';
 
 export interface WeaponState {
   id: string;
@@ -470,22 +471,33 @@ export class WeaponViewModel {
   private buildWeaponMesh(id: string, tier: number): THREE.Group {
     const g = new THREE.Group();
 
-    const papEmissive = tier >= 2 ? 0xd946ef : tier === 1 ? 0x38bdf8 : 0x000000;
-    const papIntensity = tier >= 2 ? 0.95 : tier === 1 ? 0.45 : 0;
+    const pap = getPapCamoSpec(tier);
+    const papEmissive = pap.emissiveHex;
+    const papIntensity = pap.emissiveIntensity;
 
-    const darkPolymer = new THREE.MeshStandardMaterial({
+    const darkPolymer = new THREE.MeshPhysicalMaterial({
       color: 0x1e293b,
-      roughness: 0.42,
-      metalness: 0.32,
+      roughness: Math.max(0.06, 0.42 * pap.roughnessScale),
+      metalness: Math.min(1, 0.32 + pap.metalnessBoost),
       emissive: papEmissive,
       emissiveIntensity: papIntensity * 0.35,
+      clearcoat: pap.clearcoat,
+      clearcoatRoughness: pap.clearcoatRoughness,
+      iridescence: pap.iridescence,
+      iridescenceIOR: pap.iridescenceIOR,
+      envMapIntensity: 1.45,
     });
-    const brushedSteel = new THREE.MeshStandardMaterial({
+    const brushedSteel = new THREE.MeshPhysicalMaterial({
       color: 0xdbeafe,
-      roughness: 0.2,
-      metalness: 0.86,
+      roughness: Math.max(0.06, 0.2 * pap.roughnessScale),
+      metalness: Math.min(1, 0.86 + pap.metalnessBoost),
       emissive: papEmissive,
       emissiveIntensity: papIntensity * 0.4,
+      clearcoat: pap.clearcoat,
+      clearcoatRoughness: pap.clearcoatRoughness,
+      iridescence: pap.iridescence,
+      iridescenceIOR: pap.iridescenceIOR,
+      envMapIntensity: 1.45,
     });
     const brassMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
@@ -504,12 +516,17 @@ export class WeaponViewModel {
 
     if (id === 'bleachSoaker') {
       // Tactical Bleach Super Soaker Hydro-Carbine with Sculpted Tanks, Pressure Gauge & Sliding Pump
-      const bodyMat = new THREE.MeshStandardMaterial({
+      const bodyMat = new THREE.MeshPhysicalMaterial({
         color: tier >= 2 ? 0x3b0764 : 0xeab308,
-        roughness: 0.32,
-        metalness: 0.22,
+        roughness: Math.max(0.06, 0.32 * pap.roughnessScale),
+        metalness: Math.min(1, 0.22 + pap.metalnessBoost),
         emissive: papEmissive,
         emissiveIntensity: papIntensity * 0.4,
+        clearcoat: pap.clearcoat,
+        clearcoatRoughness: pap.clearcoatRoughness,
+        iridescence: pap.iridescence,
+        iridescenceIOR: pap.iridescenceIOR,
+        envMapIntensity: 1.45,
       });
 
       // Contoured cylindrical-oval main receiver
@@ -965,12 +982,17 @@ export class WeaponViewModel {
 
     if (id === 'ionizer9000') {
       // Wonder Weapon: Ionizer 9000 — Sci-Fi Plasma-Coil Cannon with Rotating Magnetic Coils
-      const chassisMat = new THREE.MeshStandardMaterial({
+      const chassisMat = new THREE.MeshPhysicalMaterial({
         color: tier >= 2 ? 0x2e1065 : 0x0f172a,
-        roughness: 0.26,
-        metalness: 0.68,
+        roughness: Math.max(0.06, 0.26 * pap.roughnessScale),
+        metalness: Math.min(1, 0.68 + pap.metalnessBoost),
         emissive: papEmissive,
         emissiveIntensity: papIntensity * 0.45,
+        clearcoat: pap.clearcoat,
+        clearcoatRoughness: pap.clearcoatRoughness,
+        iridescence: pap.iridescence,
+        iridescenceIOR: pap.iridescenceIOR,
+        envMapIntensity: 1.45,
       });
       const plasmaMat = new THREE.MeshStandardMaterial({
         color: 0xf0abfc,
@@ -1179,12 +1201,17 @@ export class WeaponViewModel {
     g.add(collar);
 
     // Sleek contoured ergonomic sprayer shroud (tapered cylinder + curved back hump, no chunky box)
-    const shroudMat = new THREE.MeshStandardMaterial({
+    const shroudMat = new THREE.MeshPhysicalMaterial({
       color: 0x263445,
-      roughness: 0.42,
-      metalness: 0.28,
+      roughness: Math.max(0.06, 0.42 * pap.roughnessScale),
+      metalness: Math.min(1, 0.28 + pap.metalnessBoost),
       emissive: papEmissive,
       emissiveIntensity: papIntensity * 0.35,
+      clearcoat: pap.clearcoat,
+      clearcoatRoughness: pap.clearcoatRoughness,
+      iridescence: pap.iridescence,
+      iridescenceIOR: pap.iridescenceIOR,
+      envMapIntensity: 1.45,
     });
     const shroudMain = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.028, 0.165, 16), shroudMat);
     shroudMain.rotation.x = Math.PI / 2;

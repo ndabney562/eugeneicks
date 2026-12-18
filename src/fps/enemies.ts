@@ -3,6 +3,7 @@ import { GERMS, type GermDef } from '../data/germs';
 import { PX_TO_M, type BoxCollider, type WindowBarricade } from './clinicBuilder';
 import { WINDOW_TEAR_INTERVAL_SEC } from './balanceConfig';
 import { createContactShadowTexture, createOrganicNormalTexture } from './textures';
+import { getMicrobeMaterialSpec } from './aaaMaterials';
 import type { FpsParticles } from './particles';
 
 export type BreachState = 'approachingWindow' | 'tearingBoard' | 'climbingIn' | 'chasing';
@@ -84,14 +85,23 @@ export class EnemyManager {
             ? 1.15
             : 1.5;
 
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const matSpec = getMicrobeMaterialSpec(Boolean(def.boss), def.shape);
+    const bodyMat = new THREE.MeshPhysicalMaterial({
       color: def.color,
       emissive: def.color,
-      emissiveIntensity: def.boss ? 0.45 : 0.26,
+      emissiveIntensity: matSpec.emissiveIntensity,
       normalMap: this.normalTex,
       normalScale: new THREE.Vector2(1.25, 1.25),
-      roughness: def.shape === 'shell' ? 0.26 : 0.24,
-      metalness: def.shape === 'shell' ? 0.54 : 0.16,
+      roughness: matSpec.roughness,
+      metalness: matSpec.metalness,
+      clearcoat: matSpec.clearcoat,
+      clearcoatRoughness: matSpec.clearcoatRoughness,
+      sheen: matSpec.sheen,
+      sheenColor: new THREE.Color(def.color),
+      sheenRoughness: matSpec.sheenRoughness,
+      iridescence: matSpec.iridescence,
+      iridescenceIOR: matSpec.iridescenceIOR,
+      envMapIntensity: 1.45,
     });
 
     const rig = this.buildMicrobeRig(def, radius, hitHeight, bodyMat);

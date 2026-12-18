@@ -1492,46 +1492,165 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     group.add(stLight);
   }
 
-  // Parked 3D Emergency Ambulance with flashing red/blue lightbar
+  // Parked AAA Sculpted Type-III Emergency Ambulance with sloped cab, slatted grille, bullbar & alternating red/blue strobes
   const ambGroup = new THREE.Group();
   ambGroup.position.set(9.6, 0, 32.0);
-  const ambBody = new THREE.Mesh(
-    new THREE.BoxGeometry(4.4, 1.85, 2.15),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.22 }),
-  );
-  ambBody.position.set(0.4, 1.25, 0);
+  const ambPaintMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.22,
+    metalness: 0.18,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.5,
+  });
+  const ambBody = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.88, 2.16), ambPaintMat);
+  ambBody.position.set(0.4, 1.28, 0);
   ambBody.castShadow = true;
   ambGroup.add(ambBody);
-  const ambCab = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 1.35, 2.05),
-    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.3, metalness: 0.24 }),
-  );
-  ambCab.position.set(-2.35, 0.98, 0);
-  ambGroup.add(ambCab);
-  const ambStripe = new THREE.Mesh(
-    new THREE.BoxGeometry(4.44, 0.26, 2.18),
-    new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.4 }),
-  );
-  ambStripe.position.set(0.4, 1.15, 0);
-  ambGroup.add(ambStripe);
-  for (const [wx, wz] of [[-2.1, -1.05], [-2.1, 1.05], [1.6, -1.05], [1.6, 1.05]]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.24, 14), darkMetalMat);
-    wheel.rotation.x = Math.PI / 2;
-    wheel.position.set(wx, 0.42, wz);
-    ambGroup.add(wheel);
+  // Roof HVAC pod + rear chamfered light housing
+  const ambRoofPod = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 1.28), ambPaintMat);
+  ambRoofPod.position.set(0.85, 2.28, 0);
+  ambGroup.add(ambRoofPod);
+
+  // Upright cab cabin + sloped aerodynamic hood + front nose grille housing
+  const ambCabCabin = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.38, 2.02), ambPaintMat);
+  ambCabCabin.position.set(-2.04, 1.06, 0);
+  ambCabCabin.castShadow = true;
+  const ambHood = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.42, 1.94), ambPaintMat);
+  ambHood.position.set(-2.72, 0.92, 0);
+  ambHood.rotation.z = 0.22;
+  ambHood.castShadow = true;
+  const ambLowerNose = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.52, 1.96), ambPaintMat);
+  ambLowerNose.position.set(-2.78, 0.58, 0);
+  ambGroup.add(ambCabCabin, ambHood, ambLowerNose);
+
+  // Dark chrome slatted radiator grille + heavy front chrome bullbar bumper
+  const grilleRecess = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 1.06), darkMetalMat);
+  grilleRecess.position.set(-3.12, 0.66, 0);
+  ambGroup.add(grilleRecess);
+  for (let gs = 0; gs < 4; gs++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.032, 0.98), steelMat);
+    slat.position.set(-3.15, 0.52 + gs * 0.095, 0);
+    ambGroup.add(slat);
   }
-  const ambRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.4 });
-  const ambBlueMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.4 });
-  const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.72), ambRedMat);
-  barRed.position.set(-1.3, 2.24, -0.45);
-  const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.72), ambBlueMat);
-  barBlue.position.set(-1.3, 2.24, 0.45);
-  // Reflective tinted windshield, rear step bumper, and twin headlights cutting through night rain
+  const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 2.08), steelMat);
+  frontBumper.position.set(-3.2, 0.34, 0);
+  const bullbarTop = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.12, 10), steelMat);
+  bullbarTop.rotation.x = Math.PI / 2;
+  bullbarTop.position.set(-3.32, 0.74, 0);
+  ambGroup.add(frontBumper, bullbarTop);
+  for (const bz of [-0.52, 0.52]) {
+    const bullPost = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.42, 8), steelMat);
+    bullPost.position.set(-3.3, 0.54, bz);
+    ambGroup.add(bullPost);
+  }
+
+  // Recessed tinted windshield + A-pillars + brow roof visor
   const windshield = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.58, 1.82),
+    new THREE.BoxGeometry(0.06, 0.58, 1.76),
     new THREE.MeshPhysicalMaterial({ color: 0x09131c, roughness: 0.08, metalness: 0.25, clearcoat: 1.0, clearcoatRoughness: 0.04 }),
   );
-  windshield.position.set(-3.12, 1.24, 0);
+  windshield.position.set(-2.48, 1.38, 0);
+  windshield.rotation.z = 0.34;
+  ambGroup.add(windshield);
+  for (const pz of [-0.92, 0.92]) {
+    const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.09), darkMetalMat);
+    aPillar.position.set(-2.46, 1.38, pz);
+    aPillar.rotation.z = 0.34;
+    const mirrorArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.16), darkMetalMat);
+    mirrorArm.position.set(-2.35, 1.18, pz * 1.15);
+    const mirrorHead = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.12), darkMetalMat);
+    mirrorHead.position.set(-2.36, 1.24, pz * 1.24);
+    ambGroup.add(aPillar, mirrorArm, mirrorHead);
+  }
+
+  // Red reflective side EMS stripe + crisp white medical cross emblem + rear chevron tail
+  const ambStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.45, roughness: 0.24 });
+  const ambStripe = new THREE.Mesh(new THREE.BoxGeometry(4.44, 0.24, 2.18), ambStripeMat);
+  ambStripe.position.set(0.4, 1.14, 0);
+  ambGroup.add(ambStripe);
+  for (const sz of [-1.095, 1.095]) {
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.44, 0.02), ambPaintMat);
+    crossV.position.set(0.45, 1.56, sz);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.02), ambPaintMat);
+    crossH.position.set(0.45, 1.56, sz);
+    ambGroup.add(crossV, crossH);
+  }
+  const rearChevron = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.56, 1.98),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.28, roughness: 0.3 }),
+  );
+  rearChevron.position.set(2.61, 0.72, 0);
+  ambGroup.add(rearChevron);
+  const tailLightMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 2.0 });
+  for (const tz of [-0.84, 0.84]) {
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.16), tailLightMat);
+    tail.position.set(2.61, 0.86, tz);
+    ambGroup.add(tail);
+  }
+
+  // Wheel-well fender arches + tires + alloy rims & hubs
+  for (const [wx, wz] of [[-2.18, -1.04], [-2.18, 1.04], [1.6, -1.04], [1.6, 1.04]]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.24, 16), darkMetalMat);
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.set(wx, 0.42, wz);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.255, 12), steelMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(wx, 0.42, wz);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.27, 10), darkMetalMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(wx, 0.42, wz);
+    const fender = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.12, 0.12), darkMetalMat);
+    fender.position.set(wx, 0.88, wz * 1.02);
+    ambGroup.add(wheel, rim, hub, fender);
+  }
+
+  // Amber roof clearance lights on cab brow
+  const amberClearMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 2.2 });
+  for (const cz of [-0.28, 0, 0.28]) {
+    const cl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.1), amberClearMat);
+    cl.position.set(-2.34, 1.79, cz);
+    ambGroup.add(cl);
+  }
+
+  // Upgraded roof LED lightbar housing with alternating red/blue strobes & live PointLight
+  const lightbarHousing = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 1.56), darkMetalMat);
+  lightbarHousing.position.set(-1.66, 2.25, 0);
+  ambGroup.add(lightbarHousing);
+  const ambRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.8 });
+  const ambBlueMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 2.8 });
+  const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.68), ambRedMat);
+  barRed.position.set(-1.66, 2.28, -0.44);
+  const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.68), ambBlueMat);
+  barBlue.position.set(-1.66, 2.28, 0.44);
+  const ambRedFlareMat = new THREE.MeshBasicMaterial({
+    color: 0xef4444,
+    map: lightShaftTex,
+    transparent: true,
+    opacity: 0.26,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const ambBlueFlareMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    map: lightShaftTex,
+    transparent: true,
+    opacity: 0.26,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const redFlare = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.2, 12, 1, true), ambRedFlareMat);
+  redFlare.rotation.z = -Math.PI / 2;
+  redFlare.position.set(-3.2, 2.28, -0.44);
+  const blueFlare = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.2, 12, 1, true), ambBlueFlareMat);
+  blueFlare.rotation.z = -Math.PI / 2;
+  blueFlare.position.set(-3.2, 2.28, 0.44);
+  const ambSirenLight = new THREE.PointLight(0xef4444, 2.8, 16, 1.7);
+  ambSirenLight.position.set(-1.8, 2.65, 0);
+  ambGroup.add(ambSirenLight, redFlare, blueFlare);
+
   const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 2.16), steelMat);
   rearBumper.position.set(2.68, 0.38, 0);
   const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, emissive: 0xfef3c7, emissiveIntensity: 3.6 });
@@ -1546,15 +1665,148 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   });
   for (const hz of [-0.72, 0.72]) {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.26), headlightMat);
-    lamp.position.set(-3.11, 0.74, hz);
+    lamp.position.set(-3.14, 0.68, hz);
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.72, 4.2, 14, 1, true), headConeMat);
     cone.rotation.z = -Math.PI / 2;
-    cone.position.set(-5.2, 0.65, hz);
+    cone.position.set(-5.2, 0.62, hz);
     ambGroup.add(lamp, cone);
   }
-  ambGroup.add(barRed, barBlue, windshield, rearBumper);
+  ambGroup.add(barRed, barBlue, rearBumper);
   group.add(ambGroup);
   addBoxCollider('parked_ambulance', 9.2, 32.0, 5.8, 2.3, true);
+
+  // Wave 15: Illuminated Clinic EXIT Signs, Fire Extinguishers, AED Cabinets & Doorway Corner Guards
+  const exitCanvas = document.createElement('canvas');
+  exitCanvas.width = 256;
+  exitCanvas.height = 96;
+  const exCtx = exitCanvas.getContext('2d');
+  if (exCtx) {
+    exCtx.fillStyle = '#07130f';
+    exCtx.fillRect(0, 0, 256, 96);
+    exCtx.strokeStyle = '#10b981';
+    exCtx.lineWidth = 6;
+    exCtx.strokeRect(6, 6, 244, 84);
+    exCtx.fillStyle = '#34d399';
+    exCtx.font = '900 58px sans-serif';
+    exCtx.textAlign = 'center';
+    exCtx.textBaseline = 'middle';
+    exCtx.fillText('EXIT', 128, 50);
+  }
+  const exitSignTex = new THREE.CanvasTexture(exitCanvas);
+  const exitFaceMat = new THREE.MeshStandardMaterial({
+    map: exitSignTex,
+    emissive: 0x10b981,
+    emissiveMap: exitSignTex,
+    emissiveIntensity: 1.55,
+    roughness: 0.25,
+  });
+  const addExitSign = (x: number, z: number, rotY: number): void => {
+    const signGroup = new THREE.Group();
+    signGroup.position.set(x, WALL_HEIGHT - 0.34, z);
+    signGroup.rotation.y = rotY;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.06), darkMetalMat);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.17), exitFaceMat);
+    front.position.z = 0.032;
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.17), exitFaceMat);
+    back.position.z = -0.032;
+    back.rotation.y = Math.PI;
+    signGroup.add(housing, front, back);
+    for (const rx of [-0.18, 0.18]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.28, 6), steelMat);
+      rod.position.set(rx, 0.22, 0);
+      signGroup.add(rod);
+    }
+    group.add(signGroup);
+  };
+  addExitSign(8.0, 18.1, 0);
+  addExitSign(3.6, 27.65, 0);
+  addExitSign(18.65, 24.8, Math.PI / 2);
+  addExitSign(0.35, 22.8, Math.PI / 2);
+
+  const extTankMat = new THREE.MeshPhysicalMaterial({
+    color: 0xdc2626,
+    roughness: 0.22,
+    metalness: 0.18,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.1,
+  });
+  const brassValveMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.85 });
+  const addFireExtinguisher = (x: number, z: number, rotY: number): void => {
+    const ext = new THREE.Group();
+    ext.position.set(x, 1.15, z);
+    ext.rotation.y = rotY;
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.04), darkMetalMat);
+    bracket.position.set(0, 0, -0.07);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.46, 12), extTankMat);
+    tank.position.set(0, -0.02, 0.02);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 8), extTankMat);
+    dome.position.set(0, 0.21, 0.02);
+    const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.07, 8), brassValveMat);
+    valve.position.set(0, 0.29, 0.02);
+    const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.032, 0.22, 8), darkMetalMat);
+    horn.position.set(0.07, 0.16, 0.04);
+    horn.rotation.z = -0.25;
+    ext.add(bracket, tank, dome, valve, horn);
+    group.add(ext);
+  };
+  addFireExtinguisher(6.0, 17.74, 0);
+  addFireExtinguisher(18.74, 22.2, -Math.PI / 2);
+  addFireExtinguisher(16.4, 15.26, 0);
+
+  const aedCanvas = document.createElement('canvas');
+  aedCanvas.width = 160;
+  aedCanvas.height = 160;
+  const aCtx = aedCanvas.getContext('2d');
+  if (aCtx) {
+    aCtx.fillStyle = '#f8fafc';
+    aCtx.fillRect(0, 0, 160, 160);
+    aCtx.fillStyle = '#dc2626';
+    aCtx.fillRect(0, 0, 160, 44);
+    aCtx.fillStyle = '#ffffff';
+    aCtx.font = '900 30px sans-serif';
+    aCtx.textAlign = 'center';
+    aCtx.fillText('AED', 80, 32);
+    aCtx.strokeStyle = '#dc2626';
+    aCtx.lineWidth = 8;
+    aCtx.strokeRect(18, 60, 124, 82);
+    aCtx.fillStyle = '#dc2626';
+    aCtx.fillRect(72, 74, 16, 54);
+    aCtx.fillRect(53, 93, 54, 16);
+  }
+  const aedTex = new THREE.CanvasTexture(aedCanvas);
+  const aedGlassMat = new THREE.MeshPhysicalMaterial({
+    map: aedTex,
+    roughness: 0.12,
+    metalness: 0.08,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.06,
+  });
+  const aedLedMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 2.2 });
+  const addAedCabinet = (x: number, z: number, rotY: number): void => {
+    const cab = new THREE.Group();
+    cab.position.set(x, 1.42, z);
+    cab.rotation.y = rotY;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.16), ambPaintMat);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.38), aedGlassMat);
+    door.position.z = 0.082;
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), aedLedMat);
+    led.position.set(0.16, 0.18, 0.084);
+    cab.add(box, door, led);
+    group.add(cab);
+  };
+  addAedCabinet(10.4, 17.74, 0);
+  addAedCabinet(12.2, 15.26, 0);
+
+  for (const [gx, gz] of [
+    [6.42, 17.5],
+    [9.58, 17.5],
+    [2.42, 27.7],
+    [4.78, 27.7],
+  ]) {
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.35, 0.31), steelMat);
+    guard.position.set(gx, 1.175, gz);
+    group.add(guard);
+  }
 
   // Glossy Reflective Wet Puddle Decals (indoor sanitizer spills + Ambulance Bay rain puddles)
   const puddleMat = new THREE.MeshPhysicalMaterial({
@@ -2089,6 +2341,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     }
 
     const strobe = 0.6 + 2.6 * Math.abs(Math.sin(elapsed * 4.5));
+    const ambPulse = Math.sin(elapsed * 9.5) > 0;
+    ambRedMat.emissiveIntensity = ambPulse ? 3.8 : 0.45;
+    ambBlueMat.emissiveIntensity = ambPulse ? 0.45 : 3.8;
+    ambRedFlareMat.opacity = ambPulse ? 0.32 : 0.04;
+    ambBlueFlareMat.opacity = ambPulse ? 0.04 : 0.32;
+    ambSirenLight.color.setHex(ambPulse ? 0xef4444 : 0x38bdf8);
+    ambSirenLight.intensity = 2.2 + 1.4 * Math.abs(Math.sin(elapsed * 9.5));
     for (const bm of emergencyBulbMats) {
       if (!powerOn) {
         bm.color.setHex(0xef4444);
