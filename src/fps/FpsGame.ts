@@ -385,7 +385,8 @@ export class FpsGame {
     );
     this.composer.addPass(this.bloomPass);
     this.cinemaPass = new ShaderPass(CinemaGradeShader);
-    this.cinemaPass.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
+    const dpr = this.renderer.getPixelRatio();
+    this.cinemaPass.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
     this.cinemaPass.uniforms.uCasStrength.value = preset.casStrength;
     this.cinemaPass.uniforms.uChroma.value = preset.chromaBase;
     this.composer.addPass(this.cinemaPass);
@@ -430,6 +431,10 @@ export class FpsGame {
         this.renderer.toneMappingExposure = p.exposure;
         this.scene.environmentIntensity = p.envIntensity;
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, p.maxPixelRatio));
+        const dpr = this.renderer.getPixelRatio();
+        const rw = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
+        const rh = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
+        this.cinemaPass.uniforms.uResolution.value.set(rw * dpr, rh * dpr);
         this.bloomPass.strength = p.bloomStrength;
         this.bloomPass.radius = p.bloomRadius;
         this.bloomPass.threshold = p.bloomThreshold;
@@ -901,7 +906,8 @@ export class FpsGame {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
-      this.cinemaPass.uniforms.uResolution.value.set(w, h);
+      const dpr = this.renderer.getPixelRatio();
+      this.cinemaPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
     };
     window.addEventListener('resize', handleResize);
     window.visualViewport?.addEventListener('resize', handleResize);

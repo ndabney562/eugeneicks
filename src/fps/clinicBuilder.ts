@@ -1585,13 +1585,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     group.add(puddle);
   }
 
-  // Rubber Cove Baseboards & Brushed-Steel Chair-Rail Guards along Waiting Room & Hallways
+  // Rubber Cove Baseboards & Brushed-Steel Chair-Rail Guards flush against Waiting Room walls (split around doorways)
   const baseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.52, metalness: 0.12 });
   for (const [bx, bz, bw, bd] of [
-    [1.0, 17.88, 1.8, 0.04],
-    [13.4, 17.88, 3.6, 0.04],
-    [0.08, 22.8, 0.04, 9.6],
-    [15.88, 22.8, 0.04, 9.6],
+    [1.0, 17.64, 1.8, 0.04],
+    [13.4, 17.64, 3.6, 0.04],
+    [18.86, 20.45, 0.04, 5.5],
+    [18.86, 27.1, 0.04, 1.5],
   ]) {
     const base = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.14, bd), baseMat);
     base.position.set(bx, 0.07, bz);
