@@ -65,3 +65,19 @@ export function projectWaypointToScreen(
 
   return { xPx, yPx, clamped, distanceM };
 }
+
+/** Separates nearby or edge-clamped waypoints vertically so labels never overlap. */
+export function separateOverlappingWaypoints(waypoints: ProjectedWaypoint[], viewportH: number): void {
+  const minY = 72;
+  const maxY = Math.max(minY, viewportH - (viewportH <= 460 ? 108 : 92));
+  for (let i = 0; i < waypoints.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const a = waypoints[j];
+      const b = waypoints[i];
+      if (Math.abs(a.xPx - b.xPx) < 56 && Math.abs(a.yPx - b.yPx) < 44) {
+        const nextY = a.yPx + 46 <= maxY ? a.yPx + 46 : Math.max(minY, a.yPx - 46);
+        b.yPx = nextY;
+      }
+    }
+  }
+}

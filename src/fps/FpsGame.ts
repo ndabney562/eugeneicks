@@ -65,7 +65,7 @@ import {
   REGEN_RATE_JUG,
   type DifficultyId,
 } from './balanceConfig';
-import { projectWaypointToScreen, type ProjectedWaypoint, type WaypointKind } from './waypoints';
+import { projectWaypointToScreen, separateOverlappingWaypoints, type ProjectedWaypoint, type WaypointKind } from './waypoints';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
@@ -2083,6 +2083,7 @@ export class FpsGame {
       const pap = this.clinic.interactables.find((i) => i.kind === 'compounder');
       if (pap) pushWp('wp_pap', 'compounder', 'UPGRADE', { x: pap.position.x, y: pap.position.y + 0.6, z: pap.position.z });
     }
+    separateOverlappingWaypoints(out, h);
     return out;
   }
 

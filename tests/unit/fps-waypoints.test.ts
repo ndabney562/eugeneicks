@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { projectWaypointToScreen } from '../../src/fps/waypoints';
+import { projectWaypointToScreen, separateOverlappingWaypoints, type ProjectedWaypoint } from '../../src/fps/waypoints';
 
 describe('Wave 12 3D Objective Waypoints', () => {
   it('projects a target straight ahead near viewport center with accurate distance', () => {
@@ -54,5 +54,14 @@ describe('Wave 12 3D Objective Waypoints', () => {
     );
     expect(res.clamped).toBe(true);
     expect(res.xPx).toBeLessThanOrEqual(844 - 184);
+  });
+
+  it('separates multiple waypoints clamped to the same edge vertically', () => {
+    const wps: ProjectedWaypoint[] = [
+      { id: 'a', kind: 'power', label: 'POWER', distanceM: 18, xPx: 1224, yPx: 374, clamped: true },
+      { id: 'b', kind: 'exfilRadio', label: 'EXFIL RADIO', distanceM: 8, xPx: 1224, yPx: 375, clamped: true },
+    ];
+    separateOverlappingWaypoints(wps, 720);
+    expect(Math.abs(wps[0].yPx - wps[1].yPx)).toBeGreaterThanOrEqual(44);
   });
 });
