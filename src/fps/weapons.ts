@@ -145,7 +145,7 @@ export class WeaponViewModel {
     // Position muzzle flash sprite accurately per weapon barrel length
     const muzzleZ = id === 'bleachSoaker' || id === 'uvWand' ? -0.66
       : id === 'ionizer9000' ? -0.64
-        : id === 'lysolFogger' || id === 'gelLauncher' ? -0.56
+        : id === 'lysolFogger' || id === 'gelLauncher' || id === 'peroxideFoamer' ? -0.56
           : id === 'defib' ? -0.38
             : -0.39;
     this.muzzleSprite.position.set(0, 0.05, muzzleZ);
@@ -933,6 +933,57 @@ export class WeaponViewModel {
 
       g.add(this.buildGlovedHand('right', [0.022, -0.1, 0.065], [0.15, -0.08, 0]));
       g.add(this.buildGlovedHand('left', [-0.052, -0.052, -0.24], [0.06, 0.36, -0.18]));
+      return g;
+    }
+
+    if (id === 'peroxideFoamer') {
+      // Pressurized Hydrogen Peroxide Foamer with Translucent Fizzy Tank & Wide Foam Diffuser
+      const tankMat = new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        emissive: tier >= 2 ? 0xe879f9 : 0x38bdf8,
+        emissiveIntensity: 0.75,
+        roughness: 0.18,
+      });
+      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.062, 0.34, 18), tankMat);
+      canister.rotation.x = Math.PI / 2;
+      canister.position.set(0, -0.01, -0.1);
+      g.add(canister);
+
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.068, 0.35, 18), translucentShellMat);
+      shell.rotation.x = Math.PI / 2;
+      shell.position.set(0, -0.01, -0.1);
+      g.add(shell);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.036, 0.28, 16), brushedSteel);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0.018, -0.39);
+      g.add(barrel);
+
+      const foamBell = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.028, 0.1, 16), darkPolymer);
+      foamBell.rotation.x = Math.PI / 2;
+      foamBell.position.set(0, 0.018, -0.53);
+      g.add(foamBell);
+
+      const fizzRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.062, 0.0065, 8, 18),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: tier >= 2 ? 0xe879f9 : 0x7dd3fc, emissiveIntensity: 1.9 }),
+      );
+      fizzRing.position.set(0, 0.018, -0.58);
+      g.add(fizzRing);
+
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.075, 6, 10), darkPolymer);
+      grip.position.set(0, -0.095, 0.045);
+      grip.rotation.x = 0.22;
+      g.add(grip);
+
+      const trig = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, 0.03, 6, 8), brassMat);
+      trig.position.set(0, -0.055, -0.005);
+      trig.rotation.x = 0.28;
+      this.activeTrigger = trig;
+      g.add(trig);
+
+      g.add(this.buildGlovedHand('right', [0.024, -0.1, 0.065], [0.14, -0.08, 0]));
+      g.add(this.buildGlovedHand('left', [-0.052, -0.045, -0.25], [0.06, 0.36, -0.2]));
       return g;
     }
 
