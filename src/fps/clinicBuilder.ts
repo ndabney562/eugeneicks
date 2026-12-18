@@ -1,10 +1,19 @@
 import * as THREE from 'three';
 import {
   createAsphaltTextures,
+  createBioSlimeDecalTexture,
+  createBiohazardBinTexture,
   createCeilingTextures,
+  createContactShadowTexture,
+  createEhrScreenTexture,
   createFabricTexture,
   createFloorTextures,
+  createHazardStripeTexture,
+  createLightShaftTexture,
+  createMagazineTexture,
+  createOutbreakTvTexture,
   createPosterTexture,
+  createQuarantineMistTexture,
   createSignTexture,
   createWallTextures,
   createWoodTexture,
@@ -257,8 +266,19 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     metalness: 0.08,
   });
 
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.24, metalness: 0.86 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.82 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.34, metalness: 0.72 });
+  const doorLeafMat = new THREE.MeshStandardMaterial({ color: 0x3b4954, roughness: 0.54, metalness: 0.42 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x161f26, roughness: 0.42, metalness: 0.76 });
+  const contactShadowTex = createContactShadowTexture();
+  const quarantineMistTex = createQuarantineMistTexture();
+  const ehrScreenTex = createEhrScreenTexture();
+  const outbreakTvTex = createOutbreakTvTexture();
+  const lightShaftTex = createLightShaftTexture();
+  const bioSlimeTex = createBioSlimeDecalTexture();
+  const hazardStripeTex = createHazardStripeTexture('QUARANTINE');
+  const bioBinTex = createBiohazardBinTexture();
+  const magUrgentTex = createMagazineTexture('URGENT CARE', '#0284c7');
+  const magVirologyTex = createMagazineTexture('VIROLOGY ALERT', '#dc2626');
   const woodTex = createWoodTexture(3, 1);
   const woodMat = new THREE.MeshStandardMaterial({
     map: woodTex.map,
@@ -274,7 +294,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     roughness: 0.78,
     metalness: 0.04,
   });
-  const graniteMat = new THREE.MeshStandardMaterial({ color: 0xcbd5da, roughness: 0.38, metalness: 0.08 });
+  const graniteMat = new THREE.MeshStandardMaterial({ color: 0x263138, roughness: 0.44, metalness: 0.14 });
   const fabricTex = createFabricTexture('#2a4454', 2, 2);
   const chairBlueMat = new THREE.MeshStandardMaterial({
     map: fabricTex.map,
@@ -329,6 +349,64 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   const addWall = (x1: number, z1: number, x2: number, z2: number, idPrefix = 'wall'): void =>
     addWallAtY(x1, z1, x2, z2, 0, idPrefix);
 
+  // Helper: outer perimeter wall with real physical window cutouts (sill + header lintel + walk-blocking non-LOS collider)
+  const addOuterWallWithOpenings = (
+    axis: 'x' | 'z',
+    fixedCoord: number,
+    start: number,
+    end: number,
+    openings: Array<{ center: number; width: number; sillH?: number; headY?: number }>,
+    baseY: number,
+    idPrefix: string,
+  ): void => {
+    const sorted = [...openings].sort((a, b) => a.center - b.center);
+    let cursor = start;
+    for (const op of sorted) {
+      const oStart = Math.max(start, op.center - op.width / 2);
+      const oEnd = Math.min(end, op.center + op.width / 2);
+      if (oStart > cursor + 0.02) {
+        if (axis === 'x') addWallAtY(cursor, fixedCoord, oStart, fixedCoord + WALL_T, baseY, idPrefix);
+        else addWallAtY(fixedCoord, cursor, fixedCoord + WALL_T, oStart, baseY, idPrefix);
+      }
+      const sillH = op.sillH ?? 0.25;
+      const headY = op.headY ?? 2.4;
+      const headerH = Math.max(0.1, WALL_HEIGHT - headY);
+      const segLen = Math.max(0.1, oEnd - oStart);
+      const w = axis === 'x' ? segLen : WALL_T;
+      const d = axis === 'x' ? WALL_T : segLen;
+      const cx = axis === 'x' ? (oStart + oEnd) / 2 : fixedCoord + WALL_T / 2;
+      const cz = axis === 'x' ? fixedCoord + WALL_T / 2 : (oStart + oEnd) / 2;
+
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(w, sillH, d), wallMat);
+      sill.position.set(cx, baseY + sillH / 2, cz);
+      sill.receiveShadow = true;
+      group.add(sill);
+
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(w, headerH, d), wallMat);
+      lintel.position.set(cx, baseY + headY + headerH / 2, cz);
+      lintel.castShadow = true;
+      lintel.receiveShadow = true;
+      group.add(lintel);
+
+      // Block player & chasing inside-germs from walking out open windows while allowing LOS, gunfire & breaching microbes through
+      colliders.push({
+        id: `${idPrefix}_win_${colliders.length}`,
+        minX: cx - w / 2,
+        maxX: cx + w / 2,
+        minZ: cz - d / 2,
+        maxZ: cz + d / 2,
+        active: true,
+        blocksLos: false,
+      });
+
+      cursor = Math.max(cursor, oEnd);
+    }
+    if (cursor < end - 0.02) {
+      if (axis === 'x') addWallAtY(cursor, fixedCoord, end, fixedCoord + WALL_T, baseY, idPrefix);
+      else addWallAtY(fixedCoord, cursor, fixedCoord + WALL_T, end, baseY, idPrefix);
+    }
+  };
+
   // Helper: buyable sliding clinic door
   const addDoor = (
     cx: number,
@@ -372,10 +450,22 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const leafGroup = new THREE.Group();
     const leaf = new THREE.Mesh(
       new THREE.BoxGeometry(horizontal ? w * 0.96 : w * 0.72, WALL_HEIGHT * 0.85, horizontal ? d * 0.72 : d * 0.96),
-      steelMat,
+      doorLeafMat,
     );
     leaf.castShadow = true;
     leafGroup.add(leaf);
+
+    // Center double-door seam + brushed chrome vertical push-bars
+    const seam = new THREE.Mesh(
+      new THREE.BoxGeometry(horizontal ? 0.04 : w * 0.78, WALL_HEIGHT * 0.84, horizontal ? d * 0.78 : 0.04),
+      darkMetalMat,
+    );
+    leafGroup.add(seam);
+    for (const s of [-0.36, 0.36]) {
+      const pushBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.65, 8), steelMat);
+      pushBar.position.set(horizontal ? s : 0, -0.15, horizontal ? 0 : s);
+      leafGroup.add(pushBar);
+    }
 
     const win = new THREE.Mesh(
       new THREE.BoxGeometry(horizontal ? w * 0.64 : w * 0.82, 0.95, horizontal ? d * 0.82 : d * 0.64),
@@ -384,13 +474,47 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     win.position.y = 0.48;
     leafGroup.add(win);
 
+    // Brushed steel mullions across door glazing + metallic horizontal crash-bars
+    const vMullion = new THREE.Mesh(
+      new THREE.BoxGeometry(horizontal ? 0.035 : w * 0.84, 0.96, horizontal ? d * 0.84 : 0.035),
+      steelMat,
+    );
+    vMullion.position.y = 0.48;
+    const hMullion = new THREE.Mesh(
+      new THREE.BoxGeometry(horizontal ? w * 0.66 : w * 0.84, 0.035, horizontal ? d * 0.84 : d * 0.66),
+      steelMat,
+    );
+    hMullion.position.y = 0.48;
+    const crashBar = new THREE.Mesh(
+      new THREE.BoxGeometry(horizontal ? w * 0.78 : w * 0.9, 0.055, horizontal ? d * 0.9 : d * 0.78),
+      steelMat,
+    );
+    crashBar.position.y = -0.38;
+    leafGroup.add(vMullion, hMullion, crashBar);
+
+    // Flush yellow/black quarantine caution threshold floor decal
+    const threshPivot = new THREE.Group();
+    threshPivot.rotation.y = horizontal ? 0 : Math.PI / 2;
+    const threshMat = new THREE.MeshStandardMaterial({
+      map: hazardStripeTex,
+      roughness: 0.78,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const thresh = new THREE.Mesh(new THREE.PlaneGeometry(width * 0.9, 0.64), threshMat);
+    thresh.rotation.x = -Math.PI / 2;
+    thresh.position.y = 0.014;
+    threshPivot.add(thresh);
+    doorRoot.add(threshPivot);
+
     const plaqueTex = createSignTexture(label, `$${cost} COPAYS`, '#12212b', '#fde047', '#f59e0b');
     const plaqueMat = new THREE.MeshStandardMaterial({
       map: plaqueTex,
       emissive: 0xf59e0b,
       emissiveMap: plaqueTex,
-      emissiveIntensity: 0.95,
-      roughness: 0.35,
+      emissiveIntensity: 0.62,
+      roughness: 0.42,
     });
     const faceW = Math.max(w, d) * 0.78;
     const plaque = new THREE.Mesh(
@@ -449,44 +573,112 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     root.position.set(x, baseY, z);
     root.rotation.y = rotY;
 
-    // Dark recessed exterior frame + bio-fog backing
+    // Real open window recess with dark exterior breach alcove + transparent additive bio-fog behind planks
     const frameW = 1.9;
     const frameH = 2.15;
     const sillH = 0.25;
+    const isCourtyardWin = id === 'front_entrance';
     const glowMat = new THREE.MeshStandardMaterial({
-      color: 0x0b2920,
-      emissive: 0x10b981,
-      emissiveIntensity: 0.45,
-      roughness: 0.9,
+      map: quarantineMistTex,
+      color: 0x10b981,
+      emissive: 0x059669,
+      emissiveMap: quarantineMistTex,
+      emissiveIntensity: 0.9,
+      transparent: true,
+      opacity: isCourtyardWin ? 0.12 : 0.26,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
     });
     const backing = new THREE.Mesh(new THREE.PlaneGeometry(frameW - 0.14, frameH - 0.14), glowMat);
-    backing.position.set(0, sillH + frameH / 2, -0.06);
+    backing.position.set(0, sillH + frameH / 2, isCourtyardWin ? -0.3 : -2.65);
     root.add(backing);
 
-    // Steel window jambs & header
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.16, 0.14, 0.34), darkMetalMat);
-    topBar.position.set(0, sillH + frameH, 0.05);
+    if (!isCourtyardWin) {
+      const alcoveMat = new THREE.MeshStandardMaterial({ color: 0x0b1216, roughness: 0.94, metalness: 0.06 });
+      const alcBack = new THREE.Mesh(new THREE.BoxGeometry(1.96, 2.55, 0.12), alcoveMat);
+      alcBack.position.set(0, 1.25, -3.15);
+      const alcFloor = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.1, 3.05), alcoveMat);
+      alcFloor.position.set(0, 0.02, -1.65);
+      const alcCeil = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.1, 3.05), alcoveMat);
+      alcCeil.position.set(0, 2.45, -1.65);
+      const alcWallL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.55, 3.05), alcoveMat);
+      alcWallL.position.set(-0.9, 1.25, -1.65);
+      const alcWallR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.55, 3.05), alcoveMat);
+      alcWallR.position.set(0.9, 1.25, -1.65);
+      root.add(alcBack, alcFloor, alcCeil, alcWallL, alcWallR);
+    }
+
+    // Eerie emerald exterior rim backlight silhouetting approaching/tearing microbes + interior floor spill
+    const rimLight = new THREE.PointLight(0x10b981, 1.8, 5.5, 1.8);
+    rimLight.position.set(0, 1.85, isCourtyardWin ? -1.1 : -1.6);
+    root.add(rimLight);
+    const breachLight = new THREE.PointLight(0x10b981, 1.1, 4.8, 2.0);
+    breachLight.position.set(0, 1.25, 0.7);
+    root.add(breachLight);
+
+    // Volumetric emerald light shaft streaming inward through the real window opening
+    const shaftPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.52, 2.45),
+      new THREE.MeshBasicMaterial({
+        map: lightShaftTex,
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.11,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    shaftPlane.position.set(0, 1.28, 0.78);
+    shaftPlane.rotation.x = -0.46;
+    root.add(shaftPlane);
+
+    // Steel window jambs & sill seated flush in the carved wall cutout
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.14, 0.14, 0.3), darkMetalMat);
+    topBar.position.set(0, sillH + frameH - 0.04, -0.02);
     root.add(topBar);
-    const botBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.16, 0.26, 0.36), darkMetalMat);
-    botBar.position.set(0, 0.13, 0.05);
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.14, 0.25, 0.32), darkMetalMat);
+    botBar.position.set(0, 0.125, -0.02);
     root.add(botBar);
-    for (const sx of [-frameW / 2, frameW / 2]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, frameH, 0.34), darkMetalMat);
-      post.position.set(sx, sillH + frameH / 2, 0.05);
+    for (const sx of [-frameW / 2 + 0.04, frameW / 2 - 0.04]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, frameH, 0.3), darkMetalMat);
+      post.position.set(sx, sillH + frameH / 2, -0.02);
       root.add(post);
     }
 
-    // 5 Wooden / Caution-Tape Barricade Planks that germs tear off one by one!
+    // 5 Weathered Wooden Barricade Planks + dark iron nail heads mounted across the open interior face
     const plankMeshes: THREE.Mesh[] = [];
     const plankHeights = [0.55, 0.9, 1.25, 1.6, 1.95];
     const plankTilts = [0.05, -0.04, 0.07, -0.05, 0.03];
     for (let i = 0; i < 5; i++) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.06, 0.18, 0.07), plankMat);
-      p.position.set(0, plankHeights[i], 0.17);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.06, 0.17, 0.065), plankMat);
+      p.position.set(0, plankHeights[i], 0.105 + (i % 2) * 0.022);
       p.rotation.z = plankTilts[i];
       p.castShadow = true;
+      for (const nx of [-frameW * 0.44, frameW * 0.44]) {
+        const nail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.022, 6), darkMetalMat);
+        nail.rotation.x = Math.PI / 2;
+        nail.position.set(nx, 0, 0.04);
+        p.add(nail);
+      }
       root.add(p);
       plankMeshes.push(p);
+    }
+
+    if (roomId === 'waiting') {
+      const floorSlime = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.85, 1.45),
+        new THREE.MeshBasicMaterial({
+          map: bioSlimeTex,
+          transparent: true,
+          opacity: 0.58,
+          depthWrite: false,
+        }),
+      );
+      floorSlime.rotation.x = -Math.PI / 2;
+      floorSlime.position.set(0, 0.013, 0.78);
+      root.add(floorSlime);
     }
 
     group.add(root);
@@ -507,16 +699,17 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     };
 
     const breachSlime = new THREE.Mesh(
-      new THREE.CircleGeometry(0.95, 14),
+      new THREE.PlaneGeometry(1.75, 1.1),
       new THREE.MeshBasicMaterial({
-        color: 0x4ade80,
+        map: contactShadowTex,
+        color: 0x22c55e,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.45,
         depthWrite: false,
       }),
     );
     breachSlime.rotation.x = -Math.PI / 2;
-    breachSlime.position.set(0, 0.012, 0.82);
+    breachSlime.position.set(0, 0.012, 0.72);
     breachSlime.visible = false;
     root.add(breachSlime);
 
@@ -601,9 +794,9 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       map: fTex.map,
       roughnessMap: fTex.roughnessMap,
       normalMap: fTex.normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughness: room.id === 'ambulanceBay' ? 0.88 : 0.76,
-      metalness: 0.05,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: room.id === 'ambulanceBay' ? 0.88 : 0.64,
+      metalness: room.id === 'ambulanceBay' ? 0.06 : 0.14,
     });
     const floorY = room.id === 'upstairs' ? 3.6 : 0;
     const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(room.w, room.h), fMat);
@@ -618,7 +811,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       roomId: room.id,
       lights: [],
       emissivePanels: [],
-      baseIntensity: room.id === 'xray' ? 2.6 : 3.4,
+      baseIntensity: room.id === 'xray' ? 1.45 : room.id === 'waiting' ? 1.65 : 1.85,
       flickerPhase: Math.random() * 100,
       flickerSpeed: room.id === 'waiting' ? 4.2 : 3.1,
       unlocked,
@@ -632,28 +825,65 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
         const lz = room.z + ((r + 0.5) / rows) * room.h;
         if (room.id === 'halls' && lx > 9.6 && lx < 23.2 && lz > 9.8 && lz < 15.0) continue;
 
-        const housing = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.07, 0.62), darkMetalMat);
-        housing.position.set(lx, floorY + WALL_HEIGHT - 0.035, lz);
-        group.add(housing);
+        const trofferGroup = new THREE.Group();
+        const crooked = room.id === 'waiting' && r === 0 && c === 1;
+        trofferGroup.position.set(lx, floorY + WALL_HEIGHT - (crooked ? 0.18 : 0), lz);
+        if (crooked) {
+          trofferGroup.rotation.set(-0.025, 0, 0.085);
+          for (const cabX of [-0.62, 0.62]) {
+            const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.24, 6), darkMetalMat);
+            cable.position.set(lx + cabX, floorY + WALL_HEIGHT - 0.11, lz);
+            group.add(cable);
+          }
+        }
+
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.08, 0.64), darkMetalMat);
+        housing.position.set(0, -0.04, 0);
+        trofferGroup.add(housing);
 
         const panelMat = new THREE.MeshStandardMaterial({
           color: 0xdbeafe,
           emissive: room.id === 'xray' ? 0x38bdf8 : 0xbae6fd,
-          emissiveIntensity: unlocked ? 0.95 : 0.14,
-          roughness: 0.35,
+          emissiveIntensity: unlocked ? 0.72 : 0.1,
+          roughness: 0.4,
         });
         rig.emissivePanels.push(panelMat);
 
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.48), panelMat);
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.54, 0.46), panelMat);
         panel.rotation.x = Math.PI / 2;
-        panel.position.set(lx, floorY + WALL_HEIGHT - 0.075, lz);
-        group.add(panel);
+        panel.position.set(0, -0.082, 0);
+        trofferGroup.add(panel);
+
+        // Louvered troffer cross-bars so ceiling lights read like realistic hospital fixtures
+        for (const barX of [-0.42, 0, 0.42]) {
+          const louver = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.48), darkMetalMat);
+          louver.position.set(barX, -0.085, 0);
+          trofferGroup.add(louver);
+        }
+        group.add(trofferGroup);
+
+        if (room.id === 'waiting' || room.id === 'halls') {
+          const hazeCone = new THREE.Mesh(
+            new THREE.ConeGeometry(1.45, 2.55, 16, 1, true),
+            new THREE.MeshBasicMaterial({
+              map: lightShaftTex,
+              color: 0xbae6fd,
+              transparent: true,
+              opacity: 0.055,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            }),
+          );
+          hazeCone.position.set(lx, floorY + WALL_HEIGHT - 1.38, lz);
+          group.add(hazeCone);
+        }
 
         const pLight = new THREE.PointLight(
           room.id === 'xray' ? 0x38bdf8 : 0xdbeafe,
-          unlocked ? rig.baseIntensity : 0.7,
-          14.5,
-          1.85,
+          unlocked ? rig.baseIntensity : 0.35,
+          12.5,
+          1.95,
         );
         pLight.position.set(lx, floorY + WALL_HEIGHT - 0.3, lz);
         if (ultraQuality && room.id === 'waiting' && r === 0 && c === 0) {
@@ -674,15 +904,61 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   ceiling.position.set(WORLD_W / 2, WALL_HEIGHT, WORLD_H / 2);
   group.add(ceiling);
 
-  // 3. Outer Perimeter Walls (solid around the entire 34m x 28m clinic, split on west for Upstairs & south for Ambulance Bay)
-  addWall(0, 0, WORLD_W, WALL_T, 'outer_n');
+  // 3. Outer Perimeter Walls with Real Physical Window Cutouts (carved cleanly around every barricade + door)
+  addOuterWallWithOpenings(
+    'x',
+    0,
+    0,
+    WORLD_W,
+    [
+      { center: 2.9, width: 1.9 },
+      { center: 14.5, width: 1.9 },
+      { center: 24.8, width: 1.9 },
+    ],
+    0,
+    'outer_n',
+  );
   addWall(0, WORLD_H - WALL_T, 2.4, WORLD_H, 'outer_s_w');
   addDoor(3.6, WORLD_H - WALL_T / 2, 2.4, true, 'AMBULANCE BAY', 'ambulanceBay', 550);
-  addWall(4.8, WORLD_H - WALL_T, WORLD_W, WORLD_H, 'outer_s_e');
-  addWall(0, 0, WALL_T, 21.6, 'outer_w_n');
+  addOuterWallWithOpenings(
+    'x',
+    WORLD_H - WALL_T,
+    4.8,
+    WORLD_W,
+    [
+      { center: 8.2, width: 1.9 },
+      { center: 29.0, width: 1.9 },
+    ],
+    0,
+    'outer_s_e',
+  );
+  addOuterWallWithOpenings(
+    'z',
+    0,
+    0,
+    21.6,
+    [
+      { center: 14.8, width: 1.9 },
+      { center: 20.4, width: 1.9 },
+    ],
+    0,
+    'outer_w_n',
+  );
   addDoor(0.0, 22.8, 2.4, false, 'UPSTAIRS WING', 'upstairs', 650);
-  addWall(0, 24.0, WALL_T, WORLD_H, 'outer_w_s');
-  addWall(WORLD_W - WALL_T, 0, WORLD_W, WORLD_H, 'outer_e');
+  addOuterWallWithOpenings('z', 0, 24.0, WORLD_H, [{ center: 25.2, width: 1.9 }], 0, 'outer_w_s');
+  addOuterWallWithOpenings(
+    'z',
+    WORLD_W - WALL_T,
+    0,
+    WORLD_H,
+    [
+      { center: 3.0, width: 1.9 },
+      { center: 14.6, width: 1.9 },
+      { center: 22.8, width: 1.9 },
+    ],
+    0,
+    'outer_e',
+  );
 
   // 4. Interior Architecture inspired by Noah's Real Clinic Ground Floor
   // --- Waiting Room / South Divider (z = 17.5) ---
@@ -765,47 +1041,250 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   addWallBuy('peroxideFoamer', 'PEROXIDE FOAMER', 650, 'fogger', -12.08, 20.0, Math.PI / 2, 3.6); // Upstairs Wing
   addWallBuy('defib', 'DEFIB PADDLES', 900, 'uv', 0.34, 31.8, Math.PI / 2, 0); // Ambulance Bay
 
-  // Wall-mounted Emergency Bulkhead Strobes (crimson pulse when Main Power is off, steady teal when on)
+  // Ceiling-conduit-mounted Emergency Beacon Fixtures (crimson strobe + wire cage + volumetric cone when power off)
   const emergencyBulbMats: THREE.MeshStandardMaterial[] = [];
-  for (const [bx, bz] of [[11.8, 17.68], [16.4, 9.62], [24.8, 17.68]] as const) {
-    const cage = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.12), darkMetalMat);
-    cage.position.set(bx, 2.55, bz);
+  let waitingStrobeLight: THREE.PointLight | null = null;
+  for (const [bx, bz] of [[10.2, 17.68], [16.4, 9.62], [24.8, 17.68]] as const) {
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.56, 8), darkMetalMat);
+    conduit.position.set(bx, WALL_HEIGHT - 0.28, bz);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.08, 12), darkMetalMat);
+    cap.position.set(bx, WALL_HEIGHT - 0.52, bz);
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0xef4444,
-      emissiveIntensity: 1.8,
-      roughness: 0.2,
+      emissiveIntensity: 1.5,
+      roughness: 0.22,
     });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), bulbMat);
-    bulb.position.set(bx, 2.55, bz + 0.05);
-    group.add(cage, bulb);
+    const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.064, 0.14, 12), bulbMat);
+    bulb.position.set(bx, WALL_HEIGHT - 0.62, bz);
+    const cageRing1 = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.008, 6, 14), darkMetalMat);
+    cageRing1.position.set(bx, WALL_HEIGHT - 0.62, bz);
+    const cageRing2 = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.008, 6, 14), darkMetalMat);
+    cageRing2.rotation.y = Math.PI / 2;
+    cageRing2.position.set(bx, WALL_HEIGHT - 0.62, bz);
+    const strobeCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.95, 1.9, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        map: lightShaftTex,
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.085,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    strobeCone.position.set(bx, WALL_HEIGHT - 1.58, bz + 0.06);
+    group.add(conduit, cap, bulb, cageRing1, cageRing2, strobeCone);
     emergencyBulbMats.push(bulbMat);
+
+    if (bx === 10.2) {
+      waitingStrobeLight = new THREE.PointLight(0xef4444, 1.2, 6.2, 2.0);
+      waitingStrobeLight.position.set(bx, WALL_HEIGHT - 0.72, bz + 0.18);
+      group.add(waitingStrobeLight);
+    }
+  }
+
+  // Exposed overhead steel utility pipes, galvanized HVAC duct, corner pilasters & north wall bumper rail
+  for (const pz of [18.05, 18.22]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 16.5, 8), darkMetalMat);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set(9.75, WALL_HEIGHT - 0.11, pz);
+    group.add(pipe);
+  }
+  const hvacDuct = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.24, 0.42), steelMat);
+  hvacDuct.position.set(9.5, WALL_HEIGHT - 0.14, 24.8);
+  group.add(hvacDuct);
+
+  for (const [px, pz] of [[0.32, 17.66], [18.84, 17.66], [0.32, 27.68]] as const) {
+    const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.14, WALL_HEIGHT, 0.14), darkMetalMat);
+    pilaster.position.set(px, WALL_HEIGHT / 2, pz);
+    group.add(pilaster);
+  }
+  for (const [rx, rw] of [[3.3, 6.0], [14.2, 8.6]] as const) {
+    const bumperRail = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.08, 0.06), darkMetalMat);
+    bumperRail.position.set(rx, 1.12, 17.65);
+    group.add(bumperRail);
   }
 
   // 7. Clinic Furniture & Landmark Props (grounded, tight, clean kiting lanes)
-  // Reception Desk with Glass Sneeze-Guard, EHR Monitor & Warm Lamp
-  buildReceptionDesk(group, 12.4, 21.6, 3.8, 1.1, { woodMat, graniteMat, steelMat, darkMetalMat, glassMat });
+  // Reception Desk with Glass Sneeze-Guard, Dual EHR Monitors & Warm Lamp
+  buildReceptionDesk(group, 12.4, 21.6, 3.8, 1.1, {
+    woodMat,
+    graniteMat,
+    steelMat,
+    darkMetalMat,
+    glassMat,
+    ehrScreenTex,
+    contactShadowTex,
+  });
   addBoxCollider('reception_desk', 12.4, 21.6, 3.8, 1.1, false);
 
-  // Elevator Bay in south-east Waiting Room (iconic from Noah's real floor plan!)
-  const elev = new THREE.Mesh(new THREE.BoxGeometry(2.2, WALL_HEIGHT - 0.1, 2.2), steelMat);
-  elev.position.set(17.4, (WALL_HEIGHT - 0.1) / 2, 26.4);
+  // Rolling Stainless IV Stand tucked neatly beside Reception Desk (visual storytelling prop)
+  const ivStand = new THREE.Group();
+  ivStand.position.set(10.1, 0, 21.6);
+  for (let spoke = 0; spoke < 5; spoke++) {
+    const a = (spoke / 5) * Math.PI * 2;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.28), steelMat);
+    leg.position.set(Math.sin(a) * 0.13, 0.04, Math.cos(a) * 0.13);
+    leg.rotation.y = a;
+    ivStand.add(leg);
+  }
+  const ivPole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 1.92, 8), steelMat);
+  ivPole.position.y = 0.96;
+  const ivHook = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 0.02), steelMat);
+  ivHook.position.set(0, 1.92, 0);
+  const ivBag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.19, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.35, transparent: true, opacity: 0.78 }),
+  );
+  ivBag.position.set(-0.11, 1.78, 0);
+  const ivPump = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.1), darkMetalMat);
+  ivPump.position.set(0, 1.18, 0.02);
+  const ivLed = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.06, 0.035),
+    new THREE.MeshBasicMaterial({ color: 0x2dd4bf }),
+  );
+  ivLed.position.set(0, 1.2, 0.072);
+  ivStand.add(ivPole, ivHook, ivBag, ivPump, ivLed);
+  group.add(ivStand);
+
+  // Elevator Bay in south-east Waiting Room (satin dark charcoal + steel doors + OUT OF SERVICE sign)
+  const elev = new THREE.Mesh(new THREE.BoxGeometry(2.2, WALL_HEIGHT - 0.08, 2.2), darkMetalMat);
+  elev.position.set(17.4, (WALL_HEIGHT - 0.08) / 2, 26.4);
   group.add(elev);
+  const elevDoors = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.2, 1.45), doorLeafMat);
+  elevDoors.position.set(16.29, 1.1, 26.4);
+  const elevSeam = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.2, 0.04), darkMetalMat);
+  elevSeam.position.set(16.28, 1.1, 26.4);
+  group.add(elevDoors, elevSeam);
   addBoxCollider('elevator', 17.4, 26.4, 2.2, 2.2, true);
   const elevSignTex = createSignTexture('ELEVATOR', 'OUT OF SERVICE', '#1a1111', '#fda4af', '#ef4444');
   const elevSign = new THREE.Mesh(
     new THREE.BoxGeometry(1.4, 0.38, 0.08),
     new THREE.MeshStandardMaterial({ map: elevSignTex, emissive: 0xef4444, emissiveMap: elevSignTex, emissiveIntensity: 0.7 }),
   );
-  elevSign.position.set(16.25, 2.3, 26.4);
+  elevSign.position.set(16.25, 2.38, 26.4);
   elevSign.rotation.y = -Math.PI / 2;
   group.add(elevSign);
 
-  // Waiting Room Chair Rows (west side, generous kiting loop around them)
-  buildChairRow(group, 3.6, 21.4, 3.2, 0.78, { chairBlueMat, steelMat, darkMetalMat });
+  // Waiting Room Chair Rows (grounded chrome legs + armrests + cushions + contact shadows)
+  buildChairRow(group, 3.6, 21.4, 3.2, 0.78, { chairBlueMat, steelMat, darkMetalMat, contactShadowTex });
   addBoxCollider('chairs_1', 3.6, 21.4, 3.2, 0.78, false);
-  buildChairRow(group, 3.6, 24.4, 3.2, 0.78, { chairBlueMat, steelMat, darkMetalMat });
+  buildChairRow(group, 3.6, 24.4, 3.2, 0.78, { chairBlueMat, steelMat, darkMetalMat, contactShadowTex });
   addBoxCollider('chairs_2', 3.6, 24.4, 3.2, 0.78, false);
+
+  // Knocked-over standalone waiting chair + scattered intake clipboards/papers in NW corner (visual storytelling)
+  const toppledShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.95),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.65, depthWrite: false }),
+  );
+  toppledShadow.rotation.x = -Math.PI / 2;
+  toppledShadow.position.set(1.85, 0.012, 20.6);
+  group.add(toppledShadow);
+  const toppledChair = new THREE.Group();
+  toppledChair.position.set(1.85, 0.32, 20.6);
+  toppledChair.rotation.set(0.12, 0.42, 1.38);
+  const tcSeat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.5), chairBlueMat);
+  const tcBack = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.44, 0.08), chairBlueMat);
+  tcBack.position.set(0, 0.25, -0.22);
+  toppledChair.add(tcSeat, tcBack);
+  for (const [lx, lz] of [[-0.22, -0.2], [0.22, -0.2], [-0.22, 0.2], [0.22, 0.2]] as const) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.38, 6), steelMat);
+    leg.position.set(lx, -0.2, lz);
+    toppledChair.add(leg);
+  }
+  group.add(toppledChair);
+
+  const paperMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.9 });
+  for (const [sx, sz, sRot] of [[1.45, 20.1, 0.3], [2.1, 19.8, -0.55], [1.75, 19.55, 1.1]] as const) {
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.3), paperMat);
+    sheet.rotation.x = -Math.PI / 2;
+    sheet.rotation.z = sRot;
+    sheet.position.set(sx, 0.014, sz);
+    group.add(sheet);
+  }
+
+  // Upgraded Walnut Magazine Table (slender steel legs + lower shelf + textured magazines + spilled coffee mug)
+  const magTableTop = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.05, 0.68), woodMat);
+  magTableTop.position.set(3.6, 0.41, 22.9);
+  magTableTop.castShadow = true;
+  const magShelf = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.03, 0.54), woodMat);
+  magShelf.position.set(3.6, 0.14, 22.9);
+  group.add(magTableTop, magShelf);
+  for (const [lx, lz] of [[-0.64, -0.27], [0.64, -0.27], [-0.64, 0.27], [0.64, 0.27]] as const) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.016, 0.4, 8), darkMetalMat);
+    leg.position.set(3.6 + lx, 0.2, 22.9 + lz);
+    group.add(leg);
+  }
+  const magShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.75, 0.95),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.65, depthWrite: false }),
+  );
+  magShadow.rotation.x = -Math.PI / 2;
+  magShadow.position.set(3.6, 0.01, 22.9);
+  group.add(magShadow);
+  for (const [mx, tex, rY] of [[-0.3, magUrgentTex, -0.22], [0.14, magVirologyTex, 0.18]] as const) {
+    const mag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.016, 0.32),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 }),
+    );
+    mag.position.set(3.6 + mx, 0.445, 22.92);
+    mag.rotation.y = rY;
+    group.add(mag);
+  }
+  const coffeeMug = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.038, 0.09, 10),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32 }),
+  );
+  coffeeMug.rotation.z = Math.PI / 2;
+  coffeeMug.rotation.y = 0.6;
+  coffeeMug.position.set(4.06, 0.475, 22.76);
+  const coffeeSpill = new THREE.Mesh(
+    new THREE.CircleGeometry(0.11, 14),
+    new THREE.MeshBasicMaterial({ color: 0x2a1810, transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  coffeeSpill.rotation.x = -Math.PI / 2;
+  coffeeSpill.position.set(4.12, 0.438, 22.84);
+  group.add(coffeeMug, coffeeSpill);
+
+  // Wall-mounted Outbreak Alert TV in north-west Waiting Room (clear of posters)
+  const tvBezel = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.9, 0.08), darkMetalMat);
+  tvBezel.position.set(5.1, 2.05, 17.72);
+  const tvScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.44, 0.78),
+    new THREE.MeshStandardMaterial({ map: outbreakTvTex, emissive: 0xffffff, emissiveMap: outbreakTvTex, emissiveIntensity: 0.68 }),
+  );
+  tvScreen.position.set(5.1, 2.05, 17.77);
+  group.add(tvBezel, tvScreen);
+
+  // Corner Water Cooler + Upgraded Red Biohazard Waste Bin (trefoil symbol, flip lid, foot pedal & contact shadow)
+  const coolerBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.96, 0.42), steelMat);
+  coolerBase.position.set(15.4, 0.48, 26.8);
+  const coolerJug = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.17, 0.17, 0.46, 12),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35, transparent: true, opacity: 0.72 }),
+  );
+  coolerJug.position.set(15.4, 1.19, 26.8);
+  group.add(coolerBase, coolerJug);
+
+  const binShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.68, 0.62),
+    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.68, depthWrite: false }),
+  );
+  binShadow.rotation.x = -Math.PI / 2;
+  binShadow.position.set(1.2, 0.011, 18.6);
+  const bioBin = new THREE.Mesh(
+    new THREE.BoxGeometry(0.44, 0.68, 0.38),
+    new THREE.MeshStandardMaterial({ map: bioBinTex, roughness: 0.42 }),
+  );
+  bioBin.position.set(1.2, 0.34, 18.6);
+  const bioLid = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.4), darkMetalMat);
+  bioLid.position.set(1.2, 0.7, 18.6);
+  bioLid.rotation.x = 0.08;
+  const bioPedal = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.08), steelMat);
+  bioPedal.position.set(1.2, 0.03, 18.82);
+  group.add(binShadow, bioBin, bioLid, bioPedal);
 
   // Welcome Banner above Reception
   const welcomeTex = createSignTexture('EUGENELAND', 'URGENT CARE CLINIC', '#0b252c', '#7fffd4', '#14b8a6');
@@ -897,8 +1376,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     });
   }
 
-  // Upstairs Perimeter Walls (y = 3.6m) & Ceiling (y = 3.6 + WALL_HEIGHT)
-  addWallAtY(-12.4, 16.0, -12.4 + WALL_T, 27.6, UP_Y, 'up_w');
+  // Upstairs Perimeter Walls (y = 3.6m, real carved west window) & Ceiling (y = 3.6 + WALL_HEIGHT)
+  addOuterWallWithOpenings('z', -12.4, 16.0, 27.6, [{ center: 22.8, width: 1.9 }], UP_Y, 'up_w');
   addWallAtY(-12.4, 16.0, -6.4, 16.0 + WALL_T, UP_Y, 'up_n');
   addWallAtY(-12.4, 27.6 - WALL_T, -6.4, 27.6, UP_Y, 'up_s');
   addWallAtY(-6.4 - WALL_T, 16.0, -6.4, 21.4, UP_Y, 'up_e_n');
@@ -934,7 +1413,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   // ── AMBULANCE BAY OUTDOOR WING (x: 0..14, z: 28..35.5) ──
   addWall(0, 28.0, WALL_T, 35.5, 'amb_w');
   addWall(14.0 - WALL_T, 28.0, 14.0, 35.5, 'amb_e');
-  addWall(0, 35.5 - WALL_T, 14.0, 35.5, 'amb_s');
+  addOuterWallWithOpenings('x', 35.5 - WALL_T, 0, 14.0, [{ center: 3.6, width: 1.9 }], 0, 'amb_s');
   addWindowBarricade('ambulance_south', 'ambulanceBay', 3.6, 35.34, 's', 0);
 
   // Exterior night-sky canopy, stars & twin tall parking-lot streetlights with volumetric light cones
@@ -966,16 +1445,17 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     group.add(line);
   }
 
-  // Twin tall exterior streetlights with glowing sodium-white lamps & volumetric cones
+  // Twin tall exterior streetlights with glowing sodium-white lamps & soft volumetric cones
   const coneMat = new THREE.MeshBasicMaterial({
+    map: lightShaftTex,
     color: 0xfef3c7,
     transparent: true,
-    opacity: 0.085,
+    opacity: 0.065,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  for (const [px, pz] of [[1.2, 34.4], [12.8, 29.2]] as const) {
+  for (const [px, pz] of [[1.2, 34.4], [12.8, 30.4]] as const) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 5.4, 10), darkMetalMat);
     pole.position.set(px, 2.7, pz);
     group.add(pole);
@@ -985,7 +1465,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     );
     lampHead.position.set(px + (px < 7 ? 0.35 : -0.35), 5.35, pz);
     group.add(lampHead);
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.4, 5.2, 16, 1, true), coneMat);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.75, 5.2, 16, 1, true), coneMat);
     cone.position.set(px + (px < 7 ? 0.35 : -0.35), 2.7, pz);
     group.add(cone);
     const stLight = new THREE.PointLight(0xfef3c7, 3.6, 14, 1.6);
@@ -1242,6 +1722,15 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
         bm.emissiveIntensity = 0.85;
       }
     }
+    if (waitingStrobeLight) {
+      if (!powerOn) {
+        waitingStrobeLight.color.setHex(0xef4444);
+        waitingStrobeLight.intensity = 0.35 + strobe * 0.55;
+      } else {
+        waitingStrobeLight.color.setHex(0x14b8a6);
+        waitingStrobeLight.intensity = 0.5;
+      }
+    }
 
     for (const rig of roomLights) {
       const powerScale = powerOn ? 1.0 : rig.roomId === 'waiting' ? 0.72 : 0.56;
@@ -1308,10 +1797,20 @@ function buildReceptionDesk(
     steelMat: THREE.MeshStandardMaterial;
     darkMetalMat: THREE.MeshStandardMaterial;
     glassMat: THREE.MeshStandardMaterial;
+    ehrScreenTex: THREE.CanvasTexture;
+    contactShadowTex: THREE.CanvasTexture;
   },
 ): void {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(w + 0.65, d + 0.65),
+    new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.01;
+  g.add(shadow);
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(w, 0.96, d), mats.woodMat);
   body.position.y = 0.54;
@@ -1319,27 +1818,55 @@ function buildReceptionDesk(
   body.receiveShadow = true;
   g.add(body);
 
-  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.07, d + 0.12), mats.graniteMat);
+  const kick = new THREE.Mesh(new THREE.BoxGeometry(w - 0.1, 0.1, d - 0.12), mats.darkMetalMat);
+  kick.position.y = 0.05;
+  g.add(kick);
+
+  const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.08, d + 0.14), mats.graniteMat);
   top.position.y = 1.06;
   g.add(top);
 
   const shield = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.56, 0.03), mats.glassMat);
   shield.position.set(0, 1.4, d * 0.34);
   g.add(shield);
+  for (const sx of [-w * 0.4, 0, w * 0.4]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.58, 8), mats.steelMat);
+    post.position.set(sx, 1.4, d * 0.34);
+    g.add(post);
+  }
 
-  const warmAccent = new THREE.PointLight(0xfde68a, 1.7, 7.5, 2.0);
-  warmAccent.position.set(0, 1.65, 0.3);
+  const warmAccent = new THREE.PointLight(0xf59e0b, 1.45, 5.5, 2.0);
+  warmAccent.position.set(w * 0.28, 1.55, 0.1);
   g.add(warmAccent);
 
-  const mon = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.035), mats.darkMetalMat);
-  mon.position.set(-w * 0.18, 1.32, -0.14);
-  g.add(mon);
-  const screen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.47, 0.27),
-    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.9 }),
+  // Dual EHR Triage Monitors + Keyboards + Clipboards
+  for (const mx of [-w * 0.22, w * 0.08]) {
+    const mon = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.34, 0.035), mats.darkMetalMat);
+    mon.position.set(mx, 1.32, -0.14);
+    g.add(mon);
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.49, 0.29),
+      new THREE.MeshStandardMaterial({
+        map: mats.ehrScreenTex,
+        emissive: 0xffffff,
+        emissiveMap: mats.ehrScreenTex,
+        emissiveIntensity: 0.75,
+      }),
+    );
+    screen.position.set(mx, 1.32, -0.12);
+    g.add(screen);
+    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.02, 0.13), mats.darkMetalMat);
+    kb.position.set(mx, 1.11, 0.08);
+    g.add(kb);
+  }
+
+  const clip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.025, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.6 }),
   );
-  screen.position.set(-w * 0.18, 1.32, -0.12);
-  g.add(screen);
+  clip.position.set(w * 0.34, 1.11, 0.14);
+  clip.rotation.y = 0.28;
+  g.add(clip);
 
   parent.add(g);
 }
@@ -1350,26 +1877,72 @@ function buildChairRow(
   cz: number,
   w: number,
   d: number,
-  mats: { chairBlueMat: THREE.MeshStandardMaterial; steelMat: THREE.MeshStandardMaterial; darkMetalMat: THREE.MeshStandardMaterial },
+  mats: {
+    chairBlueMat: THREE.MeshStandardMaterial;
+    steelMat: THREE.MeshStandardMaterial;
+    darkMetalMat: THREE.MeshStandardMaterial;
+    contactShadowTex: THREE.CanvasTexture;
+  },
 ): void {
   const g = new THREE.Group();
   g.position.set(cx, 0, cz);
   const count = 4;
   const slotW = w / count;
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(w + 0.35, d + 0.45),
+    new THREE.MeshBasicMaterial({ map: mats.contactShadowTex, transparent: true, opacity: 0.72, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.01;
+  g.add(shadow);
+
   const beam = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, 0.06, 0.08), mats.darkMetalMat);
   beam.position.set(0, 0.34, 0);
   g.add(beam);
 
+  // Grounded chrome legs & rubber floor glides at both ends (fixes floating chairs!)
+  for (const lx of [-w / 2 + 0.22, w / 2 - 0.22]) {
+    for (const lz of [-0.22, 0.22]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.02, 0.35, 8), mats.steelMat);
+      leg.position.set(lx, 0.175, lz);
+      g.add(leg);
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.03, 8), mats.darkMetalMat);
+      foot.position.set(lx, 0.015, lz);
+      g.add(foot);
+    }
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.48), mats.darkMetalMat);
+    cross.position.set(lx, 0.34, 0);
+    g.add(cross);
+  }
+
   for (let i = 0; i < count; i++) {
     const lx = -w / 2 + (i + 0.5) * slotW;
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.8, 0.09, d * 0.68), mats.chairBlueMat);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.82, 0.09, d * 0.68), mats.chairBlueMat);
     seat.position.set(lx, 0.44, 0.04);
+    seat.castShadow = true;
     g.add(seat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.78, 0.46, 0.08), mats.chairBlueMat);
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.74, 0.04, d * 0.56), mats.chairBlueMat);
+    cushion.position.set(lx, 0.485, 0.05);
+    g.add(cushion);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(slotW * 0.8, 0.46, 0.08), mats.chairBlueMat);
     back.position.set(lx, 0.72, -d * 0.3);
     back.rotation.x = -0.14;
+    back.castShadow = true;
     g.add(back);
+    if (i < count) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.38), mats.darkMetalMat);
+      arm.position.set(lx - slotW * 0.45, 0.62, 0.02);
+      const armPost = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.035), mats.darkMetalMat);
+      armPost.position.set(lx - slotW * 0.45, 0.49, 0.02);
+      g.add(arm, armPost);
+    }
   }
+  const endArm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.38), mats.darkMetalMat);
+  endArm.position.set(w / 2 - 0.05, 0.62, 0.02);
+  const endArmPost = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.26, 0.035), mats.darkMetalMat);
+  endArmPost.position.set(w / 2 - 0.05, 0.49, 0.02);
+  g.add(endArm, endArmPost);
   parent.add(g);
 }
 
@@ -1544,8 +2117,8 @@ function buildCompoundingStation(
 
 function addClinicPosters(parent: THREE.Group, darkMetalMat: THREE.MeshStandardMaterial): void {
   const posters: Array<{ variant: 'hands' | 'pain' | 'copay' | 'xray'; x: number; z: number; rotY: number; emissive: number }> = [
-    { variant: 'hands', x: 3.4, z: 17.68, rotY: 0, emissive: 0.12 },
-    { variant: 'copay', x: 4.8, z: 17.68, rotY: 0, emissive: 0.12 },
+    { variant: 'hands', x: 1.6, z: 17.68, rotY: 0, emissive: 0.12 },
+    { variant: 'copay', x: 3.0, z: 17.68, rotY: 0, emissive: 0.12 },
     { variant: 'xray', x: 26.8, z: 17.7, rotY: 0, emissive: 0.95 },
   ];
   for (const spec of posters) {

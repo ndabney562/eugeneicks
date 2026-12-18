@@ -83,11 +83,11 @@ export class EnemyManager {
     const bodyMat = new THREE.MeshStandardMaterial({
       color: def.color,
       emissive: def.color,
-      emissiveIntensity: def.boss ? 0.45 : 0.24,
+      emissiveIntensity: def.boss ? 0.45 : 0.26,
       normalMap: this.normalTex,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: def.shape === 'shell' ? 0.28 : 0.26,
-      metalness: def.shape === 'shell' ? 0.52 : 0.14,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughness: def.shape === 'shell' ? 0.26 : 0.24,
+      metalness: def.shape === 'shell' ? 0.54 : 0.16,
     });
 
     const rig = this.buildMicrobeRig(def, radius, hitHeight, bodyMat);
@@ -210,12 +210,12 @@ export class EnemyManager {
     const eyeGlowMat = new THREE.MeshStandardMaterial({
       color: def.boss ? 0xff0055 : 0xfef08a,
       emissive: def.boss ? 0xff0055 : 0xf59e0b,
-      emissiveIntensity: 2.3,
+      emissiveIntensity: 2.65,
     });
     const nucleusMat = new THREE.MeshStandardMaterial({
       color: def.boss ? 0xff4d8d : 0xd9f99d,
       emissive: def.boss ? 0xff0055 : 0x84cc16,
-      emissiveIntensity: 1.65,
+      emissiveIntensity: 1.85,
       roughness: 0.22,
     });
     const mawMat = new THREE.MeshStandardMaterial({ color: 0x0b1018, roughness: 0.9 });
