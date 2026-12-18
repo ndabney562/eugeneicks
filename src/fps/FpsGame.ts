@@ -65,6 +65,7 @@ import {
   REGEN_RATE_JUG,
   type DifficultyId,
 } from './balanceConfig';
+import { projectWaypointToScreen, type ProjectedWaypoint, type WaypointKind } from './waypoints';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
@@ -427,6 +428,9 @@ export class FpsGame {
       spawnPowerUp: (kind: PowerUpKind, x: number, z: number) => {
         const fy = this.clinic.getFloorHeightAt(x, z);
         return this.powerups.spawnDrop(kind, new THREE.Vector3(x, fy, z));
+      },
+      showMedal: (title: string, sub: string, tone: 'gold' | 'mint' | 'crimson' | 'violet' = 'gold') => {
+        this.hud.showMedal(title, sub, tone);
       },
       getState: () => ({
         mode: this.mode,
@@ -1691,6 +1695,7 @@ export class FpsGame {
       this.score += medal.bonus;
       fpsAudio.playMedalChime(this.multiKillCount);
       this.hud.pushFeed(`${medal.label} +${medal.bonus} PTS`, 'gold');
+      this.hud.showMedal(medal.label, `+${medal.bonus} PTS`, 'gold');
     }
 
     const doubleMult = (this.doubleCopaysTimer > 0 ? 2 : 1) * (this.isDailyShift('fluSeason') ? 1.25 : 1);
@@ -1704,10 +1709,13 @@ export class FpsGame {
 
     if (germ.def.boss) {
       this.hud.pushFeed(`ELIMINATED ${germ.def.name.toUpperCase()} +$${earnedCopays}`, 'gold');
+      if (this.multiKillCount < 2) this.hud.showMedal('BOSS STERILIZED', germ.def.name.toUpperCase(), 'violet');
     } else if (wasMelee) {
       this.hud.pushFeed(`SANITIZING WIPE KILL +$${earnedCopays}`, 'gold');
+      if (this.multiKillCount < 2) this.hud.showMedal('SANITIZING WIPE', `+$${earnedCopays} COPAYS`, 'mint');
     } else if (wasHeadshot) {
       this.hud.pushFeed(`HEADSHOT +$${earnedCopays}`, 'gold');
+      if (this.multiKillCount < 2) this.hud.showMedal('CRITICAL HEADSHOT', `+$${earnedCopays} COPAYS`, 'crimson');
     } else if (this.streak === 5 || this.streak === 10 || this.streak % 15 === 0) {
       this.hud.pushFeed(`SANITATION STREAK ×${this.streak}!`, 'gold');
     }
@@ -2037,6 +2045,45 @@ export class FpsGame {
       blips.push({ relAngle: this.computeRelativeAngle(inter.position), kind: inter.kind });
     }
     return blips;
+  }
+
+  private buildObjectiveWaypoints(): ProjectedWaypoint[] {
+    const w = window.visualViewport?.width ?? window.innerWidth;
+    const h = window.visualViewport?.height ?? window.innerHeight;
+    const out: ProjectedWaypoint[] = [];
+    const pushWp = (id: string, kind: WaypointKind, label: string, pos: { x: number; y: number; z: number }) => {
+      if (out.length >= 4) return;
+      const proj = projectWaypointToScreen(pos, this.playerPos, this.camera, w, h);
+      out.push({ id, kind, label, ...proj });
+    };
+
+    if (this.exfilActive) {
+      pushWp('wp_exfil', 'exfil', 'EXFIL', {
+        x: this.clinic.exfilExtractPos.x,
+        y: this.clinic.exfilExtractPos.y + 1.6,
+        z: this.clinic.exfilExtractPos.z,
+      });
+    }
+    if (this.triageZone) {
+      pushWp('wp_triage', 'triage', 'TRIAGE', {
+        x: this.triageZone.pos.x,
+        y: this.triageZone.pos.y + 1.3,
+        z: this.triageZone.pos.z,
+      });
+    }
+    if (!this.clinic.isPowerOn() && this.round >= 2) {
+      const pwr = this.clinic.interactables.find((i) => i.kind === 'powerSwitch');
+      if (pwr) pushWp('wp_power', 'power', 'POWER', { x: pwr.position.x, y: pwr.position.y + 0.5, z: pwr.position.z });
+    }
+    if (isExfilRoundEligible(this.round, this.exfilActive) && this.exfilTriggeredRound !== this.round) {
+      const rad = this.clinic.interactables.find((i) => i.kind === 'exfilRadio');
+      if (rad) pushWp('wp_radio', 'exfilRadio', 'EXFIL RADIO', { x: rad.position.x, y: rad.position.y + 0.6, z: rad.position.z });
+    }
+    if (this.clinic.isPowerOn() && this.copays >= 500 && (this.weapons[this.activeWeaponIdx]?.tier ?? 0) === 0) {
+      const pap = this.clinic.interactables.find((i) => i.kind === 'compounder');
+      if (pap) pushWp('wp_pap', 'compounder', 'UPGRADE', { x: pap.position.x, y: pap.position.y + 0.6, z: pap.position.z });
+    }
+    return out;
   }
 
   private updatePlaying(dt: number): void {
@@ -2524,6 +2571,7 @@ export class FpsGame {
           }
         : null,
       exfil: exfilHud,
+      waypoints: this.buildObjectiveWaypoints(),
       minimap: {
         playerX: this.playerPos.x,
         playerZ: this.playerPos.z,

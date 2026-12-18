@@ -15,6 +15,7 @@ import {
   submitOnlineScore,
 } from '../core/leaderboard';
 import { hasNativeHost, postNativeMessage } from '../core/platform';
+import type { ProjectedWaypoint } from './waypoints';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -57,6 +58,7 @@ export interface HudSnapshot {
   selfRevives?: number;
   lastStand?: { bleedoutLeft: number; bleedoutMax: number; reviveProgress: number } | null;
   exfil?: { timeLeft: number; germsLeft: number; inZone: boolean } | null;
+  waypoints?: ProjectedWaypoint[];
   minimap?: {
     playerX: number;
     playerZ: number;
@@ -151,6 +153,12 @@ export class FpsHud {
   private readonly dmgLayer: HTMLDivElement;
   private readonly dmgPool: HTMLSpanElement[] = [];
   private dmgCursor = 0;
+  private readonly wpLayer: HTMLDivElement;
+  private readonly wpPool: Array<{ root: HTMLDivElement; label: HTMLSpanElement; dist: HTMLSpanElement }> = [];
+  private readonly medalWrap: HTMLDivElement;
+  private readonly medalTitleEl: HTMLDivElement;
+  private readonly medalSubEl: HTMLDivElement;
+  private medalTimer = 0;
   private readonly touchUseBtn: HTMLButtonElement;
   private readonly touchPurgeBtn: HTMLButtonElement;
   private readonly touchDecoyBtn: HTMLButtonElement;
@@ -270,6 +278,16 @@ export class FpsHud {
           <div class="hud-banner-title">ROUND 1</div>
           <div class="hud-banner-sub">WAITING ROOM</div>
         </div>
+
+        <!-- CoD Animated Combat Medal Popup -->
+        <div class="hud-medal" hidden>
+          <div class="medal-badge">★</div>
+          <div class="medal-title">DOUBLE STERILIZE</div>
+          <div class="medal-sub">+50 PTS</div>
+        </div>
+
+        <!-- 3D Projected Objective Waypoints -->
+        <div class="hud-waypoints"></div>
 
         <!-- Kill Feed / Toasts -->
         <div class="hud-killfeed"></div>
@@ -533,6 +551,31 @@ export class FpsHud {
       span.className = 'dmg-num';
       this.dmgLayer.appendChild(span);
       this.dmgPool.push(span);
+    }
+    this.wpLayer = this.root.querySelector('.hud-waypoints')!;
+    for (let i = 0; i < 4; i++) {
+      const el = document.createElement('div');
+      el.className = 'hud-wp';
+      el.hidden = true;
+      const diamond = document.createElement('span');
+      diamond.className = 'wp-diamond';
+      const label = document.createElement('span');
+      label.className = 'wp-label';
+      const dist = document.createElement('span');
+      dist.className = 'wp-dist';
+      el.append(diamond, label, dist);
+      this.wpLayer.appendChild(el);
+      this.wpPool.push({ root: el, label, dist });
+    }
+    this.medalWrap = this.root.querySelector('.hud-medal')!;
+    this.medalTitleEl = this.root.querySelector('.medal-title')!;
+    this.medalSubEl = this.root.querySelector('.medal-sub')!;
+    const pauseTipEl = this.root.querySelector('.pause-tip');
+    if (pauseTipEl) {
+      const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      pauseTipEl.textContent = isTouch
+        ? 'Controls: Left Stick Move • Drag Spray to Aim • Tap USE/REVIVE • Auto-Fire & Aim Assist below'
+        : 'Controls: WASD Move • Mouse/Arrows Aim • V Wipe • C Slide • F Purge • G Decoy • E Use/Revive';
     }
     this.touchUseBtn = this.root.querySelector('.tc-use')!;
     this.touchPurgeBtn = this.root.querySelector('.tc-purge')!;
@@ -1062,6 +1105,17 @@ export class FpsHud {
     this.setMode('gameover');
   }
 
+  public showMedal(title: string, sub: string, tone: 'gold' | 'mint' | 'crimson' | 'violet' = 'gold'): void {
+    this.medalTitleEl.textContent = title;
+    this.medalSubEl.textContent = sub;
+    this.medalWrap.dataset.tone = tone;
+    this.medalWrap.hidden = false;
+    this.medalWrap.classList.remove('pop');
+    void this.medalWrap.offsetWidth;
+    this.medalWrap.classList.add('pop');
+    this.medalTimer = 1.75;
+  }
+
   public flashHitmarker(kind: 'hit' | 'crit' | 'kill'): void {
     this.hitmarkerTimer = kind === 'kill' ? 0.22 : 0.12;
     this.hitmarker.className = `hud-hitmarker active ${kind}`;
@@ -1146,6 +1200,10 @@ export class FpsHud {
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerWrap.hidden = true;
+    }
+    if (this.medalTimer > 0) {
+      this.medalTimer -= dt;
+      if (this.medalTimer <= 0) this.medalWrap.hidden = true;
     }
 
     // 1. CoD Zombies Round Tally (only rebuild DOM when round/text changes)
@@ -1300,6 +1358,22 @@ export class FpsHud {
       this.exfilPillEl.classList.toggle('ready', snap.exfil.germsLeft === 0);
     } else {
       this.exfilPillEl.hidden = true;
+    }
+
+    // 6b. 3D Projected Objective Waypoints (zero-allocation pool)
+    const wps = snap.waypoints ?? [];
+    for (let i = 0; i < this.wpPool.length; i++) {
+      const slot = this.wpPool[i];
+      const wp = wps[i];
+      if (!wp) {
+        slot.root.hidden = true;
+        continue;
+      }
+      slot.root.hidden = false;
+      slot.root.className = `hud-wp wp-${wp.kind}${wp.clamped ? ' clamped' : ''}`;
+      slot.root.style.transform = `translate3d(${wp.xPx.toFixed(1)}px, ${wp.yPx.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      slot.label.textContent = wp.label;
+      slot.dist.textContent = `${wp.distanceM}m`;
     }
 
     // 7. Boss Bar
@@ -1935,6 +2009,52 @@ const HUD_CSS = `
 .ls-bleed-fill { background: linear-gradient(90deg, #dc2626, #f87171); }
 .ls-revive-fill { background: linear-gradient(90deg, #059669, #34d399); }
 .tc-use.revive { background: rgba(16, 185, 129, 0.92); border-color: #a7f3d0; color: #022c22; font-size: 8.5px; letter-spacing: 0.2px; }
+.hud-waypoints { position: fixed; inset: 0; pointer-events: none; z-index: 16; }
+.hud-wp {
+  position: fixed; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  pointer-events: none; will-change: transform;
+}
+.hud-wp[hidden] { display: none; }
+.wp-diamond {
+  width: 12px; height: 12px; transform: rotate(45deg); border-radius: 2px;
+  border: 2px solid #fff; box-shadow: 0 0 10px currentColor;
+}
+.wp-label {
+  padding: 1px 6px; border-radius: 4px; background: rgba(4, 15, 22, 0.84);
+  font-size: 9px; font-weight: 900; letter-spacing: 0.8px; color: #f8fafc; white-space: nowrap;
+}
+.wp-dist { font-size: 9px; font-weight: 800; color: #cbd5e1; text-shadow: 0 1px 3px #000; }
+.wp-power { color: #f59e0b; } .wp-power .wp-diamond { background: rgba(245, 158, 11, 0.85); }
+.wp-exfil, .wp-exfilRadio { color: #10b981; } .wp-exfil .wp-diamond, .wp-exfilRadio .wp-diamond { background: rgba(16, 185, 129, 0.85); }
+.wp-triage { color: #22d3ee; } .wp-triage .wp-diamond { background: rgba(34, 211, 238, 0.85); }
+.wp-compounder { color: #c084fc; } .wp-compounder .wp-diamond { background: rgba(192, 132, 252, 0.85); }
+.hud-wp.clamped { opacity: 0.86; }
+.hud-medal {
+  position: fixed; left: 50%; top: 94px; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  pointer-events: none; z-index: 20; text-align: center;
+}
+.hud-medal[hidden] { display: none; }
+.hud-medal.pop { animation: medalPop 0.35s cubic-bezier(.2,.9,.3,1); }
+@keyframes medalPop {
+  0% { transform: translateX(-50%) scale(0.55); opacity: 0; }
+  70% { transform: translateX(-50%) scale(1.1); opacity: 1; }
+  100% { transform: translateX(-50%) scale(1); opacity: 1; }
+}
+.medal-badge {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 16px; font-weight: 950; border: 2px solid #fde047;
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.35), rgba(15, 23, 42, 0.9));
+  color: #fef08a; box-shadow: 0 0 16px rgba(250, 204, 21, 0.5);
+}
+.hud-medal[data-tone="mint"] .medal-badge { border-color: #34d399; color: #6ee7b7; box-shadow: 0 0 16px rgba(16, 185, 129, 0.55); }
+.hud-medal[data-tone="crimson"] .medal-badge { border-color: #fb7185; color: #fecdd3; box-shadow: 0 0 16px rgba(244, 63, 94, 0.55); }
+.hud-medal[data-tone="violet"] .medal-badge { border-color: #c084fc; color: #f3e8ff; box-shadow: 0 0 16px rgba(192, 132, 252, 0.55); }
+.medal-title {
+  padding: 2px 10px; border-radius: 6px; background: rgba(6, 18, 26, 0.85);
+  font-size: 12px; font-weight: 950; letter-spacing: 1.4px; color: #f8fafc; text-shadow: 0 1px 4px #000;
+}
+.medal-sub { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #fde047; text-shadow: 0 1px 4px #000; }
 .go-note { font-size: 13px; color: #cbd5e1; margin-bottom: 4px; }
 .go-best-footer { font-size: 10px; font-weight: 800; letter-spacing: 1.2px; color: #fde047; margin-bottom: 4px; }
 .go-best-footer[hidden] { display: none; }
@@ -2020,6 +2140,7 @@ const HUD_CSS = `
   .tc-crouch { right: 10px; bottom: 122px; width: 38px; height: 38px; font-size: 7.5px; }
   .hud-laststand { bottom: 92px; width: 216px; padding: 5px 8px; }
   .hud-exfil { font-size: 9px; padding: 2px 8px; }
+  .hud-medal { top: 76px; transform-origin: top center; transform: translateX(-50%) scale(0.84); }
   .title-logo { font-size: 44px; }
   .start-cta { padding: 10px 32px; font-size: 15px; }
 }

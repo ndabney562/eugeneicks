@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { projectWaypointToScreen } from '../../src/fps/waypoints';
+
+describe('Wave 12 3D Objective Waypoints', () => {
+  it('projects a target straight ahead near viewport center with accurate distance', () => {
+    const cam = new THREE.PerspectiveCamera(74, 1280 / 720, 0.1, 100);
+    cam.position.set(0, 1.66, 0);
+    cam.lookAt(0, 1.66, -10);
+    cam.updateMatrixWorld();
+
+    const res = projectWaypointToScreen(
+      { x: 0, y: 1.66, z: -12 },
+      { x: 0, y: 1.66, z: 0 },
+      cam,
+      1280,
+      720,
+    );
+    expect(res.clamped).toBe(false);
+    expect(res.distanceM).toBe(12);
+    expect(res.xPx).toBeCloseTo(640, 0);
+    expect(res.yPx).toBeCloseTo(360, 0);
+  });
+
+  it('clamps targets behind the camera to the screen edge without inverting to center', () => {
+    const cam = new THREE.PerspectiveCamera(74, 1280 / 720, 0.1, 100);
+    cam.position.set(0, 1.66, 0);
+    cam.lookAt(0, 1.66, -10);
+    cam.updateMatrixWorld();
+
+    const res = projectWaypointToScreen(
+      { x: 3, y: 1.66, z: 10 },
+      { x: 0, y: 1.66, z: 0 },
+      cam,
+      1280,
+      720,
+    );
+    expect(res.clamped).toBe(true);
+    expect(res.xPx).toBeGreaterThanOrEqual(1280 - 56 - 1);
+  });
+
+  it('keeps clamped mobile waypoints left of the right touch-button arc', () => {
+    const cam = new THREE.PerspectiveCamera(74, 844 / 390, 0.1, 100);
+    cam.position.set(0, 1.66, 0);
+    cam.lookAt(0, 1.66, -10);
+    cam.updateMatrixWorld();
+
+    const res = projectWaypointToScreen(
+      { x: 15, y: 1.66, z: 2 },
+      { x: 0, y: 1.66, z: 0 },
+      cam,
+      844,
+      390,
+    );
+    expect(res.clamped).toBe(true);
+    expect(res.xPx).toBeLessThanOrEqual(844 - 184);
+  });
+});

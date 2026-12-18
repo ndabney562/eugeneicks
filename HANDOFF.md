@@ -3,7 +3,7 @@
 - **Goal:** Take EUGENEICKS from "works" to an App Store-ready iPhone and iPad game, and keep closing the gaps in
   `docs/COMPETITIVE.md` in order, one PR each. Owner: Noah. Ask him before anything creative, irreversible or
   public-facing. Standing order "always merge": merge green PRs without asking.
-- **Done:** 2026-12-17, PRs #28–#36 merged on `main` (`44551e5`) + **Wave 11** (`feat/fps-wave11-playability-controls-balance`):
+- **Done:** 2026-12-17, PRs #28–#37 merged on `main` (`a9f4600`) + **Wave 12** (`feat/fps-wave12-waypoints-medals`):
   - **PR #28 (Wave 2):** Main Power Switch, UV-C & X-Ray Clinic Traps, Rotating Bosses, 3-Switch Protocol Omega Easter Egg, Bio-Decoys, AI Scribe Drone, Classic 2D mode preserved via `?mode=2d`.
   - **PR #29 (Wave 3):** Quick Melee / Sanitizing Wipe (`V` + touch `WIPE`, +$130 Copays), camera pitch-kick + FOV punch, 3D microbe HP bars, doorway-aware BFS pathfinding, `$650` Upstairs Wing + 18-step 3D stairwell, **Ionizer 9000** Wonder Weapon, signature boss mechanics, adaptive synth score, UTC Daily Shifts, CME Credits, and online Leaderboard modal/submit.
   - **PR #30 (Wave 4):** 3D Graphics & Lighting Overhaul (Sobel tangent-space `normalMap`s, camera-mounted Tactical Flashlight `SpotLight` with 1024×1024 shadows, ACES Filmic exposure, bloom, 3D door jambs, dispensers & IV stands), `$550` **Ambulance Bay** wing, **CME Armory** meta-progression, **Code-Blue Triage** hold-zone objectives, and Weapon Inspect (`I`).
@@ -11,8 +11,8 @@
   - **PR #32 (Wave 6, `cdfbf46`):** Emergency bulkhead strobes, PaP energy camo, upstairs/Ambulance Bay wall-buys, `T` flashlight toggle, multi-kill medals, and low-HP heartbeat.
   - **PR #33 (Wave 7, `17cd007`):** Peroxide Foamer 3D viewmodel, slow FX & crate pool, `tests/unit/fps-persistence.test.ts`.
   - **PR #34 (`9e72561`, AAA Visual & Open-Barricade Overhaul):** Carved real outer-wall window openings (`addOuterWallWithOpenings`) with recessed dark exterior breach alcoves + emerald rim backlights so approaching/tearing microbes are directly visible and shootable through window planks (plus clear view from `front_entrance` to the Ambulance Bay courtyard); eliminated white weapon/glove blowout (forward flashlight mount, dark charcoal clinical jacket, teal scrubs, nitrile gloves); fixed Waiting Room poster/TV/conduit spacing and floating chair legs; upgraded waxed terrazzo specular floors, crooked overhead troffer with volumetric light cones, pulsing crimson beacon cage light, door mullions + `QUARANTINE` caution thresholds, environmental storytelling props (toppled chair, intake sheets, textured magazines + coffee spill, biohazard bin, IV stand); added OLED ECG smartwatch, brass 85 PSI sprayer gauge, braided internal siphon tube, tritium sights, and single-pass `CinemaGradeShader` vignette/contrast pass.
-  - **PR #36 (Wave 10, `44551e5`):** CoD **Last Stand** downed state + **Epi-Revive** self-revive (1 free per shift, refillable up to 2 at Central Lab for `$750`, 12s bleed-out, `2.2s` hold `[E]` / touch `REVIVE` / controller `X`), **Ambulance Bay Exfil** mode on Rounds `5, 10, 15...` (60s countdown, emerald extraction beacon, `'exfil'` synth drive, `2× + 10` CME Credits), volumetric `lightShaftTex` Power-Up drops with floating sprite labels, and landing dip/thud SFX + camera roll.
-  - **Wave 11 (`feat/fps-wave11-playability-controls-balance`):** Playability, Controls & CoD Combat Balance Overhaul (`src/fps/balanceConfig.ts`, `tests/unit/fps-balance.test.ts`): Urgent default `125 HP` / Walk-In `150 HP`, `0.45s` post-hit i-frames, faster player walk/sprint/ADS speeds (`4.5 / 6.2 / 3.0 m/s`), faster health regen (`2.6s` delay, `22 HP/s`), gentler Round 1–3 incoming damage (`0.72×`–`0.85×`) + `2.0s` Round 1 spawn grace, `1.85×` early starter sprayer boost + wider hipfire forgiveness, calmer window plank tearing (`1.55s`), default `autoFireEnabled: true` on touch devices, drag-to-aim while holding `SPRAY`, unlocked mouse click-drag look fallback, `ArrowLeft`/`ArrowRight` smooth turning, and stronger CoD aim assist.
+  - **PR #37 (Wave 11, `a9f4600`):** Playability, Controls & CoD Combat Balance Overhaul (`125 HP` Urgent / `150 HP` Walk-In, `0.45s` post-hit i-frames, `4.5 / 6.2 / 3.0 m/s` movement, `2.6s` regen delay, `0.72×`–`0.85×` early-round damage, `1.85×` early starter boost, `1.55s` window tearing, touch Auto-Fire ON + drag-SPRAY-to-aim, unlocked click-drag look & `ArrowLeft`/`ArrowRight` turning).
+  - **Wave 12 (`feat/fps-wave12-waypoints-medals`):** CoD **3D Objective Waypoint Markers** (`src/fps/waypoints.ts`, `tests/unit/fps-waypoints.test.ts` — pooled `.hud-wp` diamond markers with live meter distances & camera-space edge clamping for `EXFIL`, `TRIAGE`, `POWER`, `EXFIL RADIO`, and `COMPOUNDER`), **Animated Combat Medal Popups** (`.hud-medal` scale-bounce popups on Multi-Kills, Critical Headshots, Sanitizing Wipes, and Boss Eliminations), and platform-aware Pause Menu controls legend.
   - **Earlier (2026-11-04, PR #23 merged, 109ff4d):** the offline PWA sound check (`tests/e2e/pwa.spec.ts`) now waits 30 s on WebKit. CI `build-and-smoke-test` passed on both runs.
   - 2026-11-03: App Store Connect record created (Noah); Claude uploaded Game Center (34 achievements, 3 leaderboards).
   - 2026-11-02: the game moved to a fresh public repo, `ndabney562/eugeneicks`, with one starting commit. Noah wanted
@@ -90,13 +90,13 @@
   - 5. [Assigned: Noah] Delete the old app from the iPhone (its bundle ID changed, so the new build installs alongside).
 - **Blockers:** Cloudflare deploys and GitHub repo deletion are blocked for Claude (auto-mode check, missing `delete_repo` scope); Noah runs those.
   GitHub's macOS runners are short on capacity: iOS CI run 41485107835 was never picked up (no code failure).
-- **Last test result:** 2026-12-17, Noah's Mac, `feat/fps-wave11-playability-controls-balance` (branched from `44551e5`):
-  - `npm run test:typecheck && npm run test:unit && npm run build && npm run test:bundle && npm run verify:bundle`: passed (`41/41` unit files, `238/238` tests, `7/7` bundle tests, sealed `55 files, 4481 KB`).
+- **Last test result:** 2026-12-17, Noah's Mac, `feat/fps-wave12-waypoints-medals` (branched from `a9f4600`):
+  - `npm run test:typecheck && npm run test:unit && npm run build && npm run test:bundle && npm run verify:bundle`: passed (`42/42` unit files, `241/241` tests, `7/7` bundle tests, sealed `55 files, 4488 KB`).
   - `npx playwright test tests/e2e/fps3d.spec.ts`: passed (`2/2` across Chromium + WebKit).
-  - WebKit screenshot + HUD audit (`1280×720` Desktop + `844×390` iPhone Landscape): `0` HUD overlaps, `0` console/page errors; verified `125` Urgent default HP, Round 1 controls feed hint, and `ArrowLeft`/`ArrowRight` turning.
-  - Preview deployed: `https://feat-fps-wave11-playability-co.eugeneicks-fps-preview.pages.dev`.
-- **Last commit hash:** 44551e5 (base `main`; Wave 11 PR pending on `feat/fps-wave11-playability-controls-balance`).
-- **Model + timestamp:** gemini-4-neon (Gemini 4 Neon), 2026-12-17T20:53:00-0500.
+  - WebKit screenshot + HUD audit (`1280×720` Desktop + `844×390` iPhone Landscape): `0` HUD overlaps, `0` console/page errors; verified live 3D `EXFIL` & `POWER` diamond waypoints + Combat Medal popup with zero overlap against touch arc.
+  - Preview deployed: `https://feat-fps-wave12-waypoints-me.eugeneicks-fps-preview.pages.dev`.
+- **Last commit hash:** a9f4600 (base `main`; Wave 12 PR pending on `feat/fps-wave12-waypoints-medals`).
+- **Model + timestamp:** gemini-4-neon (Gemini 4 Neon), 2026-12-17T21:23:00-0500.
 
 ## Read first
 - CLAUDE.md, AGENTS.md, PROJECT.md, docs/ROADMAP.md, docs/MY_CONTRIBUTIONS.md, docs/APP-STORE.md.
