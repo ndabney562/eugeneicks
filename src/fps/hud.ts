@@ -1106,6 +1106,7 @@ export class FpsHud {
   }
 
   public showMedal(title: string, sub: string, tone: 'gold' | 'mint' | 'crimson' | 'violet' = 'gold'): void {
+    if (this.bannerTimer > 0) return;
     this.medalTitleEl.textContent = title;
     this.medalSubEl.textContent = sub;
     this.medalWrap.dataset.tone = tone;
@@ -1171,6 +1172,8 @@ export class FpsHud {
     void this.bannerWrap.offsetWidth;
     this.bannerWrap.classList.add('pop');
     this.bannerTimer = durationSec;
+    this.medalWrap.hidden = true;
+    this.medalTimer = 0;
   }
 
   private renderRoundTally(round: number): void {

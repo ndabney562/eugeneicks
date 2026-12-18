@@ -66,30 +66,37 @@ export function projectWaypointToScreen(
   return { xPx, yPx, clamped, distanceM };
 }
 
+/** Conservative half-width estimate in px for a rendered waypoint label pill. */
+function estimateWaypointHalfWidth(label: string): number {
+  return Math.max(24, label.length * 4 + 8);
+}
+
 /** Separates nearby or edge-clamped waypoints vertically so labels never overlap. */
 export function separateOverlappingWaypoints(waypoints: ProjectedWaypoint[], viewportH: number): void {
   const minY = 72;
   const maxY = Math.max(minY, viewportH - (viewportH <= 460 ? 108 : 92));
-  const collidesWithEarlier = (idx: number, x: number, y: number): boolean => {
+  const collidesWithEarlier = (idx: number, b: ProjectedWaypoint, y: number): boolean => {
+    const bHalfW = estimateWaypointHalfWidth(b.label);
     for (let j = 0; j < idx; j++) {
       const a = waypoints[j];
-      if (Math.abs(a.xPx - x) < 56 && Math.abs(a.yPx - y) < 44) return true;
+      const minXGap = estimateWaypointHalfWidth(a.label) + bHalfW + 12;
+      if (Math.abs(a.xPx - b.xPx) < minXGap && Math.abs(a.yPx - y) < 44) return true;
     }
     return false;
   };
 
   for (let i = 1; i < waypoints.length; i++) {
     const b = waypoints[i];
-    if (!collidesWithEarlier(i, b.xPx, b.yPx)) continue;
+    if (!collidesWithEarlier(i, b, b.yPx)) continue;
     const baseY = b.yPx;
     for (let step = 1; step <= 8; step++) {
       const upY = Math.max(minY, baseY - step * 46);
       const downY = Math.min(maxY, baseY + step * 46);
-      if (!collidesWithEarlier(i, b.xPx, downY)) {
+      if (!collidesWithEarlier(i, b, downY)) {
         b.yPx = downY;
         break;
       }
-      if (!collidesWithEarlier(i, b.xPx, upY)) {
+      if (!collidesWithEarlier(i, b, upY)) {
         b.yPx = upY;
         break;
       }

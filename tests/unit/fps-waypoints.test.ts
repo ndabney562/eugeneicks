@@ -76,4 +76,13 @@ describe('Wave 12 3D Objective Waypoints', () => {
     expect(Math.abs(wps[0].yPx - wps[2].yPx)).toBeGreaterThanOrEqual(44);
     expect(Math.abs(wps[1].yPx - wps[2].yPx)).toBeGreaterThanOrEqual(44);
   });
+
+  it('separates horizontally offset wide labels whose bounds would overlap', () => {
+    const wps: ProjectedWaypoint[] = [
+      { id: 'a', kind: 'exfilRadio', label: 'EXFIL RADIO', distanceM: 8, xPx: 500, yPx: 300, clamped: false },
+      { id: 'b', kind: 'power', label: 'POWER', distanceM: 18, xPx: 560, yPx: 300, clamped: false },
+    ];
+    separateOverlappingWaypoints(wps, 720);
+    expect(Math.abs(wps[0].yPx - wps[1].yPx)).toBeGreaterThanOrEqual(44);
+  });
 });
