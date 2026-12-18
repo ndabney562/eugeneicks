@@ -43,6 +43,7 @@ import {
 import {
   computeShiftCmeCredits,
   EXFIL_DURATION_SEC,
+  EXFIL_GERM_POOL,
   isExfilRoundEligible,
   LAST_STAND_BLEEDOUT_SEC,
   MAX_SELF_REVIVES,
@@ -1780,9 +1781,8 @@ export class FpsGame {
     }
     this.clinic.setExfilBeaconActive(true);
     const extraCount = 8 + Math.min(8, this.round);
-    const exfilPool = ['strep', 'rhino', 'staph', 'covid'];
     for (let i = 0; i < extraCount; i++) {
-      this.pendingSpawns.push(exfilPool[i % exfilPool.length]);
+      this.pendingSpawns.push(EXFIL_GERM_POOL[i % EXFIL_GERM_POOL.length]);
     }
     fpsAudio.playExfilRadio();
     fpsHaptics.success();
@@ -1868,10 +1868,10 @@ export class FpsGame {
     }
   }
 
-  private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean; crouch: boolean } {
+  private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean; crouch: boolean; interactHeld: boolean } {
     const pads = navigator.getGamepads?.();
     const gp = pads?.[0];
-    if (!gp) return { moveX: 0, moveZ: 0, sprint: false, crouch: false };
+    if (!gp) return { moveX: 0, moveZ: 0, sprint: false, crouch: false, interactHeld: false };
 
     const dead = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
     const lx = dead(gp.axes[0] ?? 0);
@@ -1881,10 +1881,17 @@ export class FpsGame {
 
     if (rx !== 0 || ry !== 0) this.applyLookDelta(rx * dt * 850, ry * dt * 650);
     this.isFiring = (gp.buttons[7]?.value ?? 0) > 0.3 || this.isFiring;
-    this.isAds = (gp.buttons[6]?.value ?? 0) > 0.3;
-    if (gp.buttons[2]?.pressed) this.tryInteract();
+    this.isAds = !this.isDowned && (gp.buttons[6]?.value ?? 0) > 0.3;
+    const interactHeld = Boolean(gp.buttons[2]?.pressed);
+    if (interactHeld && !this.isDowned) this.tryInteract();
     if (gp.buttons[5]?.pressed) this.trySinusPurge();
-    return { moveX: lx, moveZ: ly, sprint: Boolean(gp.buttons[10]?.pressed), crouch: Boolean(gp.buttons[1]?.pressed) };
+    return {
+      moveX: lx,
+      moveZ: ly,
+      sprint: Boolean(gp.buttons[10]?.pressed),
+      crouch: Boolean(gp.buttons[1]?.pressed),
+      interactHeld,
+    };
   }
 
   private handlePowerUpCollected(kind: PowerUpKind, pos: THREE.Vector3): void {
@@ -2172,7 +2179,7 @@ export class FpsGame {
     this.timeSinceDamage += dt;
     if (this.isDowned) {
       this.damageFlash = Math.max(0.42, this.damageFlash);
-      const holdingRevive = this.keys.has('KeyE') || this.touchReviving;
+      const holdingRevive = this.keys.has('KeyE') || this.touchReviving || gp.interactHeld;
       const step = stepLastStand(
         { bleedoutLeft: this.bleedoutTimer, reviveProgress: this.reviveProgress },
         dt,
@@ -2282,7 +2289,7 @@ export class FpsGame {
         }
         this.spawnTimer = Math.max(0.58, 1.45 - (this.round - 1) * 0.1);
       }
-    } else if (this.enemies.enemies.length === 0) {
+    } else if (!this.exfilActive && this.enemies.enemies.length === 0) {
       if (this.betweenRoundTimer <= 0) {
         this.betweenRoundTimer = 4.0;
         fpsHaptics.success();

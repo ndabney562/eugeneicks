@@ -4,6 +4,7 @@ export const LAST_STAND_BLEEDOUT_SEC = 12;
 export const SELF_REVIVE_HOLD_SEC = 2.2;
 export const MAX_SELF_REVIVES = 2;
 export const SELF_REVIVE_COST = 750;
+export const EXFIL_GERM_POOL = ['sprinter', 'sneezer', 'charger', 'chonk'] as const;
 
 /** Returns true when the current round allows calling Ambulance Bay Exfil. */
 export function isExfilRoundEligible(round: number, exfilActive: boolean): boolean {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { GERMS } from '../../src/data/germs';
 import {
   computeShiftCmeCredits,
+  EXFIL_GERM_POOL,
   isExfilRoundEligible,
   LAST_STAND_BLEEDOUT_SEC,
   SELF_REVIVE_HOLD_SEC,
@@ -42,5 +44,12 @@ describe('Wave 10 Last Stand & Ambulance Exfil Rules', () => {
     const out = stepLastStand({ bleedoutLeft: 0.4, reviveProgress: 0 }, 0.5, false);
     expect(out.outcome).toBe('bledOut');
     expect(out.bleedoutLeft).toBe(0);
+  });
+
+  it('uses only valid GERMS ids in EXFIL_GERM_POOL', () => {
+    expect(EXFIL_GERM_POOL.length).toBeGreaterThan(0);
+    for (const id of EXFIL_GERM_POOL) {
+      expect(GERMS[id]).toBeDefined();
+    }
   });
 });
