@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   createAsphaltTextures,
   createBioSlimeDecalTexture,
@@ -187,24 +188,33 @@ const ROOM_ZONES: ClinicRoomZone[] = [
 function createChalkWallBuyTexture(title: string, cost: number, shape: 'soaker' | 'fogger' | 'uv' | 'launcher'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
-  c.height = 256;
+  c.height = 320;
   const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 512, 256);
+  ctx.clearRect(0, 0, 512, 320);
 
-  // Subtle chalk smudge halo
-  const grad = ctx.createRadialGradient(256, 118, 20, 256, 118, 210);
-  grad.addColorStop(0, 'rgba(125, 249, 255, 0.22)');
-  grad.addColorStop(1, 'rgba(125, 249, 255, 0)');
+  // Soft elliptical chalk dust confined strictly inside canvas bounds (never clips to a rectangular box)
+  ctx.save();
+  ctx.translate(256, 152);
+  ctx.scale(1.0, 0.56);
+  const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, 196);
+  grad.addColorStop(0, 'rgba(125, 249, 255, 0.14)');
+  grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.05)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.beginPath();
+  ctx.arc(0, 0, 196, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
-  // Hand-drawn chalk weapon silhouette
+  // Hand-drawn chalk weapon silhouette (shifted cleanly into the centered safe area)
+  ctx.save();
+  ctx.translate(0, 26);
   ctx.strokeStyle = '#e0f7ff';
   ctx.lineWidth = 6;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.shadowColor = '#38bdf8';
-  ctx.shadowBlur = 14;
+  ctx.shadowBlur = 9;
 
   ctx.beginPath();
   if (shape === 'soaker') {
@@ -231,15 +241,16 @@ function createChalkWallBuyTexture(title: string, cost: number, shape: 'soaker' 
   }
   ctx.stroke();
 
-  // Chalk lettering
-  ctx.shadowBlur = 10;
+  // Chalk lettering with clean bottom margin so shadowBlur never clips
+  ctx.shadowBlur = 6;
   ctx.fillStyle = '#f8fafc';
   ctx.font = '900 32px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(title, 256, 212);
   ctx.fillStyle = '#fde047';
-  ctx.font = '900 26px Inter, system-ui, sans-serif';
+  ctx.font = '900 25px Inter, system-ui, sans-serif';
   ctx.fillText(`$${cost} COPAYS`, 256, 244);
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -272,14 +283,15 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     map: ceilTex.map,
     roughnessMap: ceilTex.roughnessMap,
     normalMap: ceilTex.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughness: 0.9,
-    metalness: 0.08,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    roughness: 0.94,
+    metalness: 0.04,
   });
 
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.34, metalness: 0.72 });
-  const doorLeafMat = new THREE.MeshStandardMaterial({ color: 0x3b4954, roughness: 0.54, metalness: 0.42 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x161f26, roughness: 0.42, metalness: 0.76 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.78 });
+  const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x3b4d5c, roughness: 0.38, metalness: 0.62 });
+  const doorLeafMat = new THREE.MeshStandardMaterial({ color: 0x4f6878, roughness: 0.44, metalness: 0.26 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e2933, roughness: 0.42, metalness: 0.74 });
   const contactShadowTex = createContactShadowTexture();
   const wetPuddleTex = createWetPuddleTexture();
   const graphicsPreset = getGraphicsPreset(ultraQuality);
@@ -328,13 +340,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     opacity: 0.3,
   });
   const frostedDoorGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x99d6ea,
-    emissive: 0x0b2a35,
-    emissiveIntensity: 0.38,
-    roughness: 0.28,
-    metalness: 0.14,
+    color: 0xb7e4f4,
+    emissive: 0x133c4c,
+    emissiveIntensity: 0.46,
+    roughness: 0.22,
+    metalness: 0.18,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.72,
   });
 
   // Helper: solid wall segment with collider (supports elevated floors via baseY)
@@ -449,64 +461,107 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const doorRoot = new THREE.Group();
     doorRoot.position.set(cx, 0, cz);
 
-    const header = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, 0.44, d + 0.14), darkMetalMat);
-    header.position.y = WALL_HEIGHT - 0.22;
-    doorRoot.add(header);
+    const addBoxGeo = (bucket: THREE.BufferGeometry[], bw: number, bh: number, bd: number, bx: number, by: number, bz: number): void => {
+      const geo = new THREE.BoxGeometry(bw, bh, bd);
+      geo.translate(bx, by, bz);
+      bucket.push(geo);
+    };
+    const commitMerged = (
+      parent: THREE.Group,
+      bucket: THREE.BufferGeometry[],
+      mat: THREE.Material,
+      castShadow = false,
+      receiveShadow = false,
+    ): void => {
+      const merged = mergeGeometries(bucket, false);
+      for (const geo of bucket) geo.dispose();
+      if (!merged) throw new Error(`Failed to merge door geometry for ${opensRoom}`);
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      parent.add(mesh);
+    };
 
-    // 3D architectural side jambs
+    const doorFrameGroup = new THREE.Group();
+    doorFrameGroup.rotation.y = horizontal ? 0 : Math.PI / 2;
+    const frameDepth = WALL_T + 0.14;
+    const frameGeos: THREE.BufferGeometry[] = [];
+    const frameSteelGeos: THREE.BufferGeometry[] = [];
+
+    // Sculpted anodized aluminum outer header & jambs with crisp bevel trim strips (batched per material)
+    addBoxGeo(frameGeos, width + 0.2, 0.44, frameDepth, 0, WALL_HEIGHT - 0.22, 0);
+    addBoxGeo(frameSteelGeos, width + 0.24, 0.04, frameDepth + 0.03, 0, WALL_HEIGHT - 0.44, 0);
+
     for (const s of [-1, 1]) {
-      const jamb = new THREE.Mesh(
-        new THREE.BoxGeometry(horizontal ? 0.12 : w + 0.12, WALL_HEIGHT, horizontal ? d + 0.12 : 0.12),
-        darkMetalMat,
-      );
-      jamb.position.set(horizontal ? s * (width * 0.5 - 0.04) : 0, WALL_HEIGHT * 0.5, horizontal ? 0 : s * (width * 0.5 - 0.04));
-      doorRoot.add(jamb);
+      addBoxGeo(frameGeos, 0.14, WALL_HEIGHT, frameDepth, s * (width * 0.5 - 0.05), WALL_HEIGHT * 0.5, 0);
+      addBoxGeo(frameSteelGeos, 0.025, WALL_HEIGHT - 0.42, frameDepth + 0.025, s * (width * 0.5 - 0.115), (WALL_HEIGHT - 0.42) * 0.5, 0);
     }
+    commitMerged(doorFrameGroup, frameGeos, doorFrameMat);
+    commitMerged(doorFrameGroup, frameSteelGeos, steelMat);
+    doorRoot.add(doorFrameGroup);
 
+    // Dual sculpted hospital door leaves batched by material (9 total meshes/door vs 51 unbatched)
     const leafGroup = new THREE.Group();
-    const leaf = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? w * 0.96 : w * 0.72, WALL_HEIGHT * 0.85, horizontal ? d * 0.72 : d * 0.96),
-      doorLeafMat,
-    );
-    leaf.castShadow = true;
-    leafGroup.add(leaf);
+    leafGroup.rotation.y = horizontal ? 0 : Math.PI / 2;
+    const leafH = WALL_HEIGHT * 0.85;
+    const leafDepth = WALL_T * 0.68;
+    const clearW = width * 0.92;
+    const leafGap = 0.045;
+    const singleLeafW = (clearW - leafGap) / 2;
+    const faceZ = leafDepth / 2;
+    const leafGeos: THREE.BufferGeometry[] = [];
+    const leafSteelGeos: THREE.BufferGeometry[] = [];
+    const leafDarkGeos: THREE.BufferGeometry[] = [];
+    const leafGlassGeos: THREE.BufferGeometry[] = [];
 
-    // Center double-door seam + brushed chrome vertical push-bars
-    const seam = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? 0.04 : w * 0.78, WALL_HEIGHT * 0.84, horizontal ? d * 0.78 : 0.04),
-      darkMetalMat,
-    );
-    leafGroup.add(seam);
-    for (const s of [-0.36, 0.36]) {
-      const pushBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.65, 8), steelMat);
-      pushBar.position.set(horizontal ? s : 0, -0.15, horizontal ? 0 : s);
-      leafGroup.add(pushBar);
+    for (const side of [-1, 1] as const) {
+      const lx = side * (singleLeafW / 2 + leafGap / 2);
+      addBoxGeo(leafGeos, singleLeafW, leafH, leafDepth, lx, 0, 0);
+
+      // Brushed steel kick-plate mounted proud on both sides at the bottom edge
+      addBoxGeo(leafSteelGeos, singleLeafW - 0.06, 0.34, leafDepth + 0.028, lx, -leafH / 2 + 0.19, 0);
+
+      // Framed frosted vision-lite window per leaf (raised cleanly above the door plaque)
+      const winW = singleLeafW * 0.66;
+      const winH = 0.86;
+      const winY = 0.60;
+      addBoxGeo(leafGlassGeos, winW, winH, leafDepth + 0.008, lx, winY, 0);
+
+      const gasketT = 0.05;
+      const frameZ = leafDepth + 0.03;
+      addBoxGeo(leafDarkGeos, winW + gasketT * 2, gasketT, frameZ, lx, winY + winH / 2 + gasketT / 2 - 0.01, 0);
+      addBoxGeo(leafDarkGeos, winW + gasketT * 2, gasketT, frameZ, lx, winY - winH / 2 - gasketT / 2 + 0.01, 0);
+      addBoxGeo(leafDarkGeos, gasketT, winH, frameZ, lx - winW / 2 - gasketT / 2 + 0.01, winY, 0);
+      addBoxGeo(leafDarkGeos, gasketT, winH, frameZ, lx + winW / 2 + gasketT / 2 - 0.01, winY, 0);
+      addBoxGeo(leafSteelGeos, winW + gasketT * 2 + 0.02, 0.02, frameZ + 0.01, lx, winY + winH / 2 + gasketT - 0.005, 0);
+      addBoxGeo(leafSteelGeos, winW + gasketT * 2 + 0.02, 0.02, frameZ + 0.01, lx, winY - winH / 2 - gasketT + 0.005, 0);
+      addBoxGeo(leafSteelGeos, winW, 0.03, leafDepth + 0.02, lx, winY, 0);
+
+      // Proud horizontal stainless panic crash-bars with latch end-caps & overhead hydraulic closer on BOTH faces
+      for (const faceSign of [-1, 1] as const) {
+        const barZ = faceSign * (faceZ + 0.054);
+        const barW = singleLeafW * 0.8;
+        addBoxGeo(leafSteelGeos, barW, 0.072, 0.038, lx, -0.48, barZ);
+        for (const endSign of [-1, 1] as const) {
+          addBoxGeo(leafDarkGeos, 0.068, 0.11, 0.058, lx + endSign * (barW * 0.44), -0.48, faceSign * (faceZ + 0.029));
+        }
+
+        // Brushed steel push-plate on inner stile flanking the glazing cleanly (clear of plaque text)
+        addBoxGeo(leafSteelGeos, 0.11, 0.34, 0.016, lx - side * (singleLeafW * 0.4), 0.34, faceSign * (faceZ + 0.012));
+
+        // Overhead hydraulic closer housing
+        addBoxGeo(leafDarkGeos, 0.26, 0.065, 0.055, lx + side * (singleLeafW * 0.24), leafH / 2 - 0.14, faceSign * (faceZ + 0.03));
+      }
     }
 
-    const win = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? w * 0.64 : w * 0.82, 0.95, horizontal ? d * 0.82 : d * 0.64),
-      frostedDoorGlassMat,
-    );
-    win.position.y = 0.48;
-    leafGroup.add(win);
+    // Recessed center double-door meeting seam + brushed steel astragal edge strip
+    addBoxGeo(leafDarkGeos, leafGap, leafH - 0.02, leafDepth - 0.04, 0, 0, 0);
+    addBoxGeo(leafSteelGeos, 0.04, leafH - 0.02, leafDepth + 0.026, 0, 0, 0);
 
-    // Brushed steel mullions across door glazing + metallic horizontal crash-bars
-    const vMullion = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? 0.035 : w * 0.84, 0.96, horizontal ? d * 0.84 : 0.035),
-      steelMat,
-    );
-    vMullion.position.y = 0.48;
-    const hMullion = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? w * 0.66 : w * 0.84, 0.035, horizontal ? d * 0.84 : d * 0.66),
-      steelMat,
-    );
-    hMullion.position.y = 0.48;
-    const crashBar = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? w * 0.78 : w * 0.9, 0.055, horizontal ? d * 0.9 : d * 0.78),
-      steelMat,
-    );
-    crashBar.position.y = -0.38;
-    leafGroup.add(vMullion, hMullion, crashBar);
+    commitMerged(leafGroup, leafGeos, doorLeafMat, true, true);
+    commitMerged(leafGroup, leafSteelGeos, steelMat);
+    commitMerged(leafGroup, leafDarkGeos, darkMetalMat);
+    commitMerged(leafGroup, leafGlassGeos, frostedDoorGlassMat);
 
     // Flush yellow/black quarantine caution threshold floor decal
     const threshPivot = new THREE.Group();
@@ -524,20 +579,20 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     threshPivot.add(thresh);
     doorRoot.add(threshPivot);
 
+    // Crisp door cost plaque centered cleanly between window bezel (+0.115) and crash-bars (-0.48)
     const plaqueTex = createSignTexture(label, `$${cost} COPAYS`, '#12212b', '#fde047', '#f59e0b');
     const plaqueMat = new THREE.MeshStandardMaterial({
       map: plaqueTex,
       emissive: 0xf59e0b,
       emissiveMap: plaqueTex,
-      emissiveIntensity: 0.62,
+      emissiveIntensity: 0.56,
       roughness: 0.42,
     });
-    const faceW = Math.max(w, d) * 0.78;
     const plaque = new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? faceW : w * 0.88, 0.4, horizontal ? d * 0.88 : faceW),
+      new THREE.BoxGeometry(clearW * 0.62, 0.34, leafDepth + 0.05),
       plaqueMat,
     );
-    plaque.position.y = -0.12;
+    plaque.position.y = -0.14;
     leafGroup.add(plaque);
 
     leafGroup.position.y = WALL_HEIGHT * 0.43;
@@ -546,9 +601,9 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const ledMat = new THREE.MeshStandardMaterial({
       color: 0xf59e0b,
       emissive: 0xf59e0b,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 1.9,
     });
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), ledMat);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), ledMat);
     led.position.y = WALL_HEIGHT - 0.46;
     doorRoot.add(led);
 
@@ -764,13 +819,16 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       map: tex,
       emissive: 0x38bdf8,
       emissiveMap: tex,
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 0.58,
       transparent: true,
-      roughness: 0.4,
+      roughness: 0.92,
+      metalness: 0.0,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
     });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.88), mat);
-    mesh.position.set(x, baseY + 1.52, z);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.09), mat);
+    mesh.position.set(x, baseY + 1.66, z);
     mesh.rotation.y = rotY;
     group.add(mesh);
 
@@ -831,7 +889,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       roomId: room.id,
       lights: [],
       emissivePanels: [],
-      baseIntensity: room.id === 'xray' ? 1.45 : room.id === 'waiting' ? 1.65 : 1.85,
+      baseIntensity: room.id === 'xray' ? 2.3 : room.id === 'waiting' ? 2.85 : 2.7,
       flickerPhase: Math.random() * 100,
       flickerSpeed: room.id === 'waiting' ? 4.2 : 3.1,
       unlocked,
@@ -901,9 +959,9 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
         const pLight = new THREE.PointLight(
           room.id === 'xray' ? 0x38bdf8 : 0xdbeafe,
-          unlocked ? rig.baseIntensity : 0.35,
-          12.5,
-          1.95,
+          unlocked ? rig.baseIntensity : 0.72,
+          16.0,
+          1.55,
         );
         pLight.position.set(lx, floorY + WALL_HEIGHT - 0.3, lz);
         if (ultraQuality && room.id === 'waiting' && r === 0 && c === 0) {
@@ -1054,7 +1112,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   addWindowBarricade('xray_east', 'xray', WORLD_W - 0.16, 22.8, 'e');
 
   // 6. Glowing CoD Chalk Wall-Buy Weapons (6 across the clinic + Upstairs + Ambulance Bay!)
-  addWallBuy('bleachSoaker', 'BLEACH SOAKER', 500, 'soaker', 12.4, 17.68, 0); // Waiting Room north wall!
+  addWallBuy('bleachSoaker', 'BLEACH SOAKER', 500, 'soaker', 12.25, 17.655, 0); // Waiting Room north wall, clear of welcome banner!
   addWallBuy('lysolFogger', 'LYSOL FOGGER', 750, 'fogger', 16.4, 9.62, Math.PI); // North Corridor Lab wall
   addWallBuy('uvWand', 'UV-C WAND', 1000, 'uv', 23.38, 12.4, Math.PI / 2); // East Corridor Lab wall
   addWallBuy('gelLauncher', 'GEL LAUNCHER', 1250, 'launcher', 26.58, 9.2, Math.PI / 2); // Exam East interior wall
@@ -1140,9 +1198,9 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   });
   addBoxCollider('reception_desk', 12.4, 21.6, 3.8, 1.1, false);
 
-  // Rolling Stainless IV Stand tucked neatly beside Reception Desk (visual storytelling prop)
+  // Rolling Stainless IV Stand tucked cleanly on the right flank of Reception Desk (clear of door & welcome sign sightlines)
   const ivStand = new THREE.Group();
-  ivStand.position.set(10.1, 0, 21.6);
+  ivStand.position.set(14.85, 0, 21.65);
   for (let spoke = 0; spoke < 5; spoke++) {
     const a = (spoke / 5) * Math.PI * 2;
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.28), steelMat);
@@ -1306,13 +1364,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   bioPedal.position.set(1.2, 0.03, 18.82);
   group.add(binShadow, bioBin, bioLid, bioPedal);
 
-  // Welcome Banner above Reception
+  // Welcome Banner above Reception (shifted right so BLEACH SOAKER wall-buy has clean separation)
   const welcomeTex = createSignTexture('EUGENELAND', 'URGENT CARE CLINIC', '#0b252c', '#7fffd4', '#14b8a6');
   const welcomeSign = new THREE.Mesh(
-    new THREE.BoxGeometry(3.8, 0.9, 0.1),
-    new THREE.MeshStandardMaterial({ map: welcomeTex, emissive: 0x14b8a6, emissiveMap: welcomeTex, emissiveIntensity: 0.9 }),
+    new THREE.BoxGeometry(3.4, 0.82, 0.1),
+    new THREE.MeshStandardMaterial({ map: welcomeTex, emissive: 0x14b8a6, emissiveMap: welcomeTex, emissiveIntensity: 0.78 }),
   );
-  welcomeSign.position.set(14.8, 2.35, 17.7);
+  welcomeSign.position.set(15.1, 2.42, 17.7);
   group.add(welcomeSign);
 
   // Glowing Crimson EXIT Sign above Front Entrance Window
@@ -2484,8 +2542,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     }
 
     for (const rig of roomLights) {
-      const powerScale = powerOn ? 1.0 : rig.roomId === 'waiting' ? 0.72 : 0.56;
-      const targetIntensity = (rig.unlocked ? rig.baseIntensity : 0.65) * powerScale;
+      const powerScale = powerOn ? 1.0 : rig.roomId === 'waiting' ? 0.86 : 0.68;
+      const targetIntensity = (rig.unlocked ? rig.baseIntensity : 0.95) * powerScale;
       const flicker =
         rig.unlocked && Math.sin(elapsed * rig.flickerSpeed + rig.flickerPhase) > (powerOn ? 0.968 : 0.92) ? 0.42 : 1.0;
 

@@ -180,17 +180,17 @@ export function createWallTextures(repeatX = 4): PbrTextureSet {
   const [roughC, rCtx] = makeCanvas(size, size);
   const [bumpC, bCtx] = makeCanvas(size, size);
 
-  // Deep atmospheric clinic drywall with baked top ceiling AO and bottom floor AO shadow gradients
+  // Readable moody clinical drywall with gentle ceiling/floor AO (no crushed black voids)
   const grad = aCtx.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, '#253137');
-  grad.addColorStop(0.12, '#4d5f66');
-  grad.addColorStop(0.56, '#586b73');
-  grad.addColorStop(0.585, '#222f35');
-  grad.addColorStop(0.615, '#314249');
-  grad.addColorStop(0.625, '#3b4e56');
-  grad.addColorStop(0.88, '#29373d');
-  grad.addColorStop(0.93, '#0f161b');
-  grad.addColorStop(1, '#080c10');
+  grad.addColorStop(0, '#506470');
+  grad.addColorStop(0.12, '#7b919d');
+  grad.addColorStop(0.56, '#879ea9');
+  grad.addColorStop(0.585, '#3e515c');
+  grad.addColorStop(0.615, '#556c78');
+  grad.addColorStop(0.625, '#617a86');
+  grad.addColorStop(0.88, '#4a5f6b');
+  grad.addColorStop(0.93, '#2b3942');
+  grad.addColorStop(1, '#202c34');
   aCtx.fillStyle = grad;
   aCtx.fillRect(0, 0, size, size);
 
@@ -342,7 +342,7 @@ export function createCeilingTextures(repeatX = 16, repeatY = 10): PbrTextureSet
   const [roughC, rCtx] = makeCanvas(size, size);
   const [bumpC, bCtx] = makeCanvas(size, size);
 
-  aCtx.fillStyle = '#48565a';
+  aCtx.fillStyle = '#7c8f99';
   aCtx.fillRect(0, 0, size, size);
   rCtx.fillStyle = 'rgb(235,235,235)';
   rCtx.fillRect(0, 0, size, size);
@@ -352,13 +352,13 @@ export function createCeilingTextures(repeatX = 16, repeatY = 10): PbrTextureSet
   for (let i = 0; i < 420; i++) {
     const x = hash2(i, 5.1) * size;
     const y = hash2(7.3, i) * size;
-    aCtx.fillStyle = 'rgba(12,20,24,0.34)';
+    aCtx.fillStyle = 'rgba(28,40,48,0.12)';
     aCtx.fillRect(x, y, 2, 2);
-    bCtx.fillStyle = 'rgb(70,70,70)';
+    bCtx.fillStyle = 'rgb(122,122,122)';
     bCtx.fillRect(x, y, 2, 2);
   }
 
-  aCtx.strokeStyle = '#1b2428';
+  aCtx.strokeStyle = '#3b4c56';
   aCtx.lineWidth = 7;
   rCtx.strokeStyle = 'rgb(95,95,95)';
   rCtx.lineWidth = 6;

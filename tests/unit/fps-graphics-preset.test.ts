@@ -20,4 +20,14 @@ describe('Wave 14 AAA Graphics Presets & Filmic Chroma', () => {
     expect(computeDynamicChroma(base, 0, false, true)).toBeGreaterThan(base);
     expect(computeDynamicChroma(base, 5.0, true, true)).toBe(0.012);
   });
+
+  it('keeps exposure, IBL, and bloom calibrated to avoid crushed blacks and wall-buy box bloom', () => {
+    for (const ultra of [false, true]) {
+      const p = getGraphicsPreset(ultra);
+      expect(p.exposure).toBeGreaterThanOrEqual(1.04);
+      expect(p.envIntensity).toBeGreaterThanOrEqual(0.65);
+      expect(p.bloomThreshold).toBeGreaterThanOrEqual(0.78);
+      expect(p.bloomStrength).toBeLessThanOrEqual(0.30);
+    }
+  });
 });

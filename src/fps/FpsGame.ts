@@ -91,8 +91,8 @@ const CinemaGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uVignette: { value: 0.32 },
-    uGrain: { value: 0.014 },
+    uVignette: { value: 0.22 },
+    uGrain: { value: 0.011 },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uChroma: { value: 0.0014 },
     uCasStrength: { value: 0.24 },
@@ -143,12 +143,12 @@ const CinemaGradeShader = {
       vec3 streak = max((hL + hR) * 0.5 - vec3(0.95), vec3(0.0));
       col += streak * vec3(0.28, 0.42, 0.55);
 
-      // Filmic S-curve & cool-shadow / warm-highlight split tone
+      // Subtle filmic S-curve & balanced cool-shadow / warm-highlight split tone (preserve mid-tone architecture)
       vec3 c = clamp(col, 0.0, 1.0);
       vec3 curve = c * c * (3.0 - 2.0 * c) + max(col - 1.0, vec3(0.0));
-      col = mix(col, curve, 0.20);
+      col = mix(col, curve, 0.12);
       float luma = dot(c, vec3(0.299, 0.587, 0.114));
-      col += mix(vec3(-0.01, 0.006, 0.016), vec3(0.015, 0.007, -0.008), smoothstep(0.16, 0.84, luma));
+      col += mix(vec3(0.004, 0.010, 0.018), vec3(0.015, 0.008, -0.006), smoothstep(0.16, 0.84, luma));
 
       // Last Stand desaturation pulse
       if (uDesat > 0.001) {
@@ -168,7 +168,7 @@ const CinemaGradeShader = {
 
 function buildClinicEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x050a10);
+  envScene.background = new THREE.Color(0x1f303e);
 
   const addPanel = (x: number, y: number, z: number, sx: number, sy: number, sz: number, col: number, mult = 3.8) => {
     const c = new THREE.Color(col).multiplyScalar(mult);
@@ -177,12 +177,13 @@ function buildClinicEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
     mesh.position.set(x, y, z);
     envScene.add(mesh);
   };
-  addPanel(0, 6, 0, 10, 0.3, 2, 0xdbeafe, 4.2);
-  addPanel(0, 6, -6, 8, 0.3, 1.5, 0x93c5fd, 3.6);
-  addPanel(-8, 1.5, 0, 0.3, 1.2, 12, 0x14b8a6, 3.0);
-  addPanel(8, 1.5, 0, 0.3, 1.2, 12, 0x38bdf8, 2.8);
-  addPanel(0, 2.2, 8, 4, 0.8, 0.3, 0xef4444, 3.4);
-  addPanel(-5, 3.0, -8, 3, 0.6, 0.3, 0xf59e0b, 2.6);
+  addPanel(0, 6, 0, 12, 0.3, 3, 0xe0f2fe, 4.4);
+  addPanel(0, 6, -6, 10, 0.3, 2, 0xbae6fd, 3.8);
+  addPanel(-8, 1.5, 0, 0.3, 2.0, 12, 0x2dd4bf, 2.8);
+  addPanel(8, 1.5, 0, 0.3, 2.0, 12, 0x38bdf8, 2.6);
+  addPanel(0, -4, 0, 16, 0.3, 16, 0x4b5f6e, 1.5);
+  addPanel(0, 2.2, 8, 4, 0.8, 0.3, 0xef4444, 2.6);
+  addPanel(-5, 3.0, -8, 3, 0.6, 0.3, 0xf59e0b, 2.4);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const rt = pmrem.fromScene(envScene, 0.04);
@@ -345,14 +346,18 @@ export class FpsGame {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x03070b);
-    this.scene.fog = new THREE.FogExp2(0x04090e, 0.038);
+    this.scene.background = new THREE.Color(0x0d1822);
+    this.scene.fog = new THREE.FogExp2(0x101e2a, 0.022);
 
     this.scene.environment = buildClinicEnvironment(this.renderer);
     this.scene.environmentIntensity = preset.envIntensity;
 
-    const hemi = new THREE.HemisphereLight(0x60a5fa, 0x050a0f, 0.18);
+    // Uplifted sky/ground hemisphere fill lights both floor and drop-ceiling tiles cleanly with moody contrast
+    const hemi = new THREE.HemisphereLight(0xc2dcf4, 0x4b6070, 0.78);
     this.scene.add(hemi);
+    // Soft ambient base fill prevents vertical walls outside troffer range from crushing to black
+    const ambient = new THREE.AmbientLight(0x8ba7bf, 0.22);
+    this.scene.add(ambient);
 
     this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 110);
     this.scene.add(this.camera);
@@ -550,11 +555,25 @@ export class FpsGame {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const dustCanvas = document.createElement('canvas');
+    dustCanvas.width = 32;
+    dustCanvas.height = 32;
+    const dCtx = dustCanvas.getContext('2d');
+    if (dCtx) {
+      const grad = dCtx.createRadialGradient(16, 16, 0, 16, 16, 15);
+      grad.addColorStop(0, 'rgba(209, 250, 229, 0.9)');
+      grad.addColorStop(0.45, 'rgba(167, 243, 208, 0.35)');
+      grad.addColorStop(1, 'rgba(167, 243, 208, 0)');
+      dCtx.fillStyle = grad;
+      dCtx.fillRect(0, 0, 32, 32);
+    }
+    const dustTex = new THREE.CanvasTexture(dustCanvas);
     const mat = new THREE.PointsMaterial({
       color: 0xa7f3d0,
-      size: 0.042,
+      map: dustTex,
+      size: 0.038,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.26,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -3178,13 +3197,14 @@ export class FpsGame {
     this.clinic.update(dt, this.elapsed, false);
     this.dustPoints.rotation.y = this.elapsed * 0.015;
     this.viewModel.root.visible = false;
-    const angle = this.elapsed * 0.15;
+    const angle = this.elapsed * 0.12;
+    // Frame the Waiting Room hero shot cleanly below the upper EUGENEICKS wordmark with no prop/sign overlap
     this.camera.position.set(
-      7.6 + Math.cos(angle) * 3.4,
-      2.1 + Math.sin(this.elapsed * 0.4) * 0.14,
-      23.2 + Math.sin(angle) * 2.2,
+      6.8 + Math.cos(angle) * 1.6,
+      2.02 + Math.sin(this.elapsed * 0.35) * 0.08,
+      24.9 + Math.sin(angle) * 0.9,
     );
-    this.camera.lookAt(11.5, 1.3, 18.8);
+    this.camera.lookAt(11.3, 1.88, 18.4);
   }
 
   private readonly loop = (): void => {
