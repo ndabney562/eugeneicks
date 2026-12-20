@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   createAsphaltTextures,
   createBioSlimeDecalTexture,
@@ -460,27 +461,46 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const doorRoot = new THREE.Group();
     doorRoot.position.set(cx, 0, cz);
 
+    const addBoxGeo = (bucket: THREE.BufferGeometry[], bw: number, bh: number, bd: number, bx: number, by: number, bz: number): void => {
+      const geo = new THREE.BoxGeometry(bw, bh, bd);
+      geo.translate(bx, by, bz);
+      bucket.push(geo);
+    };
+    const commitMerged = (
+      parent: THREE.Group,
+      bucket: THREE.BufferGeometry[],
+      mat: THREE.Material,
+      castShadow = false,
+      receiveShadow = false,
+    ): void => {
+      const merged = mergeGeometries(bucket, false);
+      for (const geo of bucket) geo.dispose();
+      if (!merged) throw new Error(`Failed to merge door geometry for ${opensRoom}`);
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      parent.add(mesh);
+    };
+
     const doorFrameGroup = new THREE.Group();
     doorFrameGroup.rotation.y = horizontal ? 0 : Math.PI / 2;
     const frameDepth = WALL_T + 0.14;
+    const frameGeos: THREE.BufferGeometry[] = [];
+    const frameSteelGeos: THREE.BufferGeometry[] = [];
 
-    // Sculpted anodized aluminum outer header & jambs with crisp bevel trim strips
-    const header = new THREE.Mesh(new THREE.BoxGeometry(width + 0.2, 0.44, frameDepth), doorFrameMat);
-    header.position.y = WALL_HEIGHT - 0.22;
-    const headerTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.24, 0.04, frameDepth + 0.03), steelMat);
-    headerTrim.position.y = WALL_HEIGHT - 0.44;
-    doorFrameGroup.add(header, headerTrim);
+    // Sculpted anodized aluminum outer header & jambs with crisp bevel trim strips (batched per material)
+    addBoxGeo(frameGeos, width + 0.2, 0.44, frameDepth, 0, WALL_HEIGHT - 0.22, 0);
+    addBoxGeo(frameSteelGeos, width + 0.24, 0.04, frameDepth + 0.03, 0, WALL_HEIGHT - 0.44, 0);
 
     for (const s of [-1, 1]) {
-      const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.14, WALL_HEIGHT, frameDepth), doorFrameMat);
-      jamb.position.set(s * (width * 0.5 - 0.05), WALL_HEIGHT * 0.5, 0);
-      const jambTrim = new THREE.Mesh(new THREE.BoxGeometry(0.025, WALL_HEIGHT - 0.42, frameDepth + 0.025), steelMat);
-      jambTrim.position.set(s * (width * 0.5 - 0.115), (WALL_HEIGHT - 0.42) * 0.5, 0);
-      doorFrameGroup.add(jamb, jambTrim);
+      addBoxGeo(frameGeos, 0.14, WALL_HEIGHT, frameDepth, s * (width * 0.5 - 0.05), WALL_HEIGHT * 0.5, 0);
+      addBoxGeo(frameSteelGeos, 0.025, WALL_HEIGHT - 0.42, frameDepth + 0.025, s * (width * 0.5 - 0.115), (WALL_HEIGHT - 0.42) * 0.5, 0);
     }
+    commitMerged(doorFrameGroup, frameGeos, doorFrameMat);
+    commitMerged(doorFrameGroup, frameSteelGeos, steelMat);
     doorRoot.add(doorFrameGroup);
 
-    // Dual sculpted hospital door leaves with recessed vision-lites, proud stainless crash-bars, pull handles & kick-plates
+    // Dual sculpted hospital door leaves batched by material (9 total meshes/door vs 51 unbatched)
     const leafGroup = new THREE.Group();
     leafGroup.rotation.y = horizontal ? 0 : Math.PI / 2;
     const leafH = WALL_HEIGHT * 0.85;
@@ -489,78 +509,59 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const leafGap = 0.045;
     const singleLeafW = (clearW - leafGap) / 2;
     const faceZ = leafDepth / 2;
+    const leafGeos: THREE.BufferGeometry[] = [];
+    const leafSteelGeos: THREE.BufferGeometry[] = [];
+    const leafDarkGeos: THREE.BufferGeometry[] = [];
+    const leafGlassGeos: THREE.BufferGeometry[] = [];
 
     for (const side of [-1, 1] as const) {
       const lx = side * (singleLeafW / 2 + leafGap / 2);
-      const leafPanel = new THREE.Mesh(new THREE.BoxGeometry(singleLeafW, leafH, leafDepth), doorLeafMat);
-      leafPanel.position.x = lx;
-      leafPanel.castShadow = true;
-      leafPanel.receiveShadow = true;
-      leafGroup.add(leafPanel);
+      addBoxGeo(leafGeos, singleLeafW, leafH, leafDepth, lx, 0, 0);
 
       // Brushed steel kick-plate mounted proud on both sides at the bottom edge
-      const kickPlate = new THREE.Mesh(
-        new THREE.BoxGeometry(singleLeafW - 0.06, 0.34, leafDepth + 0.028),
-        steelMat,
-      );
-      kickPlate.position.set(lx, -leafH / 2 + 0.19, 0);
-      leafGroup.add(kickPlate);
+      addBoxGeo(leafSteelGeos, singleLeafW - 0.06, 0.34, leafDepth + 0.028, lx, -leafH / 2 + 0.19, 0);
 
       // Framed frosted vision-lite window per leaf (raised cleanly above the door plaque)
       const winW = singleLeafW * 0.66;
       const winH = 0.86;
       const winY = 0.60;
-      const winGlass = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, leafDepth + 0.008), frostedDoorGlassMat);
-      winGlass.position.set(lx, winY, 0);
-      leafGroup.add(winGlass);
+      addBoxGeo(leafGlassGeos, winW, winH, leafDepth + 0.008, lx, winY, 0);
 
       const gasketT = 0.05;
       const frameZ = leafDepth + 0.03;
-      const gTop = new THREE.Mesh(new THREE.BoxGeometry(winW + gasketT * 2, gasketT, frameZ), darkMetalMat);
-      gTop.position.set(lx, winY + winH / 2 + gasketT / 2 - 0.01, 0);
-      const gBot = gTop.clone();
-      gBot.position.y = winY - winH / 2 - gasketT / 2 + 0.01;
-      const gLeft = new THREE.Mesh(new THREE.BoxGeometry(gasketT, winH, frameZ), darkMetalMat);
-      gLeft.position.set(lx - winW / 2 - gasketT / 2 + 0.01, winY, 0);
-      const gRight = gLeft.clone();
-      gRight.position.x = lx + winW / 2 + gasketT / 2 - 0.01;
-      const bezelTop = new THREE.Mesh(new THREE.BoxGeometry(winW + gasketT * 2 + 0.02, 0.02, frameZ + 0.01), steelMat);
-      bezelTop.position.set(lx, winY + winH / 2 + gasketT - 0.005, 0);
-      const bezelBot = bezelTop.clone();
-      bezelBot.position.y = winY - winH / 2 - gasketT + 0.005;
-      const midBar = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.03, leafDepth + 0.02), steelMat);
-      midBar.position.set(lx, winY, 0);
-      leafGroup.add(gTop, gBot, gLeft, gRight, bezelTop, bezelBot, midBar);
+      addBoxGeo(leafDarkGeos, winW + gasketT * 2, gasketT, frameZ, lx, winY + winH / 2 + gasketT / 2 - 0.01, 0);
+      addBoxGeo(leafDarkGeos, winW + gasketT * 2, gasketT, frameZ, lx, winY - winH / 2 - gasketT / 2 + 0.01, 0);
+      addBoxGeo(leafDarkGeos, gasketT, winH, frameZ, lx - winW / 2 - gasketT / 2 + 0.01, winY, 0);
+      addBoxGeo(leafDarkGeos, gasketT, winH, frameZ, lx + winW / 2 + gasketT / 2 - 0.01, winY, 0);
+      addBoxGeo(leafSteelGeos, winW + gasketT * 2 + 0.02, 0.02, frameZ + 0.01, lx, winY + winH / 2 + gasketT - 0.005, 0);
+      addBoxGeo(leafSteelGeos, winW + gasketT * 2 + 0.02, 0.02, frameZ + 0.01, lx, winY - winH / 2 - gasketT + 0.005, 0);
+      addBoxGeo(leafSteelGeos, winW, 0.03, leafDepth + 0.02, lx, winY, 0);
 
       // Proud horizontal stainless panic crash-bars with latch end-caps & overhead hydraulic closer on BOTH faces
       for (const faceSign of [-1, 1] as const) {
         const barZ = faceSign * (faceZ + 0.054);
         const barW = singleLeafW * 0.8;
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.072, 0.038), steelMat);
-        bar.position.set(lx, -0.48, barZ);
-        leafGroup.add(bar);
+        addBoxGeo(leafSteelGeos, barW, 0.072, 0.038, lx, -0.48, barZ);
         for (const endSign of [-1, 1] as const) {
-          const standoff = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.11, 0.058), darkMetalMat);
-          standoff.position.set(lx + endSign * (barW * 0.44), -0.48, faceSign * (faceZ + 0.029));
-          leafGroup.add(standoff);
+          addBoxGeo(leafDarkGeos, 0.068, 0.11, 0.058, lx + endSign * (barW * 0.44), -0.48, faceSign * (faceZ + 0.029));
         }
 
         // Brushed steel push-plate on inner stile flanking the glazing cleanly (clear of plaque text)
-        const pushPlate = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.016), steelMat);
-        pushPlate.position.set(lx - side * (singleLeafW * 0.4), 0.34, faceSign * (faceZ + 0.012));
-        leafGroup.add(pushPlate);
+        addBoxGeo(leafSteelGeos, 0.11, 0.34, 0.016, lx - side * (singleLeafW * 0.4), 0.34, faceSign * (faceZ + 0.012));
 
         // Overhead hydraulic closer housing
-        const closer = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.065, 0.055), darkMetalMat);
-        closer.position.set(lx + side * (singleLeafW * 0.24), leafH / 2 - 0.14, faceSign * (faceZ + 0.03));
-        leafGroup.add(closer);
+        addBoxGeo(leafDarkGeos, 0.26, 0.065, 0.055, lx + side * (singleLeafW * 0.24), leafH / 2 - 0.14, faceSign * (faceZ + 0.03));
       }
     }
 
     // Recessed center double-door meeting seam + brushed steel astragal edge strip
-    const centerGap = new THREE.Mesh(new THREE.BoxGeometry(leafGap, leafH - 0.02, leafDepth - 0.04), darkMetalMat);
-    const astragal = new THREE.Mesh(new THREE.BoxGeometry(0.04, leafH - 0.02, leafDepth + 0.026), steelMat);
-    leafGroup.add(centerGap, astragal);
+    addBoxGeo(leafDarkGeos, leafGap, leafH - 0.02, leafDepth - 0.04, 0, 0, 0);
+    addBoxGeo(leafSteelGeos, 0.04, leafH - 0.02, leafDepth + 0.026, 0, 0, 0);
+
+    commitMerged(leafGroup, leafGeos, doorLeafMat, true, true);
+    commitMerged(leafGroup, leafSteelGeos, steelMat);
+    commitMerged(leafGroup, leafDarkGeos, darkMetalMat);
+    commitMerged(leafGroup, leafGlassGeos, frostedDoorGlassMat);
 
     // Flush yellow/black quarantine caution threshold floor decal
     const threshPivot = new THREE.Group();
