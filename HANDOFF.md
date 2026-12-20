@@ -3,7 +3,8 @@
 - **Goal:** Take EUGENEICKS from "works" to an App Store-ready iPhone and iPad game, and keep closing the gaps in
   `docs/COMPETITIVE.md` in order, one PR each. Owner: Noah. Ask him before anything creative, irreversible or
   public-facing. Standing order "always merge": merge green PRs without asking.
-- **Done:** 2026-12-17, PRs #28–#39 merged on `main` (`de6ec44`) + **Wave 14** (`feat/fps-wave14-aaa-graphics-overhaul`):
+- **Done:** 2026-12-20, PRs #28–#43 merged on `main` (`19dc9d1`) + **Visual Overhaul** (`antigravity/visual-overhaul-teardown-fixes`):
+  - **2026-12-20 Visual Overhaul (teardown fixes):** Fixed all 4 pixel-verified defects from `visual_teardown_2026-12-18.md`: lifted crushed-black drywall/ceiling albedos, `HemisphereLight`/`AmbientLight` fill, IBL, fog, troffer range/decay & `CinemaGradeShader` (`src/fps/textures.ts`, `src/fps/FpsGame.ts`, `src/fps/graphicsPresets.ts`, `src/fps/clinicBuilder.ts`); softened ceiling pinhole normal noise & airborne dust motes to soft radial sprites; moved Waiting Room IV stand to `(14.85, 0, 21.65)` clear of `EUGENELAND` & `HALLWAYS` signs; moved `EUGENEICKS` title hero into upper drop-ceiling space & updated title camera framing (+ portrait `@media (max-width: 640px)` pill wrap) so zero overlap occurs with `BLEACH SOAKER` or viewport edges; redesigned `createChalkWallBuyTexture` (512×320 unclipped ellipse, softer `emissiveIntensity`, raised clear of bumper rail) to eliminate the harsh rectangular glow box; rebuilt `addDoor` with two distinct leaves, central astragal seam, framed vision-lite windows, proud stainless panic crash-bars/latch standoffs, push-plates, kick-plates, hydraulic closers, and crisp `HALLWAYS $250 COPAYS` plaque clear of bezel & hardware.
   - **PR #28 (Wave 2):** Main Power Switch, UV-C & X-Ray Clinic Traps, Rotating Bosses, 3-Switch Protocol Omega Easter Egg, Bio-Decoys, AI Scribe Drone, Classic 2D mode preserved via `?mode=2d`.
   - **PR #29 (Wave 3):** Quick Melee / Sanitizing Wipe (`V` + touch `WIPE`, +$130 Copays), camera pitch-kick + FOV punch, 3D microbe HP bars, doorway-aware BFS pathfinding, `$650` Upstairs Wing + 18-step 3D stairwell, **Ionizer 9000** Wonder Weapon, signature boss mechanics, adaptive synth score, UTC Daily Shifts, CME Credits, and online Leaderboard modal/submit.
   - **PR #30 (Wave 4):** 3D Graphics & Lighting Overhaul (Sobel tangent-space `normalMap`s, camera-mounted Tactical Flashlight `SpotLight` with 1024×1024 shadows, ACES Filmic exposure, bloom, 3D door jambs, dispensers & IV stands), `$550` **Ambulance Bay** wing, **CME Armory** meta-progression, **Code-Blue Triage** hold-zone objectives, and Weapon Inspect (`I`).
@@ -92,12 +93,11 @@
   - 5. [Assigned: Noah] Delete the old app from the iPhone (its bundle ID changed, so the new build installs alongside).
 - **Blockers:** Cloudflare deploys and GitHub repo deletion are blocked for Claude (auto-mode check, missing `delete_repo` scope); Noah runs those.
   GitHub's macOS runners are short on capacity: iOS CI run 41485107835 was never picked up (no code failure).
-- **Last test result:** 2026-12-17, Noah's Mac, `feat/fps-wave16-tactical-optics-storm-bio-pods` (branched from `542a7c1`):
-  - `npm run test:typecheck && npm run test:unit && npm run build && npm run test:bundle && npm run verify:bundle`: passed (`46/46` unit files, `7/7` bundle tests, sealed `55 files, 4518 KB`).
-  - `npx playwright test tests/e2e/fps3d.spec.ts`: passed (`2/2` across Chromium + WebKit).
-  - WebKit screenshot audit (`1280×720` Waiting Room + Central Lab): `0` console/page errors; verified tactical laser sight (emerald + Cryo-Mist cyan), rotating ceiling ventilation fans, and Central Lab clearcoat Bio-Containment Specimen Pods.
-- **Last commit hash:** 542a7c1 (base `main`; Wave 16 on `feat/fps-wave16-tactical-optics-storm-bio-pods`).
-- **Model + timestamp:** gemini-4-neon (Gemini 4 Neon), 2026-12-17T23:18:00-0500.
+- **Last test result:** 2026-12-20, Noah's Mac, `antigravity/visual-overhaul-teardown-fixes` (branched from `19dc9d1`):
+  - `npm run test:typecheck && npm run build && npm run test:unit`: passed (46/46 unit files, 256/256 tests); `npm run smoke` + `npx playwright test tests/e2e/fps3d.spec.ts` pending on final head.
+  - Live WebKit screenshot audit (`1280×720` title t=0/t=4, spawn, close-up doors/wall-buy, right flank; `852×393` mobile landscape title/gameplay; `390×844` portrait title): `0` console/page errors; verified readable walls/ceiling, zero IV pole/sign/title collisions, zero wall-buy glow box, crisp double-door hardware & plaque separation, and clean narrow-phone pill wrapping.
+- **Last commit hash:** 19dc9d1 (base `main`; Visual Overhaul on `antigravity/visual-overhaul-teardown-fixes`).
+- **Model + timestamp:** antigravity (Gemini 4 Neon), 2026-12-20T09:56:00-0500.
 
 ## Read first
 - CLAUDE.md, AGENTS.md, PROJECT.md, docs/ROADMAP.md, docs/MY_CONTRIBUTIONS.md, docs/APP-STORE.md.

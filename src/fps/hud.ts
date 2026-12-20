@@ -1887,13 +1887,19 @@ const HUD_CSS = `
 .pal-info strong { font-size: 12px; color: #fff; }
 .pal-info small { font-size: 10px; color: #7fffd4; font-weight: 700; }
 
-.title-hero { text-align: center; margin-top: -12px; pointer-events: none; }
+.title-hero {
+  text-align: center;
+  margin: clamp(10px, 2.5vh, 26px) auto auto;
+  padding: 6px 20px 10px;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(10, 20, 28, 0.42) 0%, rgba(10, 20, 28, 0) 72%);
+}
 .title-kicker {
   font-size: 11px; font-weight: 900; letter-spacing: 2.8px; color: #7fffd4;
   text-shadow: 0 2px 10px #000;
 }
 .title-logo {
-  margin: 4px 0 0; font-size: clamp(40px, 8vw, 76px); font-weight: 950; letter-spacing: 4px;
+  margin: 2px 0 0; font-size: clamp(36px, 6.8vw, 68px); font-weight: 950; letter-spacing: 4px;
   background: linear-gradient(180deg, #ffffff 10%, #7fffd4 65%, #22c55e 100%);
   -webkit-background-clip: text; -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.85));
@@ -2164,5 +2170,15 @@ const HUD_CSS = `
   .hud-medal { top: 76px; transform-origin: top center; transform: translateX(-50%) scale(0.84); }
   .title-logo { font-size: 44px; }
   .start-cta { padding: 10px 32px; font-size: 15px; }
+}
+@media (max-width: 640px) {
+  .title-topbar { flex-wrap: wrap; gap: 6px; align-items: center; }
+  .title-right-pills { flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+  .pill-btn { padding: 5px 9px; font-size: 10px; gap: 6px; white-space: nowrap; }
+  .pal-avatar { width: 22px; height: 22px; font-size: 9px; }
+  .pal-info strong { font-size: 10px; }
+  .pal-info small { font-size: 8.5px; }
+  .title-logo { font-size: clamp(32px, 10vw, 52px); letter-spacing: 2.5px; }
+  .title-kicker { font-size: 9.5px; letter-spacing: 1.8px; }
 }
 `;
