@@ -5,6 +5,7 @@ import { WINDOW_TEAR_INTERVAL_SEC } from './balanceConfig';
 import { createContactShadowTexture, createOrganicNormalTexture } from './textures';
 import { getMicrobeMaterialSpec } from './aaaMaterials';
 import type { FpsParticles } from './particles';
+import { CRIT_HEADSHOT_MULT } from './wave17Combat';
 
 export type BreachState = 'approachingWindow' | 'tearingBoard' | 'climbingIn' | 'chasing';
 
@@ -169,7 +170,7 @@ export class EnemyManager {
    * - Grounded on animated skittering cilia / flagella tendrils with contact shadows.
    * - Distinct biological silhouettes per species (coccus blob, spiky virion, armored
    *   hex spore pod, droopy sneezer, fused diplococcus, rod bacillus, petri dish, mold).
-   * - Exposed glowing top nucleus dome aligned with the 1.65x crit hitbox.
+   * - Exposed glowing top nucleus dome aligned with the 1.5x crit hitbox.
    */
   private buildMicrobeRig(
     def: GermDef,
@@ -590,7 +591,7 @@ export class EnemyManager {
       blocked = true;
     }
 
-    if (crit) mult *= 1.65; // Crisp nucleus critical hit multiplier!
+    if (crit) mult *= CRIT_HEADSHOT_MULT; // Crisp 1.5x nucleus critical hit multiplier!
     if (nowSec < germ.stunUntil && germ.def.charge) {
       mult *= germ.def.charge.stunnedDamageTaken;
     }

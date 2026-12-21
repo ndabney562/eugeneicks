@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ADS_SPREAD_MULT,
+  CLINIC_CANISTER_SPECS,
+  applyCanisterHit,
+  blastCanisters,
+  computeAdsInputActive,
+  computeAdsViewmodelPose,
+  computeDamageWithCrit,
+  computeEffectiveSpreadMult,
+  computeRadialBlastFalloff,
+  computeTargetFov,
+  createCanisterRuntimes,
+  formatFloatingDamageText,
+  pickCanisterTarget,
+  resolveHitFeedbackKind,
+  respawnCanistersForWave,
+  shiftCountsAsAds,
+} from '../../src/fps/wave17Combat';
+
+const input = { mouseRight: false, shiftKey: false, touchAds: false, gamepadLt: false, isDowned: false };
+
+describe('ADS input', () => {
+  it('is on for any one source and off when downed', () => {
+    for (const key of ['mouseRight', 'shiftKey', 'touchAds', 'gamepadLt'] as const) {
+      expect(computeAdsInputActive({ ...input, [key]: true })).toBe(true);
+      expect(computeAdsInputActive({ ...input, [key]: true, isDowned: true })).toBe(false);
+    }
+    expect(computeAdsInputActive(input)).toBe(false);
+  });
+
+  it('leaves Shift as sprint while moving forward', () => {
+    expect(shiftCountsAsAds(true, 0)).toBe(true);
+    expect(shiftCountsAsAds(true, -1)).toBe(true);
+    expect(shiftCountsAsAds(true, 1)).toBe(false);
+    expect(shiftCountsAsAds(false, 0)).toBe(false);
+  });
+
+  it('tightens spread to 0.6x and the FOV', () => {
+    expect(computeEffectiveSpreadMult(true, false)).toBe(ADS_SPREAD_MULT);
+    expect(ADS_SPREAD_MULT).toBe(0.6);
+    expect(computeTargetFov(true, false)).toBeLessThan(computeTargetFov(false, false));
+  });
+
+  it('centres the viewmodel and calms sway', () => {
+    expect(computeAdsViewmodelPose('squirtBottle', 0).x).toBeGreaterThan(0.2);
+    const aimed = computeAdsViewmodelPose('squirtBottle', 1);
+    expect(aimed.x).toBeCloseTo(0);
+    expect(aimed.swayScale).toBeLessThan(0.5);
+  });
+});
+
+describe('critical hits', () => {
+  it('multiplies by 1.5', () => {
+    expect(computeDamageWithCrit(100, true)).toBe(150);
+    expect(computeDamageWithCrit(100, false)).toBe(100);
+  });
+
+  it('labels crit kills as CRIT', () => {
+    expect(resolveHitFeedbackKind(true, true, false)).toEqual({ hitmarker: 'critKill', dmgKind: 'critKill' });
+    expect(formatFloatingDamageText(150, 'critKill')).toBe('CRIT 150');
+    expect(formatFloatingDamageText(20, 'blocked')).toBe('ARMOR');
+  });
+});
+
+describe('canister hazards', () => {
+  it('puts two in each of the three rooms', () => {
+    for (const room of ['waiting', 'lab', 'ambulanceBay']) {
+      expect(CLINIC_CANISTER_SPECS.filter((s) => s.roomId === room)).toHaveLength(2);
+    }
+  });
+
+  it('hisses, then detonates, then respawns between waves', () => {
+    const list = createCanisterRuntimes();
+    expect(applyCanisterHit(list[0])).toBe('hiss');
+    expect(applyCanisterHit(list[0])).toBe('detonate');
+    expect(applyCanisterHit(list[0])).toBe('ignored');
+    expect(respawnCanistersForWave(list)).toBe(1);
+    expect(list[0].state).toBe('intact');
+  });
+
+  it('is picked by the aim ray only when nothing is in front of it', () => {
+    const list = createCanisterRuntimes();
+    const { x, z, height } = list[0].spec;
+    const ray = { ox: x, oy: height / 2, oz: z - 5, dx: 0, dy: 0, dz: 1 };
+    expect(pickCanisterTarget(list, ray, 20)?.canister).toBe(list[0]);
+    expect(pickCanisterTarget(list, ray, 3)).toBeNull();
+    list[0].state = 'detonated';
+    expect(pickCanisterTarget(list, ray, 20)).toBeNull();
+  });
+
+  it('damages less at the edge of the blast and nothing outside it', () => {
+    expect(computeRadialBlastFalloff(0, 4, 200)).toBe(200);
+    expect(computeRadialBlastFalloff(3.9, 4, 200)).toBeLessThan(120);
+    expect(computeRadialBlastFalloff(4.1, 4, 200)).toBe(0);
+  });
+
+  it('sets off neighbours that are inside the blast', () => {
+    const near = { ...CLINIC_CANISTER_SPECS[0], id: 'near', x: CLINIC_CANISTER_SPECS[0].x + 2 };
+    const list = createCanisterRuntimes([CLINIC_CANISTER_SPECS[0], near, CLINIC_CANISTER_SPECS[5]]);
+    list[0].state = 'detonated';
+    expect(blastCanisters(list, list[0])).toEqual([list[1]]);
+    expect(list[1].state).toBe('leaking');
+    expect(list[2].state).toBe('intact');
+  });
+});

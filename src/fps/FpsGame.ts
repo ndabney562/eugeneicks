@@ -19,6 +19,21 @@ import {
 import { EnemyManager, hasLineOfSightXZ, raycastCollidersXZ, resolveCircleColliders, type Germ3D } from './enemies';
 import { FpsParticles, type LobProjectile } from './particles';
 import { PowerUpManager, POWERUP_META, type PowerUpKind } from './powerups';
+import { CanisterField } from './canisters';
+import {
+  applyCanisterHit,
+  blastCanisters,
+  computeAdsInputActive,
+  computeEffectiveSpreadMult,
+  computeRadialBlastFalloff,
+  computeTargetFov,
+  createCanisterRuntimes,
+  pickCanisterTarget,
+  resolveHitFeedbackKind,
+  respawnCanistersForWave,
+  shiftCountsAsAds,
+  type CanisterRuntime,
+} from './wave17Combat';
 import {
   getEffectiveEquipment,
   getPackAPunchName,
@@ -263,6 +278,11 @@ export class FpsGame {
   private freshBottleTimer = 0;
   private isFiring = false;
   private isAds = false;
+  private mouseAds = false;
+  private touchAds = false;
+  private gamepadAds = false;
+  private canisters: CanisterRuntime[] = createCanisterRuntimes();
+  private canisterField: CanisterField | null = null;
   private purgeCharge = 1.0;
 
   // Wave director & crate roulette
@@ -415,6 +435,7 @@ export class FpsGame {
     this.enemies = new EnemyManager(this.scene);
     this.particles = new FpsParticles(this.scene, this.ultraQuality);
     this.powerups = new PowerUpManager(this.scene);
+    this.canisterField = new CanisterField(this.scene, this.canisters, this.clinic.getFloorHeightAt);
     this.dustPoints = this.createAtmosphericDust();
     this.scene.add(this.dustPoints);
 
@@ -630,7 +651,7 @@ export class FpsGame {
     this.reloadSpilled = false;
     this.freshBottleTimer = 0;
     this.isFiring = false;
-    this.isAds = false;
+    this.clearAds();
     this.touchCrouching = false;
     this.touchSlideQueued = false;
     this.adsSnapTimer = 0;
@@ -822,7 +843,7 @@ export class FpsGame {
     this.saveCurrentCheckpoint();
     this.mode = 'paused';
     this.isFiring = false;
-    this.isAds = false;
+    this.clearAds();
     this.touchCrouching = false;
     this.touchSlideQueued = false;
     fpsAudio.setAmbienceActive(false);
@@ -854,6 +875,7 @@ export class FpsGame {
 
   private startRound(roundNum: number): void {
     this.round = roundNum;
+    respawnCanistersForWave(this.canisters);
     this.roundRepairCopays = 0;
     if (roundNum >= 2) {
       this.decoyCount = Math.min(3, this.decoyCount + 1);
@@ -1000,13 +1022,13 @@ export class FpsGame {
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
       if (e.button === 0) this.isFiring = true;
-      if (e.button === 2) this.isAds = true;
+      if (e.button === 2) this.mouseAds = true;
     });
 
     window.addEventListener('mouseup', (e) => {
       this.isMouseDragging = false;
       if (e.button === 0) this.isFiring = false;
-      if (e.button === 2) this.isAds = false;
+      if (e.button === 2) this.mouseAds = false;
     });
 
     this.renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1044,8 +1066,9 @@ export class FpsGame {
     else if (act === 'fireEnd') this.isFiring = false;
     else if (act === 'adsToggle') {
       if (this.isDowned) return;
-      this.isAds = !this.isAds;
-      if (this.isAds) this.adsSnapTimer = 0.2;
+      this.touchAds = !this.touchAds;
+      this.isAds = this.touchAds;
+      if (this.touchAds) this.adsSnapTimer = 0.2;
     } else if (act === 'reload') this.startReload();
     else if (act === 'interact') {
       if (this.isDowned) this.touchReviving = true;
@@ -1617,6 +1640,73 @@ export class FpsGame {
     return palBoss * doubleDose * armoryDmg * statCrit * freshBottle;
   }
 
+  private clearAds(): void {
+    this.isAds = false;
+    this.mouseAds = false;
+    this.touchAds = false;
+    this.gamepadAds = false;
+  }
+
+  /** A shot hits a canister only if no wall or germ is in front of it. */
+  private shootCanister(forward: THREE.Vector3, rangeM: number): void {
+    const origin = this.camera.position;
+    const horizLen = Math.hypot(forward.x, forward.z);
+    const wall = horizLen > 1e-4
+      ? raycastCollidersXZ(origin.x, origin.z, forward.x, forward.z, rangeM * horizLen, this.clinic.colliders)
+      : null;
+    const germ = this.findGermsInRay(origin, forward, rangeM, 0.4, 1)[0];
+    // Furniture colliders can wrap a canister's edge, so allow one radius past the wall hit.
+    const maxDist = Math.min(rangeM, wall ? wall.dist / horizLen + 0.6 : rangeM, germ?.dist ?? rangeM);
+    const target = pickCanisterTarget(
+      this.canisters,
+      { ox: origin.x, oy: origin.y, oz: origin.z, dx: forward.x, dy: forward.y, dz: forward.z },
+      maxDist,
+    );
+    if (!target) return;
+    const result = applyCanisterHit(target.canister);
+    if (result === 'hiss') {
+      fpsAudio.playCanisterHiss();
+      this.hud.flashHitmarker('hit');
+      this.hud.pushFeed('CANISTER LEAKING - HIT IT AGAIN!', 'gold');
+    } else if (result === 'detonate') {
+      this.detonateCanister(target.canister);
+    }
+  }
+
+  private detonateCanister(source: CanisterRuntime): void {
+    const { spec } = source;
+    const floorY = this.clinic.getFloorHeightAt(spec.x, spec.z);
+    const center = new THREE.Vector3(spec.x, floorY + spec.height * 0.5, spec.z);
+    const color = spec.kind === 'cryo' ? 0x7dd3fc : 0xfb923c;
+    this.particles.spawnShockwave(center, color, spec.blastRadius, 0.4);
+    this.particles.spawnFlashLight(center, color, 9, 12, 0.3);
+    this.particles.spawnBurst(center, color, 26, 0.9);
+    this.particles.spawnSplatter(new THREE.Vector3(spec.x, floorY, spec.z), 0x1c1917, 1.9);
+    fpsAudio.playSpatialExplosion(center, true);
+    fpsHaptics.heavy();
+    this.cameraShake = Math.max(this.cameraShake, spec.shakeAmount);
+
+    for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+      const g = this.enemies.enemies[i];
+      if (!g.alive) continue;
+      const dmg = computeRadialBlastFalloff(Math.hypot(g.position.x - spec.x, g.position.z - spec.z), spec.blastRadius, spec.blastDamage);
+      if (dmg <= 0 || Math.abs(g.position.y - floorY) > 2) continue;
+      if (spec.cryoSlowDurationSec > 0) {
+        g.slowUntil = Math.max(g.slowUntil, this.elapsed + spec.cryoSlowDurationSec);
+        g.slowFactor = Math.min(g.slowFactor, spec.cryoSlowFactor);
+      }
+      const dir = g.position.clone().sub(center).setY(0).normalize();
+      const res = this.enemies.damageGerm(g, dmg, 'canister', dir, 30, true, this.elapsed, false);
+      const at = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.6, g.position.z);
+      this.spawnDamageNumAt(at, res.dealt, res.killed, false, res.blocked);
+      if (res.killed) this.handleGermKilled(g, false);
+    }
+
+    for (const other of blastCanisters(this.canisters, source)) {
+      if (other.state === 'detonated') this.detonateCanister(other);
+    }
+  }
+
   private fireActiveWeapon(): void {
     const w = this.weapons[this.activeWeaponIdx];
     if (!w || this.isReloading) return;
@@ -1647,6 +1737,7 @@ export class FpsGame {
       this.particles.spawnSpentShell(ejectOrigin, rightDir, forward, shellSpec, ejectFloorY);
     }
     const rangeM = Math.max(10, def.range * PX_TO_M * 2.3);
+    this.shootCanister(forward, w.id === 'defib' ? 10 : rangeM);
     const clipRayToWall = (maxR: number, impactCol: number): THREE.Vector3 => {
       const horizLen = Math.hypot(forward.x, forward.z);
       const hit = horizLen > 1e-4
@@ -1806,7 +1897,7 @@ export class FpsGame {
     }
 
     // Pressurized Sprayers (Squirt Bottle, Bleach Soaker, Lysol Fogger) — punchy visible tracer + mist!
-    const spreadRad = ((def.spreadDeg * Math.PI) / 180) * (this.isAds ? 0.5 : this.isCrouching ? 0.72 : 1.0);
+    const spreadRad = ((def.spreadDeg * Math.PI) / 180) * computeEffectiveSpreadMult(this.isAds, this.isCrouching);
     const streamCol = w.tier >= 2 ? 0xe879f9 : w.ammoMod ? AMMO_MODS[w.ammoMod].color : w.tier === 1 ? 0x38bdf8 : def.color;
     this.particles.spawnSpray(
       muzzle,
@@ -1904,14 +1995,13 @@ export class FpsGame {
     const h = window.visualViewport?.height ?? window.innerHeight;
     const sx = (this.projVec.x * 0.5 + 0.5) * w;
     const sy = (-this.projVec.y * 0.5 + 0.5) * h;
-    const kind = blocked ? 'blocked' : killed ? 'kill' : crit ? 'crit' : 'hit';
-    this.hud.spawnDamageNumber(sx, sy, amount, kind);
+    this.hud.spawnDamageNumber(sx, sy, amount, resolveHitFeedbackKind(killed, crit, blocked).dmgKind);
   }
 
   private onHitFeedback(killed: boolean, crit: boolean, hitPos?: THREE.Vector3, dealt = 0, blocked = false): void {
     fpsAudio.playHitmarker(killed, crit);
     if (killed) fpsHaptics.medium();
-    this.hud.flashHitmarker(killed ? 'kill' : crit ? 'crit' : 'hit');
+    this.hud.flashHitmarker(resolveHitFeedbackKind(killed, crit, blocked).hitmarker);
     if (hitPos) this.spawnDamageNumAt(hitPos, dealt, killed, crit, blocked);
 
     // Classic CoD Zombies +$10 Copays per non-lethal hit!
@@ -2092,7 +2182,7 @@ export class FpsGame {
   private finishShift(exfilSuccess: boolean): void {
     this.mode = 'gameover';
     this.isFiring = false;
-    this.isAds = false;
+    this.clearAds();
     this.isDowned = false;
     this.touchReviving = false;
     this.exfilActive = false;
@@ -2158,7 +2248,7 @@ export class FpsGame {
         this.hp = 1;
         this.slideTimer = 0;
         this.isCrouching = false;
-        this.isAds = false;
+        this.clearAds();
         this.isFiring = false;
         if (this.activeWeaponIdx !== 0 && this.weapons.length > 0) {
           this.swapWeapon(0);
@@ -2185,7 +2275,7 @@ export class FpsGame {
 
     if (rx !== 0 || ry !== 0) this.applyLookDelta(rx * dt * 850, ry * dt * 650);
     this.isFiring = (gp.buttons[7]?.value ?? 0) > 0.3 || this.isFiring;
-    this.isAds = !this.isDowned && (gp.buttons[6]?.value ?? 0) > 0.3;
+    this.gamepadAds = (gp.buttons[6]?.value ?? 0) > 0.3;
     const interactHeld = Boolean(gp.buttons[2]?.pressed);
     if (interactHeld && !this.isDowned) this.tryInteract();
     if (gp.buttons[5]?.pressed) this.trySinusPurge();
@@ -2375,6 +2465,15 @@ export class FpsGame {
     const crouchJustPressed = !this.isDowned && ((crouchHeld && !this.crouchKeyLatch) || this.touchSlideQueued);
     this.crouchKeyLatch = crouchHeld;
     this.touchSlideQueued = false;
+
+    const shiftHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    this.isAds = computeAdsInputActive({
+      mouseRight: this.mouseAds,
+      shiftKey: shiftCountsAsAds(shiftHeld, forwardIn),
+      touchAds: this.touchAds,
+      gamepadLt: this.gamepadAds,
+      isDowned: this.isDowned,
+    });
 
     const wantsSprintInput = !this.isDowned
       && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gp.sprint || this.touchMove.sprinting)
@@ -2744,13 +2843,14 @@ export class FpsGame {
       DIFFICULTY_BALANCE[this.difficulty].germSpeedMult * (this.isDailyShift('fluSeason') ? 1.3 : 1.0),
     );
     this.dustPoints.rotation.y = this.elapsed * 0.015;
+    this.canisterField?.update(dt, this.canisters, this.particles);
 
     const reducedMotion = this.hud.isReducedMotion();
     this.recoilPitchKick = THREE.MathUtils.lerp(this.recoilPitchKick, 0, Math.min(1, dt * 15));
     this.fovPunch = THREE.MathUtils.lerp(this.fovPunch, 0, Math.min(1, dt * 12));
     const effFovPunch = scaleFovPunch(this.fovPunch, reducedMotion);
     const slideFov = this.slideTimer > 0 ? scaleFovPunch(7, reducedMotion) : 0;
-    const targetFov = (this.isAds ? 56 : isSprinting ? 79 : 74) + slideFov + effFovPunch;
+    const targetFov = computeTargetFov(this.isAds, isSprinting) + slideFov + effFovPunch;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
       this.camera.updateProjectionMatrix();

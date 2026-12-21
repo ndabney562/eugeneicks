@@ -9,6 +9,7 @@ import {
 import type { AmmoModId } from './ammoMods';
 import { getPapCamoSpec } from './aaaMaterials';
 import { getTacticalLaserSpec } from './tacticalFx';
+import { computeAdsLaserBoost, computeAdsViewmodelPose } from './wave17Combat';
 
 export interface WeaponState {
   id: string;
@@ -78,6 +79,7 @@ export class WeaponViewModel {
   private currentAmmoMod: AmmoModId | undefined = undefined;
   private laserEnabled = true;
   private laserBaseOpacity = 0.28;
+  private laserBaseRadiusScale = 1;
 
   private activeTrigger: THREE.Object3D | null = null;
   private activeDrum: THREE.Object3D | null = null;
@@ -180,8 +182,8 @@ export class WeaponViewModel {
     this.laserLensMat.emissive.setHex(spec.colorHex);
     this.laserBeamMat.color.setHex(spec.colorHex);
     this.laserBeamMat.opacity = spec.beamOpacity;
-    const radiusScale = spec.beamRadius / 0.0021;
-    this.laserBeam.scale.set(radiusScale, radiusScale, 1);
+    this.laserBaseRadiusScale = spec.beamRadius / 0.0021;
+    this.laserBeam.scale.set(this.laserBaseRadiusScale, this.laserBaseRadiusScale, 1);
   }
 
   public setWeapon(id: string, tier: number, ammoMod?: AmmoModId): void {
@@ -355,14 +357,6 @@ export class WeaponViewModel {
     const bobX = Math.cos(this.bobTime) * bobAmp;
     const bobY = Math.abs(Math.sin(this.bobTime)) * bobAmp * 1.15;
 
-    const hipX = 0.25;
-    const hipY = -0.25;
-    const hipZ = -0.48;
-
-    const adsX = 0.0;
-    const adsY = -0.168;
-    const adsZ = -0.42;
-
     const equipDrop = this.equipBlend * this.equipBlend * 0.24;
 
     // 3-Stage Reload Choreography (Stage 1: dip/tilt -> Stage 2: twist/refill pulse -> Stage 3: snappy rack/seat)
@@ -423,21 +417,25 @@ export class WeaponViewModel {
     const slideYaw = 0.14 * slideBlend;
     const slideRoll = -0.26 * slideBlend;
 
+    const adsPose = computeAdsViewmodelPose(this.currentId, this.adsBlend);
+    const dampedSwayX = this.swayX * adsPose.swayScale;
+    const dampedSwayY = this.swayY * adsPose.swayScale;
+
     this.swayGroup.position.set(
-      THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX + slashX + inspX,
-      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
-      THREE.MathUtils.lerp(hipZ, adsZ, this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
+      adsPose.x + dampedSwayX + bobX + reloadShiftX + slashX + inspX,
+      adsPose.y + dampedSwayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
+      adsPose.z + this.recoilZ + reloadShiftZ + slashZ,
     );
 
     const sprintRoll = isSprinting && !isAds ? 0.24 : 0;
     const sprintYaw = isSprinting && !isAds ? 0.28 : 0;
     this.swayGroup.rotation.set(
       this.recoilPitch + reloadPitch - equipDrop * 1.6 + slashPitch,
-      sprintYaw - this.swayX * 1.8 + slashYaw + inspYaw + slideYaw,
-      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll + inspRoll + slideRoll,
+      sprintYaw - dampedSwayX * 1.8 + slashYaw + inspYaw + slideYaw,
+      sprintRoll + dampedSwayX * 1.2 + reloadRoll + slashRoll + inspRoll + slideRoll,
     );
 
-    // Tactical laser beam visibility & ADS intensity polish
+    // Tactical laser beam visibility & ADS focus boost
     const laserActive =
       this.laserEnabled &&
       this.reloadBlend < 0.15 &&
@@ -446,8 +444,11 @@ export class WeaponViewModel {
       this.equipBlend < 0.35;
     this.laserBeam.visible = laserActive;
     if (laserActive) {
-      const adsBoost = 1 + this.adsBlend * 0.38;
-      this.laserBeamMat.opacity = Math.min(0.6, this.laserBaseOpacity * adsBoost);
+      const laserBoost = computeAdsLaserBoost(this.laserBaseOpacity, this.adsBlend);
+      this.laserBeamMat.opacity = laserBoost.opacity;
+      const rs = this.laserBaseRadiusScale * laserBoost.radiusScale;
+      this.laserBeam.scale.set(rs, rs, 1);
+      this.laserLensMat.emissiveIntensity = laserBoost.lensEmissive;
     }
   }
 
