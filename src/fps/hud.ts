@@ -904,11 +904,13 @@ export class FpsHud {
     });
 
     // Settings drawer
-    this.root.querySelector('#title-settings-btn')!.addEventListener('click', () => {
+    const titleSettingsBtn = this.root.querySelector('#title-settings-btn') as HTMLButtonElement;
+    titleSettingsBtn.addEventListener('click', () => {
       this.settingsDrawer.hidden = false;
     });
     this.root.querySelector('#set-close-btn')!.addEventListener('click', () => {
       this.settingsDrawer.hidden = true;
+      titleSettingsBtn.focus();
     });
 
     const toggleMute = () => {
@@ -920,6 +922,12 @@ export class FpsHud {
     this.root.querySelector('#pause-sfx-btn')!.addEventListener('click', toggleMute);
     this.hudSfxBtn.addEventListener('click', toggleMute);
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !this.settingsDrawer.hidden) {
+        e.preventDefault();
+        this.settingsDrawer.hidden = true;
+        titleSettingsBtn.focus();
+        return;
+      }
       if (isQuickMuteShortcut(e)) {
         e.preventDefault();
         toggleMute();
