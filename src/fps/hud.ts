@@ -32,6 +32,11 @@ import {
   type AudioCaption,
   type AudioCueKind,
 } from './accessibilityAudio';
+import {
+  loadReducedMotionEnabled,
+  saveReducedMotionEnabled,
+  scaleFlashOpacity,
+} from './accessibilityMotion';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -213,6 +218,8 @@ export class FpsHud {
   private captionsEnabled = false;
   private activeCaptions: AudioCaption[] = [];
   private captionSeq = 1;
+  private readonly rmBtn: HTMLButtonElement;
+  private reducedMotion = false;
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
@@ -304,6 +311,7 @@ export class FpsHud {
           <div class="hud-streak" hidden>STREAK ×2</div>
           <button class="hud-map-btn" id="hud-cb-btn" aria-label="Cycle Colorblind Palette">CB</button>
           <button class="hud-map-btn" id="hud-cc-btn" aria-label="Toggle Audio Captions">CC</button>
+          <button class="hud-map-btn" id="hud-rm-btn" aria-label="Toggle Reduced Motion">RM</button>
           <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
           <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
             <span></span><span></span>
@@ -656,6 +664,12 @@ export class FpsHud {
     this.captionsEl = this.root.querySelector('.hud-captions')!;
     this.captionsEnabled = loadAudioCaptionsEnabled(window.localStorage);
     this.syncAudioCaptionsUi();
+    this.rmBtn = this.root.querySelector('#hud-rm-btn')!;
+    const prefersReduced = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
+    this.reducedMotion = loadReducedMotionEnabled(window.localStorage, prefersReduced);
+    this.syncReducedMotionUi();
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -695,6 +709,7 @@ export class FpsHud {
     this.mapBtn.addEventListener('click', () => this.toggleMinimap());
     this.cbBtn.addEventListener('click', () => this.cycleColorblindMode());
     this.ccBtn.addEventListener('click', () => this.toggleAudioCaptions());
+    this.rmBtn.addEventListener('click', () => this.toggleReducedMotion());
     this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
@@ -1493,10 +1508,12 @@ export class FpsHud {
     }
 
     // 8. Vignettes, Directional Damage Arc & Crosshair
-    this.damageVignette.style.opacity = String(snap.damageFlash.toFixed(3));
-    this.mucusVignette.style.opacity = String(snap.mucusFlash.toFixed(3));
+    const dmgOpacity = scaleFlashOpacity(snap.damageFlash, this.reducedMotion);
+    const mucusOpacity = scaleFlashOpacity(snap.mucusFlash, this.reducedMotion);
+    this.damageVignette.style.opacity = String(dmgOpacity.toFixed(3));
+    this.mucusVignette.style.opacity = String(mucusOpacity.toFixed(3));
     if (snap.damageFlash > 0.08 && snap.damageAngleRad !== null) {
-      this.damageArc.style.opacity = String(Math.min(1, snap.damageFlash * 1.4).toFixed(3));
+      this.damageArc.style.opacity = String(scaleFlashOpacity(Math.min(1, snap.damageFlash * 1.4), this.reducedMotion).toFixed(3));
       const deg = (snap.damageAngleRad * 180) / Math.PI;
       this.damageArc.style.transform = `translate(-50%,-50%) rotate(${deg.toFixed(1)}deg)`;
     } else {
@@ -1578,6 +1595,23 @@ export class FpsHud {
     this.ccBtn.title = this.captionsEnabled ? 'Audio Captions: ON' : 'Audio Captions: OFF';
     this.ccBtn.classList.toggle('active', this.captionsEnabled);
     this.renderCaptions();
+  }
+
+  public isReducedMotion(): boolean {
+    return this.reducedMotion;
+  }
+
+  public toggleReducedMotion(): void {
+    this.reducedMotion = !this.reducedMotion;
+    saveReducedMotionEnabled(this.reducedMotion, window.localStorage);
+    this.syncReducedMotionUi();
+  }
+
+  private syncReducedMotionUi(): void {
+    this.rmBtn.textContent = this.reducedMotion ? 'RM: ON' : 'RM';
+    this.rmBtn.title = this.reducedMotion ? 'Reduced Motion: ON' : 'Reduced Motion: OFF';
+    this.rmBtn.classList.toggle('active', this.reducedMotion);
+    this.root.classList.toggle('reduced-motion', this.reducedMotion);
   }
 
   private renderCaptions(): void {
