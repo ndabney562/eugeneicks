@@ -62,6 +62,7 @@ import {
 import { formatAccessibilitySummary } from './accessibilitySummary';
 import {
   exportAccessibilityProfile,
+  formatAccessibilityImportFeedback,
   importAccessibilityProfile,
 } from './accessibilityProfile';
 import {
@@ -542,6 +543,11 @@ export class FpsHud {
           </div>
           <div class="p-row" id="set-a11y-summary" style="font-size:11px;opacity:0.85;cursor:default;">A11Y (0 active)</div>
           <button class="p-row" id="set-a11y-export-btn">COPY A11Y PROFILE JSON</button>
+          <div class="p-split">
+            <input class="p-row" id="set-a11y-import-input" type="text" placeholder="Paste A11Y JSON…" aria-label="Accessibility profile JSON" style="text-transform:none;font-size:11px;" />
+            <button class="p-row" id="set-a11y-import-btn">IMPORT A11Y JSON</button>
+          </div>
+          <div class="p-row" id="set-a11y-import-status" aria-live="polite" style="font-size:11px;opacity:0.85;cursor:default;display:none;"></div>
           <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
         </div>
       </div>
@@ -750,6 +756,31 @@ export class FpsHud {
       setTimeout(() => {
         exportBtn.textContent = 'COPY A11Y PROFILE JSON';
       }, 1600);
+    });
+    const importInput = this.root.querySelector('#set-a11y-import-input') as HTMLInputElement | null;
+    const importBtn = this.root.querySelector('#set-a11y-import-btn') as HTMLButtonElement | null;
+    const importStatus = this.root.querySelector('#set-a11y-import-status') as HTMLElement | null;
+    const handleProfileImport = () => {
+      const raw = importInput?.value ?? '';
+      const trimmed = raw.trim();
+      const res = trimmed.length > 0 ? importAccessibilityProfile(trimmed, window.localStorage) : null;
+      if (res?.ok && res.profile) {
+        this.importAccessibilityProfileJson(trimmed);
+        if (importInput) importInput.value = '';
+      }
+      const fb = formatAccessibilityImportFeedback(raw, res);
+      if (importStatus) {
+        importStatus.textContent = fb.message;
+        importStatus.style.display = 'block';
+        importStatus.style.color = fb.ok ? '#8ef5b1' : '#ff9b9b';
+      }
+    };
+    importBtn?.addEventListener('click', handleProfileImport);
+    importInput?.addEventListener('keydown', (ev: KeyboardEvent) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        handleProfileImport();
+      }
     });
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
