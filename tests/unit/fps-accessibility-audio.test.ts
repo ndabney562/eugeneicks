@@ -44,4 +44,13 @@ describe('FPS Wave 19 audio captions accessibility', () => {
     expect(pruneExpiredCaptions(q, expiry - 1)).toHaveLength(1);
     expect(pruneExpiredCaptions(q, expiry)).toHaveLength(0);
   });
+
+  it('wires all 8 AudioCueKind triggers into FpsGame.ts', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const fpsGame = fs.readFileSync(path.resolve(process.cwd(), 'src/fps/FpsGame.ts'), 'utf8');
+    for (const kind of Object.keys(AUDIO_CUE_SPECS)) {
+      expect(fpsGame).toContain(`pushAudioCue('${kind}'`);
+    }
+  });
 });
