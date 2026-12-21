@@ -79,6 +79,7 @@ import {
   PERFECT_POUR_WINDOW_START,
   SPILLED_PENALTY_SEC,
 } from './activeReload';
+import { scaleCameraShake, scaleFovPunch } from './accessibilityMotion';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
@@ -2744,17 +2745,21 @@ export class FpsGame {
     );
     this.dustPoints.rotation.y = this.elapsed * 0.015;
 
+    const reducedMotion = this.hud.isReducedMotion();
     this.recoilPitchKick = THREE.MathUtils.lerp(this.recoilPitchKick, 0, Math.min(1, dt * 15));
     this.fovPunch = THREE.MathUtils.lerp(this.fovPunch, 0, Math.min(1, dt * 12));
-    const targetFov = (this.isAds ? 56 : isSprinting ? 79 : 74) + (this.slideTimer > 0 ? 7 : 0) + this.fovPunch;
+    const effFovPunch = scaleFovPunch(this.fovPunch, reducedMotion);
+    const slideFov = this.slideTimer > 0 ? scaleFovPunch(7, reducedMotion) : 0;
+    const targetFov = (this.isAds ? 56 : isSprinting ? 79 : 74) + slideFov + effFovPunch;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
       this.camera.updateProjectionMatrix();
     }
 
     this.cameraShake = Math.max(0, this.cameraShake - dt * 1.4);
-    const shakeX = (Math.random() - 0.5) * this.cameraShake * 0.18;
-    const shakeY = (Math.random() - 0.5) * this.cameraShake * 0.18;
+    const effShake = scaleCameraShake(this.cameraShake, reducedMotion);
+    const shakeX = (Math.random() - 0.5) * effShake * 0.18;
+    const shakeY = (Math.random() - 0.5) * effShake * 0.18;
 
     this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y - this.crouchBlend - this.landDip + shakeY, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
