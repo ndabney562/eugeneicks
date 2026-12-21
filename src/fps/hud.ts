@@ -17,6 +17,13 @@ import {
 import { hasNativeHost, postNativeMessage } from '../core/platform';
 import type { ProjectedWaypoint } from './waypoints';
 import { AMMO_MODS } from './ammoMods';
+import {
+  applyPaletteCssVars,
+  loadColorblindMode,
+  nextColorblindMode,
+  saveColorblindMode,
+  type ColorblindMode,
+} from './accessibilityPalette';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -191,6 +198,8 @@ export class FpsHud {
   private readonly minimapCanvas: HTMLCanvasElement;
   private readonly minimapCtx: CanvasRenderingContext2D;
   private readonly mapBtn: HTMLButtonElement;
+  private readonly cbBtn: HTMLButtonElement;
+  private colorblindMode: ColorblindMode = 'default';
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
@@ -277,9 +286,10 @@ export class FpsHud {
           <div class="hud-exfil" hidden>EXFIL 0:60 • 0 HOSTILES</div>
         </div>
 
-        <!-- Top-Right: Streak + Map + Pause -->
+        <!-- Top-Right: Streak + Colorblind + Map + Pause -->
         <div class="hud-top-right">
           <div class="hud-streak" hidden>STREAK ×2</div>
+          <button class="hud-map-btn" id="hud-cb-btn" aria-label="Cycle Colorblind Palette">CB</button>
           <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
           <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
             <span></span><span></span>
@@ -620,8 +630,11 @@ export class FpsHud {
     this.minimapCanvas = this.root.querySelector('.hud-minimap')!;
     this.minimapCtx = this.minimapCanvas.getContext('2d')!;
     this.mapBtn = this.root.querySelector('#hud-map-btn')!;
+    this.cbBtn = this.root.querySelector('#hud-cb-btn')!;
     this.minimapCanvas.hidden = !this.minimapVisible;
     this.mapBtn.classList.toggle('active', this.minimapVisible);
+    this.colorblindMode = loadColorblindMode(window.localStorage);
+    this.applyColorblindMode(this.colorblindMode);
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -659,6 +672,7 @@ export class FpsHud {
     this.root.querySelector('#fps-resume-btn')!.addEventListener('click', () => this.callbacks.onResume());
     this.root.querySelector('#hud-pause-btn')!.addEventListener('click', () => this.callbacks.onPause());
     this.mapBtn.addEventListener('click', () => this.toggleMinimap());
+    this.cbBtn.addEventListener('click', () => this.cycleColorblindMode());
     this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
@@ -1496,6 +1510,19 @@ export class FpsHud {
     this.mapBtn.classList.toggle('active', this.minimapVisible);
   }
 
+  public cycleColorblindMode(): void {
+    this.colorblindMode = nextColorblindMode(this.colorblindMode);
+    saveColorblindMode(this.colorblindMode, window.localStorage);
+    this.applyColorblindMode(this.colorblindMode);
+  }
+
+  private applyColorblindMode(mode: ColorblindMode): void {
+    const p = applyPaletteCssVars(this.root, mode);
+    this.cbBtn.textContent = mode === 'default' ? 'CB' : `CB: ${p.label.slice(0, 4)}`;
+    this.cbBtn.title = `Palette: ${p.label}`;
+    this.cbBtn.classList.toggle('active', mode !== 'default');
+  }
+
   private renderMinimap(mm: NonNullable<HudSnapshot['minimap']>): void {
     const ctx = this.minimapCtx;
     const cw = this.minimapCanvas.width;
@@ -1740,7 +1767,7 @@ const HUD_CSS = `
 .hud-crosshair.ads { opacity: 0.55; }
 .hud-crosshair.sprint { opacity: 0.35; }
 .hud-crosshair span { position: absolute; background: rgba(255,255,255,0.92); box-shadow: 0 0 3px #000; }
-.hud-crosshair .ch-dot { width: 3px; height: 3px; border-radius: 50%; top: 0.5px; left: 0.5px; background: #7fffd4; }
+.hud-crosshair .ch-dot { width: 3px; height: 3px; border-radius: 50%; top: 0.5px; left: 0.5px; background: var(--cb-reticle, #7fffd4); }
 .hud-crosshair.locked span { background: #fb7185; box-shadow: 0 0 6px rgba(244, 63, 94, 0.9); }
 .hud-crosshair.locked .ch-dot { background: #fde047; }
 .hud-crosshair .ch-t { width: 2px; height: 8px; left: 1px; bottom: calc(4px + var(--spread)); }
@@ -1884,24 +1911,24 @@ const HUD_CSS = `
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 .hud-active-reload[hidden] { display: none; }
-.hud-active-reload.in-window { border-color: #2dd4bf; box-shadow: 0 0 14px rgba(45, 212, 191, 0.55); }
-.hud-active-reload.spilled { border-color: #ef4444; box-shadow: 0 0 12px rgba(239, 68, 68, 0.5); }
+.hud-active-reload.in-window { border-color: var(--cb-sweet, #2dd4bf); box-shadow: 0 0 14px rgba(45, 212, 191, 0.55); }
+.hud-active-reload.spilled { border-color: var(--cb-spilled, #ef4444); box-shadow: 0 0 12px rgba(239, 68, 68, 0.5); }
 .ar-track {
   position: relative; height: 8px; border-radius: 4px;
   background: rgba(255, 255, 255, 0.14); overflow: hidden;
 }
 .ar-sweet {
   position: absolute; top: 0; bottom: 0;
-  background: rgba(45, 212, 191, 0.52); border-left: 1px solid #5eead4; border-right: 1px solid #5eead4;
+  background: color-mix(in srgb, var(--cb-sweet, #2dd4bf) 52%, transparent); border-left: 1px solid var(--cb-sweet, #5eead4); border-right: 1px solid var(--cb-sweet, #5eead4);
 }
-.hud-active-reload.in-window .ar-sweet { background: rgba(45, 212, 191, 0.9); }
-.hud-active-reload.spilled .ar-sweet { background: rgba(239, 68, 68, 0.45); border-color: #f87171; }
+.hud-active-reload.in-window .ar-sweet { background: var(--cb-sweet, #2dd4bf); }
+.hud-active-reload.spilled .ar-sweet { background: color-mix(in srgb, var(--cb-spilled, #ef4444) 45%, transparent); border-color: var(--cb-spilled, #f87171); }
 .ar-needle {
   position: absolute; top: -1px; bottom: -1px; width: 3px; margin-left: -1.5px;
   background: #fef08a; box-shadow: 0 0 6px #fef08a;
 }
 .tc-reload.sweet {
-  border-color: #2dd4bf !important; box-shadow: 0 0 14px rgba(45, 212, 191, 0.75) !important;
+  border-color: var(--cb-sweet, #2dd4bf) !important; box-shadow: 0 0 14px rgba(45, 212, 191, 0.75) !important;
 }
 .hud-weapon-meta { display: flex; align-items: center; gap: 7px; }
 .hud-tier-pill {
