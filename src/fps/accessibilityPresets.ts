@@ -77,3 +77,22 @@ export function applyAccessibilityPreset(
   }
   return settings;
 }
+
+export function detectActiveAccessibilityPreset(
+  snapshot: AccessibilitySnapshot,
+): AccessibilityPresetId | null {
+  for (const id of Object.keys(ACCESSIBILITY_PRESETS) as AccessibilityPresetId[]) {
+    const s = ACCESSIBILITY_PRESETS[id].settings;
+    if (
+      snapshot.colorblindMode === s.colorblindMode &&
+      snapshot.audioCaptions === s.audioCaptions &&
+      snapshot.reducedMotion === s.reducedMotion &&
+      snapshot.hudTextScale === s.hudTextScale &&
+      snapshot.highContrastReticle === s.highContrastReticle &&
+      snapshot.reticleColor === s.reticleColor
+    ) {
+      return id;
+    }
+  }
+  return null;
+}
