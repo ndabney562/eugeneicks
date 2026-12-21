@@ -896,19 +896,24 @@ export class FpsGame {
         if (bossCycle === 1) {
           queue.push('diamond');
           this.hud.showBanner(`ROUND ${roundNum}`, 'CRYSTAL THE PRACTICE MANAGER', 3.4);
+          this.hud.pushAudioCue('boss', '[BOSS ALERT] Crystal the Practice Manager inbound');
         } else if (bossCycle === 2) {
           queue.push('fluH', 'fluN');
           this.hud.showBanner(`ROUND ${roundNum}`, 'INFLUENZA TWINS — H & N', 3.4);
+          this.hud.pushAudioCue('boss', '[BOSS ALERT] Influenza Twins H & N inbound');
         } else if (bossCycle === 3) {
           queue.push('methicillin');
           this.hud.showBanner(`ROUND ${roundNum}`, 'METHICILLIN — GOLDEN MRSA', 3.4);
+          this.hud.pushAudioCue('boss', '[BOSS ALERT] Methicillin Golden MRSA inbound');
         } else {
           queue.push('patientZero');
           this.hud.showBanner(`ROUND ${roundNum}`, 'PATIENT ZERO — OUTBREAK PRIME', 3.4);
+          this.hud.pushAudioCue('boss', '[BOSS ALERT] Patient Zero inbound');
         }
       } else {
         const room = this.clinic.getRoomAt(this.playerPos.x, this.playerPos.z);
         this.hud.showBanner(`ROUND ${roundNum}`, (room?.name ?? 'EUGENELAND').toUpperCase(), 2.4);
+        this.hud.pushAudioCue('round', `[HORN] Round ${roundNum} Starting`);
       }
     }
 
@@ -1122,6 +1127,7 @@ export class FpsGame {
       this.fovPunch = Math.min(4.0, this.fovPunch + 1.4);
       this.hud.showMedal('PERFECT POUR!', 'FRESH BOTTLE +25% DMG (5s)', 'mint');
       this.hud.pushFeed('PERFECT POUR! FRESH BOTTLE +25% DMG', 'mint');
+      this.hud.pushAudioCue('reloadPerfect');
     } else {
       this.reloadSpilled = true;
       this.reloadDuration += SPILLED_PENALTY_SEC;
@@ -1129,6 +1135,7 @@ export class FpsGame {
       fpsAudio.playReload();
       fpsHaptics.light();
       this.hud.pushFeed('SPILLED! REFILL DELAYED', 'crimson');
+      this.hud.pushAudioCue('reloadSpill');
     }
   }
 
@@ -1495,6 +1502,7 @@ export class FpsGame {
       }
       this.hud.showBanner(meta.title, meta.sub, 2.6);
       this.hud.pushFeed(`PERK ACTIVATED: ${meta.title}`, 'gold');
+      this.hud.pushAudioCue('perk', `[CHIME] Perk Activated: ${meta.title}`);
       return;
     }
 
@@ -2076,6 +2084,7 @@ export class FpsGame {
     fpsAudio.playExfilRadio();
     fpsHaptics.success();
     this.hud.showBanner('AMBULANCE EXFIL ACTIVE', 'CLEAR HOSTILES & REACH AMBULANCE BAY!', 3.2);
+    this.hud.pushAudioCue('exfil');
     this.hud.pushFeed('EMS DISPATCHED — REACH AMBULANCE BAY!', 'gold');
   }
 
@@ -2135,6 +2144,9 @@ export class FpsGame {
     this.cameraShake = Math.min(0.3, this.cameraShake + 0.16);
     fpsAudio.playPlayerDamage();
     fpsHaptics.heavy();
+    if (this.hp > 0 && this.hp <= this.maxHp * 0.3) {
+      this.hud.pushAudioCue('lowHealth');
+    }
 
     if (this.hp <= 0) {
       if (this.selfRevives > 0) {
@@ -2187,6 +2199,7 @@ export class FpsGame {
 
   private handlePowerUpCollected(kind: PowerUpKind, pos: THREE.Vector3): void {
     const meta = POWERUP_META[kind];
+    this.hud.pushAudioCue('powerup', `[DROP] ${meta.label} Collected`);
     fpsAudio.playPowerUp(kind === 'nuke');
     if (kind === 'nuke') fpsHaptics.heavy();
     else fpsHaptics.success();
