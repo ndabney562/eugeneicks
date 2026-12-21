@@ -2112,6 +2112,7 @@ const HUD_CSS = `
   backdrop-filter: blur(6px);
 }
 .hud-map-btn.active { border-color: #7fffd4; color: #7fffd4; background: rgba(20, 184, 166, 0.22); }
+.hud-map-btn:focus-visible { outline: 2px solid #7fffd4; outline-offset: 2px; }
 .hud-minimap {
   position: fixed; top: calc(var(--safe-t) + 46px); right: var(--safe-r);
   border-radius: 10px; border: 1.5px solid rgba(127, 255, 212, 0.42);
@@ -2518,6 +2519,7 @@ const HUD_CSS = `
 .p-row.p-primary { background: #5eead4; border-color: #99f6e4; color: #042f2e; font-size: 14px; }
 .p-row.p-danger { background: #3b141a; border-color: #7f1d1d; color: #fca5a5; }
 .p-row.p-link { background: transparent; border-color: rgba(148,163,184,0.28); color: #94a3b8; font-size: 11px; }
+.p-row:focus-visible { outline: 2px solid #7fffd4; outline-offset: 2px; }
 .p-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 .go-kicker { font-size: 10px; font-weight: 800; letter-spacing: 1.8px; color: #7fffd4; }
