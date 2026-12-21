@@ -60,6 +60,10 @@ import {
   resetAllAccessibilityPreferences,
 } from './accessibilityReset';
 import { formatAccessibilitySummary } from './accessibilitySummary';
+import {
+  exportAccessibilityProfile,
+  importAccessibilityProfile,
+} from './accessibilityProfile';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -526,6 +530,7 @@ export class FpsHud {
           </div>
           <button class="p-row" id="set-sens-down">LOWER AIM SENSITIVITY −</button>
           <div class="p-row" id="set-a11y-summary" style="font-size:11px;opacity:0.85;cursor:default;">A11Y (0 active)</div>
+          <button class="p-row" id="set-a11y-export-btn">COPY A11Y PROFILE JSON</button>
           <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
         </div>
       </div>
@@ -721,6 +726,17 @@ export class FpsHud {
     this.a11yResetBtn = this.root.querySelector('#hud-a11y-reset-btn')!;
     this.a11ySummaryEl = this.root.querySelector('#set-a11y-summary')!;
     this.syncAccessibilitySummaryUi();
+    const exportBtn = this.root.querySelector('#set-a11y-export-btn') as HTMLButtonElement | null;
+    exportBtn?.addEventListener('click', () => {
+      const json = this.exportAccessibilityProfileJson();
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(json);
+      }
+      exportBtn.textContent = 'A11Y PROFILE COPIED ✓';
+      setTimeout(() => {
+        exportBtn.textContent = 'COPY A11Y PROFILE JSON';
+      }, 1600);
+    });
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -1765,6 +1781,36 @@ export class FpsHud {
   private syncAccessibilitySummaryUi(): void {
     if (!this.a11ySummaryEl) return;
     this.a11ySummaryEl.textContent = this.getAccessibilitySummary();
+  }
+
+  public exportAccessibilityProfileJson(): string {
+    return exportAccessibilityProfile({
+      colorblindMode: this.colorblindMode,
+      audioCaptions: this.captionsEnabled,
+      reducedMotion: this.reducedMotion,
+      hudTextScale: this.hudTextScale,
+      highContrastReticle: this.highContrastReticle,
+      reticleColor: this.reticleColor,
+    });
+  }
+
+  public importAccessibilityProfileJson(rawJson: string): boolean {
+    const res = importAccessibilityProfile(rawJson, window.localStorage);
+    if (!res.ok || !res.profile) return false;
+    this.colorblindMode = res.profile.colorblindMode;
+    this.applyColorblindMode(this.colorblindMode);
+    this.captionsEnabled = res.profile.audioCaptions;
+    this.syncAudioCaptionsUi();
+    this.reducedMotion = res.profile.reducedMotion;
+    this.syncReducedMotionUi();
+    this.hudTextScale = res.profile.hudTextScale;
+    this.syncHudTextScaleUi();
+    this.highContrastReticle = res.profile.highContrastReticle;
+    this.syncHighContrastReticleUi();
+    this.reticleColor = res.profile.reticleColor;
+    this.syncReticleColorUi();
+    this.syncAccessibilitySummaryUi();
+    return true;
   }
 
   private renderCaptions(): void {
