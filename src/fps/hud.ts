@@ -37,6 +37,16 @@ import {
   saveReducedMotionEnabled,
   scaleFlashOpacity,
 } from './accessibilityMotion';
+import {
+  getHudTextScaleFactor,
+  getHudTextScaleLabel,
+  loadHighContrastReticle,
+  loadHudTextScale,
+  nextHudTextScale,
+  saveHighContrastReticle,
+  saveHudTextScale,
+  type HudTextScale,
+} from './accessibilityHudScale';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -220,6 +230,10 @@ export class FpsHud {
   private captionSeq = 1;
   private readonly rmBtn: HTMLButtonElement;
   private reducedMotion = false;
+  private readonly scaleBtn: HTMLButtonElement;
+  private hudTextScale: HudTextScale = 'normal';
+  private readonly hcBtn: HTMLButtonElement;
+  private highContrastReticle = false;
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
@@ -312,6 +326,8 @@ export class FpsHud {
           <button class="hud-map-btn" id="hud-cb-btn" aria-label="Cycle Colorblind Palette">CB</button>
           <button class="hud-map-btn" id="hud-cc-btn" aria-label="Toggle Audio Captions">CC</button>
           <button class="hud-map-btn" id="hud-rm-btn" aria-label="Toggle Reduced Motion">RM</button>
+          <button class="hud-map-btn" id="hud-scale-btn" aria-label="Cycle HUD Text Scale">AA</button>
+          <button class="hud-map-btn" id="hud-hc-btn" aria-label="Toggle High-Contrast Reticle">HC</button>
           <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
           <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
             <span></span><span></span>
@@ -670,6 +686,12 @@ export class FpsHud {
       : false;
     this.reducedMotion = loadReducedMotionEnabled(window.localStorage, prefersReduced);
     this.syncReducedMotionUi();
+    this.scaleBtn = this.root.querySelector('#hud-scale-btn')!;
+    this.hudTextScale = loadHudTextScale(window.localStorage);
+    this.syncHudTextScaleUi();
+    this.hcBtn = this.root.querySelector('#hud-hc-btn')!;
+    this.highContrastReticle = loadHighContrastReticle(window.localStorage);
+    this.syncHighContrastReticleUi();
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -710,6 +732,8 @@ export class FpsHud {
     this.cbBtn.addEventListener('click', () => this.cycleColorblindMode());
     this.ccBtn.addEventListener('click', () => this.toggleAudioCaptions());
     this.rmBtn.addEventListener('click', () => this.toggleReducedMotion());
+    this.scaleBtn.addEventListener('click', () => this.cycleHudTextScale());
+    this.hcBtn.addEventListener('click', () => this.toggleHighContrastReticle());
     this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
@@ -1614,6 +1638,43 @@ export class FpsHud {
     this.root.classList.toggle('reduced-motion', this.reducedMotion);
   }
 
+  public getHudTextScale(): HudTextScale {
+    return this.hudTextScale;
+  }
+
+  public cycleHudTextScale(): void {
+    this.hudTextScale = nextHudTextScale(this.hudTextScale);
+    saveHudTextScale(this.hudTextScale, window.localStorage);
+    this.syncHudTextScaleUi();
+  }
+
+  private syncHudTextScaleUi(): void {
+    const factor = getHudTextScaleFactor(this.hudTextScale);
+    this.scaleBtn.textContent = getHudTextScaleLabel(this.hudTextScale);
+    this.scaleBtn.title = `HUD Text Scale: ${Math.round(factor * 100)}%`;
+    this.scaleBtn.classList.toggle('active', this.hudTextScale !== 'normal');
+    this.root.style.setProperty('--hud-scale', String(factor));
+    this.root.dataset.hudScale = this.hudTextScale;
+  }
+
+  public isHighContrastReticle(): boolean {
+    return this.highContrastReticle;
+  }
+
+  public toggleHighContrastReticle(): void {
+    this.highContrastReticle = !this.highContrastReticle;
+    saveHighContrastReticle(this.highContrastReticle, window.localStorage);
+    this.syncHighContrastReticleUi();
+  }
+
+  private syncHighContrastReticleUi(): void {
+    this.hcBtn.textContent = this.highContrastReticle ? 'HC: ON' : 'HC';
+    this.hcBtn.title = this.highContrastReticle ? 'High-Contrast Reticle: ON' : 'High-Contrast Reticle: OFF';
+    this.hcBtn.classList.toggle('active', this.highContrastReticle);
+    this.root.classList.toggle('high-contrast-reticle', this.highContrastReticle);
+    this.crosshair.classList.toggle('high-contrast', this.highContrastReticle);
+  }
+
   private renderCaptions(): void {
     if (!this.captionsEnabled || this.activeCaptions.length === 0) {
       this.captionsEl.hidden = true;
@@ -1881,6 +1942,12 @@ const HUD_CSS = `
 .hud-crosshair .ch-b { width: 2px; height: 8px; left: 1px; top: calc(4px + var(--spread)); }
 .hud-crosshair .ch-l { height: 2px; width: 8px; top: 1px; right: calc(4px + var(--spread)); }
 .hud-crosshair .ch-r { height: 2px; width: 8px; top: 1px; left: calc(4px + var(--spread)); }
+.hud-crosshair.high-contrast span { background: #facc15; box-shadow: 0 0 0 2px #000, 0 0 6px #000; }
+.hud-crosshair.high-contrast .ch-dot { width: 5px; height: 5px; top: -0.5px; left: -0.5px; background: #22d3ee; box-shadow: 0 0 0 2px #000; }
+.hud-crosshair.high-contrast .ch-t, .hud-crosshair.high-contrast .ch-b { width: 3px; height: 11px; left: 0.5px; }
+.hud-crosshair.high-contrast .ch-l, .hud-crosshair.high-contrast .ch-r { height: 3px; width: 11px; top: 0.5px; }
+.fps-hud[data-hud-scale='large'] .hud-play { font-size: 115%; }
+.fps-hud[data-hud-scale='xlarge'] .hud-play { font-size: 130%; }
 
 .hud-hitmarker {
   position: fixed; top: 50%; left: 50%; width: 22px; height: 22px;
