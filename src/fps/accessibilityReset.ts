@@ -56,3 +56,8 @@ export function isQuickMuteShortcut(event: ShortcutKeyLike): boolean {
     event.key.toLowerCase() === 'm'
   );
 }
+
+export function formatAccessibilityResetFeedback(): string {
+  return 'A11Y settings reset to defaults ✓';
+}
+
