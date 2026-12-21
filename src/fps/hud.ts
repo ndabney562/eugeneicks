@@ -24,6 +24,14 @@ import {
   saveColorblindMode,
   type ColorblindMode,
 } from './accessibilityPalette';
+import {
+  loadAudioCaptionsEnabled,
+  pruneExpiredCaptions,
+  pushAudioCaption,
+  saveAudioCaptionsEnabled,
+  type AudioCaption,
+  type AudioCueKind,
+} from './accessibilityAudio';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -200,6 +208,11 @@ export class FpsHud {
   private readonly mapBtn: HTMLButtonElement;
   private readonly cbBtn: HTMLButtonElement;
   private colorblindMode: ColorblindMode = 'default';
+  private readonly ccBtn: HTMLButtonElement;
+  private readonly captionsEl: HTMLDivElement;
+  private captionsEnabled = false;
+  private activeCaptions: AudioCaption[] = [];
+  private captionSeq = 1;
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
@@ -290,6 +303,7 @@ export class FpsHud {
         <div class="hud-top-right">
           <div class="hud-streak" hidden>STREAK ×2</div>
           <button class="hud-map-btn" id="hud-cb-btn" aria-label="Cycle Colorblind Palette">CB</button>
+          <button class="hud-map-btn" id="hud-cc-btn" aria-label="Toggle Audio Captions">CC</button>
           <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
           <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
             <span></span><span></span>
@@ -334,6 +348,9 @@ export class FpsHud {
 
         <!-- Diegetic World Interact Prompt -->
         <div class="hud-interact" hidden></div>
+
+        <!-- Accessible Audio Captions Tray -->
+        <div class="hud-captions" aria-live="polite" hidden></div>
 
         <!-- Active CoD Zombies Power-Up Countdown Pills (Bottom-Center) -->
         <div class="hud-powerups-row"></div>
@@ -635,6 +652,10 @@ export class FpsHud {
     this.mapBtn.classList.toggle('active', this.minimapVisible);
     this.colorblindMode = loadColorblindMode(window.localStorage);
     this.applyColorblindMode(this.colorblindMode);
+    this.ccBtn = this.root.querySelector('#hud-cc-btn')!;
+    this.captionsEl = this.root.querySelector('.hud-captions')!;
+    this.captionsEnabled = loadAudioCaptionsEnabled(window.localStorage);
+    this.syncAudioCaptionsUi();
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -673,6 +694,7 @@ export class FpsHud {
     this.root.querySelector('#hud-pause-btn')!.addEventListener('click', () => this.callbacks.onPause());
     this.mapBtn.addEventListener('click', () => this.toggleMinimap());
     this.cbBtn.addEventListener('click', () => this.cycleColorblindMode());
+    this.ccBtn.addEventListener('click', () => this.toggleAudioCaptions());
     this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
@@ -1248,6 +1270,13 @@ export class FpsHud {
       this.medalTimer -= dt;
       if (this.medalTimer <= 0) this.medalWrap.hidden = true;
     }
+    if (this.captionsEnabled && this.activeCaptions.length > 0) {
+      const pruned = pruneExpiredCaptions(this.activeCaptions, performance.now());
+      if (pruned.length !== this.activeCaptions.length) {
+        this.activeCaptions = pruned;
+        this.renderCaptions();
+      }
+    }
 
     // 1. CoD Zombies Round Tally (only rebuild DOM when round/text changes)
     if (snap.round !== this.lastRoundRendered) {
@@ -1521,6 +1550,50 @@ export class FpsHud {
     this.cbBtn.textContent = mode === 'default' ? 'CB' : `CB: ${p.label.slice(0, 4)}`;
     this.cbBtn.title = `Palette: ${p.label}`;
     this.cbBtn.classList.toggle('active', mode !== 'default');
+  }
+
+  public toggleAudioCaptions(): void {
+    this.captionsEnabled = !this.captionsEnabled;
+    saveAudioCaptionsEnabled(this.captionsEnabled, window.localStorage);
+    if (!this.captionsEnabled) {
+      this.activeCaptions = [];
+    }
+    this.syncAudioCaptionsUi();
+  }
+
+  public pushAudioCue(kind: AudioCueKind, customText?: string): void {
+    if (!this.captionsEnabled) return;
+    this.activeCaptions = pushAudioCaption(
+      this.activeCaptions,
+      kind,
+      performance.now(),
+      this.captionSeq++,
+      customText,
+    );
+    this.renderCaptions();
+  }
+
+  private syncAudioCaptionsUi(): void {
+    this.ccBtn.textContent = this.captionsEnabled ? 'CC: ON' : 'CC';
+    this.ccBtn.title = this.captionsEnabled ? 'Audio Captions: ON' : 'Audio Captions: OFF';
+    this.ccBtn.classList.toggle('active', this.captionsEnabled);
+    this.renderCaptions();
+  }
+
+  private renderCaptions(): void {
+    if (!this.captionsEnabled || this.activeCaptions.length === 0) {
+      this.captionsEl.hidden = true;
+      this.captionsEl.replaceChildren();
+      return;
+    }
+    this.captionsEl.hidden = false;
+    const nodes = this.activeCaptions.map((c) => {
+      const row = document.createElement('div');
+      row.className = `hud-caption prio-${c.priority}`;
+      row.textContent = c.text;
+      return row;
+    });
+    this.captionsEl.replaceChildren(...nodes);
   }
 
   private renderMinimap(mm: NonNullable<HudSnapshot['minimap']>): void {
@@ -1833,6 +1906,20 @@ const HUD_CSS = `
   font-size: 9px; font-weight: 950; letter-spacing: 0.9px;
   box-shadow: 0 0 10px color-mix(in srgb, var(--pcol, #7fffd4) 50%, transparent);
 }
+.hud-captions {
+  position: fixed; bottom: calc(var(--safe-b) + 54px); left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  max-width: min(420px, 84vw); pointer-events: none; z-index: 21;
+}
+.hud-captions[hidden] { display: none; }
+.hud-caption {
+  padding: 4px 12px; border-radius: 7px;
+  background: rgba(6, 16, 22, 0.88); border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #f8fafc; font-size: 11px; font-weight: 800; letter-spacing: 0.6px;
+  text-shadow: 0 1px 4px #000; text-align: center;
+}
+.hud-caption.prio-high { border-color: #facc15; color: #fef08a; }
+.hud-caption.prio-critical { border-color: #f43f5e; color: #fecdd3; background: rgba(45, 10, 18, 0.92); }
 .hud-powerups-row {
   position: fixed; bottom: calc(var(--safe-b) + 12px); left: 50%; transform: translateX(-50%);
   display: flex; gap: 8px; pointer-events: none;
