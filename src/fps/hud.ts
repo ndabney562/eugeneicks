@@ -47,6 +47,14 @@ import {
   saveHudTextScale,
   type HudTextScale,
 } from './accessibilityHudScale';
+import {
+  getReticleColorHex,
+  getReticleColorLabel,
+  loadReticleColorPreset,
+  nextReticleColorPreset,
+  saveReticleColorPreset,
+  type ReticleColorPreset,
+} from './accessibilityReticleColor';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -234,6 +242,9 @@ export class FpsHud {
   private hudTextScale: HudTextScale = 'normal';
   private readonly hcBtn: HTMLButtonElement;
   private highContrastReticle = false;
+  private readonly retBtn: HTMLButtonElement;
+  private reticleColor: ReticleColorPreset = 'mint';
+  private readonly hudSfxBtn: HTMLButtonElement;
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
@@ -328,6 +339,8 @@ export class FpsHud {
           <button class="hud-map-btn" id="hud-rm-btn" aria-label="Toggle Reduced Motion">RM</button>
           <button class="hud-map-btn" id="hud-scale-btn" aria-label="Cycle HUD Text Scale">AA</button>
           <button class="hud-map-btn" id="hud-hc-btn" aria-label="Toggle High-Contrast Reticle">HC</button>
+          <button class="hud-map-btn" id="hud-ret-btn" aria-label="Cycle Reticle Color">RET</button>
+          <button class="hud-map-btn" id="hud-sfx-btn" aria-label="Toggle Mute SFX">SFX</button>
           <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
           <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
             <span></span><span></span>
@@ -692,6 +705,10 @@ export class FpsHud {
     this.hcBtn = this.root.querySelector('#hud-hc-btn')!;
     this.highContrastReticle = loadHighContrastReticle(window.localStorage);
     this.syncHighContrastReticleUi();
+    this.retBtn = this.root.querySelector('#hud-ret-btn')!;
+    this.reticleColor = loadReticleColorPreset(window.localStorage);
+    this.syncReticleColorUi();
+    this.hudSfxBtn = this.root.querySelector('#hud-sfx-btn')!;
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -734,6 +751,7 @@ export class FpsHud {
     this.rmBtn.addEventListener('click', () => this.toggleReducedMotion());
     this.scaleBtn.addEventListener('click', () => this.cycleHudTextScale());
     this.hcBtn.addEventListener('click', () => this.toggleHighContrastReticle());
+    this.retBtn.addEventListener('click', () => this.cycleReticleColor());
     this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
@@ -815,6 +833,7 @@ export class FpsHud {
     this.root.querySelector('#title-mute-btn')!.addEventListener('click', toggleMute);
     this.root.querySelector('#set-sfx-btn')!.addEventListener('click', toggleMute);
     this.root.querySelector('#pause-sfx-btn')!.addEventListener('click', toggleMute);
+    this.hudSfxBtn.addEventListener('click', toggleMute);
 
     const toggleQual = () => {
       this.ultraQuality = !this.ultraQuality;
@@ -986,6 +1005,9 @@ export class FpsHud {
     this.root.querySelector('#title-mute-btn')!.textContent = this.muted ? 'SFX OFF' : 'SFX ON';
     this.root.querySelector('#set-sfx-btn')!.textContent = sfxText;
     this.root.querySelector('#pause-sfx-btn')!.textContent = sfxText;
+    this.hudSfxBtn.textContent = this.muted ? 'MUTE' : 'SFX';
+    this.hudSfxBtn.title = this.muted ? 'SFX Muted (click to unmute)' : 'SFX On (click to mute)';
+    this.hudSfxBtn.classList.toggle('active', this.muted);
 
     const qText = this.ultraQuality ? 'GRAPHICS: ULTRA' : 'GRAPHICS: HIGH 60FPS';
     this.root.querySelector('#set-qual-btn')!.textContent = qText;
@@ -1673,6 +1695,24 @@ export class FpsHud {
     this.hcBtn.classList.toggle('active', this.highContrastReticle);
     this.root.classList.toggle('high-contrast-reticle', this.highContrastReticle);
     this.crosshair.classList.toggle('high-contrast', this.highContrastReticle);
+  }
+
+  public getReticleColor(): ReticleColorPreset {
+    return this.reticleColor;
+  }
+
+  public cycleReticleColor(): void {
+    this.reticleColor = nextReticleColorPreset(this.reticleColor);
+    saveReticleColorPreset(this.reticleColor, window.localStorage);
+    this.syncReticleColorUi();
+  }
+
+  private syncReticleColorUi(): void {
+    const hex = getReticleColorHex(this.reticleColor);
+    this.retBtn.textContent = getReticleColorLabel(this.reticleColor);
+    this.retBtn.title = `Reticle Color: ${this.reticleColor}`;
+    this.retBtn.classList.toggle('active', this.reticleColor !== 'mint');
+    this.crosshair.style.setProperty('--cb-reticle', hex);
   }
 
   private renderCaptions(): void {
