@@ -36,6 +36,14 @@ export interface HudSnapshot {
   activeIndex: number;
   isReloading: boolean;
   reloadProgress: number;
+  activeReload?: {
+    progress: number;
+    windowStart: number;
+    windowEnd: number;
+    inWindow: boolean;
+    attempted: boolean;
+    spilled: boolean;
+  } | null;
   purgeCharge: number; // 0..1
   interactPrompt: { label: string; cost: number; canAfford: boolean } | null;
   boss: { name: string; hp: number; maxHp: number } | null;
@@ -137,6 +145,10 @@ export class FpsHud {
   private readonly bottleFillEl: HTMLDivElement;
   private readonly weaponSlotsEl: HTMLDivElement;
   private readonly reloadHintEl: HTMLDivElement;
+  private readonly activeReloadWrap: HTMLDivElement;
+  private readonly activeReloadSweetEl: HTMLDivElement;
+  private readonly activeReloadNeedleEl: HTMLDivElement;
+  private readonly touchReloadBtn: HTMLButtonElement | null;
 
   private readonly interactEl: HTMLDivElement;
   private readonly bannerEl: HTMLDivElement;
@@ -340,6 +352,12 @@ export class FpsHud {
 
         <!-- Bottom-Right: CoD Weapon + Liquid Meter -->
         <div class="hud-bottom-right">
+          <div class="hud-active-reload" hidden>
+            <div class="ar-track">
+              <div class="ar-sweet"></div>
+              <div class="ar-needle"></div>
+            </div>
+          </div>
           <div class="hud-reload-hint" hidden>[R] REFILL</div>
           <div class="hud-weapon-meta">
             <span class="hud-tier-pill" data-tier="0">GENERIC</span>
@@ -534,6 +552,10 @@ export class FpsHud {
     this.bottleFillEl = this.root.querySelector('.hud-bottle-fill')!;
     this.weaponSlotsEl = this.root.querySelector('.hud-slots')!;
     this.reloadHintEl = this.root.querySelector('.hud-reload-hint')!;
+    this.activeReloadWrap = this.root.querySelector('.hud-active-reload')!;
+    this.activeReloadSweetEl = this.root.querySelector('.ar-sweet')!;
+    this.activeReloadNeedleEl = this.root.querySelector('.ar-needle')!;
+    this.touchReloadBtn = this.root.querySelector('.tc-reload');
 
     this.interactEl = this.root.querySelector('.hud-interact')!;
     this.bannerWrap = this.root.querySelector('.hud-banner-wrap')!;
@@ -1308,13 +1330,39 @@ export class FpsHud {
           ? 'linear-gradient(180deg,#f87171,#dc2626)'
           : 'linear-gradient(180deg,#7fffd4,#0ea5e9)';
 
+      const ar = snap.activeReload ?? null;
       if (snap.isReloading) {
         this.reloadHintEl.hidden = false;
-        this.reloadHintEl.textContent = `REFILLING ${Math.round(snap.reloadProgress * 100)}%`;
+        if (ar) {
+          this.activeReloadWrap.hidden = false;
+          this.activeReloadSweetEl.style.left = `${ar.windowStart * 100}%`;
+          this.activeReloadSweetEl.style.width = `${(ar.windowEnd - ar.windowStart) * 100}%`;
+          this.activeReloadNeedleEl.style.left = `${Math.max(0, Math.min(100, ar.progress * 100))}%`;
+          this.activeReloadWrap.classList.toggle('in-window', ar.inWindow);
+          this.activeReloadWrap.classList.toggle('spilled', ar.spilled);
+          this.activeReloadWrap.classList.toggle('attempted', ar.attempted);
+          this.touchReloadBtn?.classList.toggle('sweet', ar.inWindow);
+          const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+          if (ar.spilled) {
+            this.reloadHintEl.textContent = 'SPILLED! REFILLING...';
+          } else if (ar.inWindow) {
+            this.reloadHintEl.textContent = isTouch ? 'TAP REFILL — PERFECT POUR!' : 'PRESS [R] — PERFECT POUR!';
+          } else {
+            this.reloadHintEl.textContent = `REFILLING ${Math.round(snap.reloadProgress * 100)}%`;
+          }
+        } else {
+          this.activeReloadWrap.hidden = true;
+          this.touchReloadBtn?.classList.remove('sweet');
+          this.reloadHintEl.textContent = `REFILLING ${Math.round(snap.reloadProgress * 100)}%`;
+        }
       } else if (!def.rechargePerSecond && active.mag <= active.maxMag * 0.25 && active.reserve > 0) {
+        this.activeReloadWrap.hidden = true;
+        this.touchReloadBtn?.classList.remove('sweet');
         this.reloadHintEl.hidden = false;
         this.reloadHintEl.textContent = '[R] REFILL BOTTLE';
       } else {
+        this.activeReloadWrap.hidden = true;
+        this.touchReloadBtn?.classList.remove('sweet');
         this.reloadHintEl.hidden = true;
       }
 
@@ -1829,6 +1877,31 @@ const HUD_CSS = `
 .hud-reload-hint {
   font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: #fde047;
   text-shadow: 0 2px 6px #000;
+}
+.hud-active-reload {
+  width: 170px; padding: 4px 6px; border-radius: 6px;
+  background: rgba(7, 13, 24, 0.82); border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.hud-active-reload[hidden] { display: none; }
+.hud-active-reload.in-window { border-color: #2dd4bf; box-shadow: 0 0 14px rgba(45, 212, 191, 0.55); }
+.hud-active-reload.spilled { border-color: #ef4444; box-shadow: 0 0 12px rgba(239, 68, 68, 0.5); }
+.ar-track {
+  position: relative; height: 8px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14); overflow: hidden;
+}
+.ar-sweet {
+  position: absolute; top: 0; bottom: 0;
+  background: rgba(45, 212, 191, 0.52); border-left: 1px solid #5eead4; border-right: 1px solid #5eead4;
+}
+.hud-active-reload.in-window .ar-sweet { background: rgba(45, 212, 191, 0.9); }
+.hud-active-reload.spilled .ar-sweet { background: rgba(239, 68, 68, 0.45); border-color: #f87171; }
+.ar-needle {
+  position: absolute; top: -1px; bottom: -1px; width: 3px; margin-left: -1.5px;
+  background: #fef08a; box-shadow: 0 0 6px #fef08a;
+}
+.tc-reload.sweet {
+  border-color: #2dd4bf !important; box-shadow: 0 0 14px rgba(45, 212, 191, 0.75) !important;
 }
 .hud-weapon-meta { display: flex; align-items: center; gap: 7px; }
 .hud-tier-pill {
