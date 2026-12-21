@@ -64,6 +64,10 @@ import {
   exportAccessibilityProfile,
   importAccessibilityProfile,
 } from './accessibilityProfile';
+import {
+  applyAccessibilityPreset,
+  type AccessibilityPresetId,
+} from './accessibilityPresets';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -529,6 +533,11 @@ export class FpsHud {
             <button class="p-row" id="set-sens-up">AIM SENS: 1.0×</button>
           </div>
           <button class="p-row" id="set-sens-down">LOWER AIM SENSITIVITY −</button>
+          <div class="p-split">
+            <button class="p-row" id="set-preset-lowvision">LOW-VISION</button>
+            <button class="p-row" id="set-preset-motionsafe">MOTION-SAFE</button>
+            <button class="p-row" id="set-preset-captions">CAPTIONS</button>
+          </div>
           <div class="p-row" id="set-a11y-summary" style="font-size:11px;opacity:0.85;cursor:default;">A11Y (0 active)</div>
           <button class="p-row" id="set-a11y-export-btn">COPY A11Y PROFILE JSON</button>
           <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
@@ -726,6 +735,9 @@ export class FpsHud {
     this.a11yResetBtn = this.root.querySelector('#hud-a11y-reset-btn')!;
     this.a11ySummaryEl = this.root.querySelector('#set-a11y-summary')!;
     this.syncAccessibilitySummaryUi();
+    this.root.querySelector('#set-preset-lowvision')?.addEventListener('click', () => this.applyPreset('lowVision'));
+    this.root.querySelector('#set-preset-motionsafe')?.addEventListener('click', () => this.applyPreset('motionSafe'));
+    this.root.querySelector('#set-preset-captions')?.addEventListener('click', () => this.applyPreset('silentCaptioned'));
     const exportBtn = this.root.querySelector('#set-a11y-export-btn') as HTMLButtonElement | null;
     exportBtn?.addEventListener('click', () => {
       const json = this.exportAccessibilityProfileJson();
@@ -1811,6 +1823,23 @@ export class FpsHud {
     this.syncReticleColorUi();
     this.syncAccessibilitySummaryUi();
     return true;
+  }
+
+  public applyPreset(presetId: AccessibilityPresetId): void {
+    const settings = applyAccessibilityPreset(presetId, window.localStorage);
+    this.colorblindMode = settings.colorblindMode;
+    this.applyColorblindMode(this.colorblindMode);
+    this.captionsEnabled = settings.audioCaptions;
+    this.syncAudioCaptionsUi();
+    this.reducedMotion = settings.reducedMotion;
+    this.syncReducedMotionUi();
+    this.hudTextScale = settings.hudTextScale;
+    this.syncHudTextScaleUi();
+    this.highContrastReticle = settings.highContrastReticle;
+    this.syncHighContrastReticleUi();
+    this.reticleColor = settings.reticleColor;
+    this.syncReticleColorUi();
+    this.syncAccessibilitySummaryUi();
   }
 
   private renderCaptions(): void {
