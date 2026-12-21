@@ -66,6 +66,7 @@ import {
 } from './accessibilityProfile';
 import {
   applyAccessibilityPreset,
+  detectActiveAccessibilityPreset,
   type AccessibilityPresetId,
 } from './accessibilityPresets';
 import { resolveAccessibilityHotkey } from './accessibilityHotkeys';
@@ -535,9 +536,9 @@ export class FpsHud {
           </div>
           <button class="p-row" id="set-sens-down">LOWER AIM SENSITIVITY −</button>
           <div class="p-split">
-            <button class="p-row" id="set-preset-lowvision">LOW-VISION</button>
-            <button class="p-row" id="set-preset-motionsafe">MOTION-SAFE</button>
-            <button class="p-row" id="set-preset-captions">CAPTIONS</button>
+            <button class="p-row" id="set-preset-lowvision">LOW-VISION (Alt+1)</button>
+            <button class="p-row" id="set-preset-motionsafe">MOTION-SAFE (Alt+2)</button>
+            <button class="p-row" id="set-preset-captions">CAPTIONS (Alt+3)</button>
           </div>
           <div class="p-row" id="set-a11y-summary" style="font-size:11px;opacity:0.85;cursor:default;">A11Y (0 active)</div>
           <button class="p-row" id="set-a11y-export-btn">COPY A11Y PROFILE JSON</button>
@@ -1803,6 +1804,17 @@ export class FpsHud {
   private syncAccessibilitySummaryUi(): void {
     if (!this.a11ySummaryEl) return;
     this.a11ySummaryEl.textContent = this.getAccessibilitySummary();
+    const activePreset = detectActiveAccessibilityPreset({
+      colorblindMode: this.colorblindMode,
+      audioCaptions: this.captionsEnabled,
+      reducedMotion: this.reducedMotion,
+      hudTextScale: this.hudTextScale,
+      highContrastReticle: this.highContrastReticle,
+      reticleColor: this.reticleColor,
+    });
+    this.root.querySelector('#set-preset-lowvision')?.classList.toggle('active', activePreset === 'lowVision');
+    this.root.querySelector('#set-preset-motionsafe')?.classList.toggle('active', activePreset === 'motionSafe');
+    this.root.querySelector('#set-preset-captions')?.classList.toggle('active', activePreset === 'silentCaptioned');
   }
 
   public exportAccessibilityProfileJson(): string {
