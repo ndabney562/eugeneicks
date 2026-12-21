@@ -59,6 +59,7 @@ import {
   isQuickMuteShortcut,
   resetAllAccessibilityPreferences,
 } from './accessibilityReset';
+import { formatAccessibilitySummary } from './accessibilitySummary';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -250,6 +251,7 @@ export class FpsHud {
   private reticleColor: ReticleColorPreset = 'mint';
   private readonly hudSfxBtn: HTMLButtonElement;
   private readonly a11yResetBtn: HTMLButtonElement;
+  private readonly a11ySummaryEl: HTMLDivElement;
   private minimapVisible = window.innerHeight > 460;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
@@ -523,6 +525,7 @@ export class FpsHud {
             <button class="p-row" id="set-sens-up">AIM SENS: 1.0×</button>
           </div>
           <button class="p-row" id="set-sens-down">LOWER AIM SENSITIVITY −</button>
+          <div class="p-row" id="set-a11y-summary" style="font-size:11px;opacity:0.85;cursor:default;">A11Y (0 active)</div>
           <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
         </div>
       </div>
@@ -716,6 +719,8 @@ export class FpsHud {
     this.syncReticleColorUi();
     this.hudSfxBtn = this.root.querySelector('#hud-sfx-btn')!;
     this.a11yResetBtn = this.root.querySelector('#hud-a11y-reset-btn')!;
+    this.a11ySummaryEl = this.root.querySelector('#set-a11y-summary')!;
+    this.syncAccessibilitySummaryUi();
 
     this.goRecordBadgeEl = this.root.querySelector('.go-record-badge')!;
     this.goTitleEl = this.root.querySelector('.go-title')!;
@@ -1743,6 +1748,23 @@ export class FpsHud {
     this.syncHighContrastReticleUi();
     this.reticleColor = defs.reticleColor;
     this.syncReticleColorUi();
+    this.syncAccessibilitySummaryUi();
+  }
+
+  public getAccessibilitySummary(): string {
+    return formatAccessibilitySummary({
+      colorblindMode: this.colorblindMode,
+      audioCaptions: this.captionsEnabled,
+      reducedMotion: this.reducedMotion,
+      hudTextScale: this.hudTextScale,
+      highContrastReticle: this.highContrastReticle,
+      reticleColor: this.reticleColor,
+    });
+  }
+
+  private syncAccessibilitySummaryUi(): void {
+    if (!this.a11ySummaryEl) return;
+    this.a11ySummaryEl.textContent = this.getAccessibilitySummary();
   }
 
   private renderCaptions(): void {
