@@ -98,3 +98,28 @@ export function importAccessibilityProfile(
   }
   return { ok: true, profile };
 }
+
+export interface AccessibilityImportFeedback {
+  ok: boolean;
+  message: string;
+}
+
+export function formatAccessibilityImportFeedback(
+  rawInput: string,
+  result?: AccessibilityImportResult | null,
+): AccessibilityImportFeedback {
+  if (!rawInput || rawInput.trim().length === 0) {
+    return { ok: false, message: 'Paste an A11Y profile JSON first.' };
+  }
+  if (!result || !result.ok) {
+    if (result?.error === 'invalid_json') {
+      return { ok: false, message: 'Invalid JSON syntax — check pasted profile.' };
+    }
+    if (result?.error === 'invalid_payload') {
+      return { ok: false, message: 'Invalid profile object — expected JSON key/value map.' };
+    }
+    return { ok: false, message: 'Could not import accessibility profile.' };
+  }
+  return { ok: true, message: 'A11Y profile imported ✓' };
+}
+
