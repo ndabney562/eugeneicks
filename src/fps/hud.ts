@@ -68,6 +68,7 @@ import {
   applyAccessibilityPreset,
   type AccessibilityPresetId,
 } from './accessibilityPresets';
+import { resolveAccessibilityHotkey } from './accessibilityHotkeys';
 
 export interface CompassBlip {
   /** Angle relative to player facing in radians (-PI..PI, 0 = straight ahead). */
@@ -879,6 +880,15 @@ export class FpsHud {
       if (isQuickMuteShortcut(e)) {
         e.preventDefault();
         toggleMute();
+        return;
+      }
+      const a11yAction = resolveAccessibilityHotkey(e);
+      if (a11yAction === 'reset') {
+        e.preventDefault();
+        this.resetAccessibilityPreferences();
+      } else if (a11yAction) {
+        e.preventDefault();
+        this.applyPreset(a11yAction);
       }
     });
 
