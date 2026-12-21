@@ -1740,6 +1740,7 @@ export class FpsHud {
     this.ccBtn.textContent = this.captionsEnabled ? 'CC: ON' : 'CC';
     this.ccBtn.title = this.captionsEnabled ? 'Audio Captions: ON' : 'Audio Captions: OFF';
     this.ccBtn.classList.toggle('active', this.captionsEnabled);
+    this.ccBtn.setAttribute('aria-pressed', String(this.captionsEnabled));
     this.renderCaptions();
   }
 
@@ -1757,6 +1758,7 @@ export class FpsHud {
     this.rmBtn.textContent = this.reducedMotion ? 'RM: ON' : 'RM';
     this.rmBtn.title = this.reducedMotion ? 'Reduced Motion: ON' : 'Reduced Motion: OFF';
     this.rmBtn.classList.toggle('active', this.reducedMotion);
+    this.rmBtn.setAttribute('aria-pressed', String(this.reducedMotion));
     this.root.classList.toggle('reduced-motion', this.reducedMotion);
   }
 
@@ -1775,6 +1777,7 @@ export class FpsHud {
     this.scaleBtn.textContent = getHudTextScaleLabel(this.hudTextScale);
     this.scaleBtn.title = `HUD Text Scale: ${Math.round(factor * 100)}%`;
     this.scaleBtn.classList.toggle('active', this.hudTextScale !== 'normal');
+    this.scaleBtn.setAttribute('aria-pressed', String(this.hudTextScale !== 'normal'));
     this.root.style.setProperty('--hud-scale', String(factor));
     this.root.dataset.hudScale = this.hudTextScale;
   }
@@ -1793,6 +1796,7 @@ export class FpsHud {
     this.hcBtn.textContent = this.highContrastReticle ? 'HC: ON' : 'HC';
     this.hcBtn.title = this.highContrastReticle ? 'High-Contrast Reticle: ON' : 'High-Contrast Reticle: OFF';
     this.hcBtn.classList.toggle('active', this.highContrastReticle);
+    this.hcBtn.setAttribute('aria-pressed', String(this.highContrastReticle));
     this.root.classList.toggle('high-contrast-reticle', this.highContrastReticle);
     this.crosshair.classList.toggle('high-contrast', this.highContrastReticle);
   }
@@ -1812,6 +1816,7 @@ export class FpsHud {
     this.retBtn.textContent = getReticleColorLabel(this.reticleColor);
     this.retBtn.title = `Reticle Color: ${this.reticleColor}`;
     this.retBtn.classList.toggle('active', this.reticleColor !== 'mint');
+    this.retBtn.setAttribute('aria-pressed', String(this.reticleColor !== 'mint'));
     this.crosshair.style.setProperty('--cb-reticle', hex);
   }
 
