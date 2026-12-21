@@ -56,6 +56,7 @@ import {
   type ReticleColorPreset,
 } from './accessibilityReticleColor';
 import {
+  formatAccessibilityResetFeedback,
   isQuickMuteShortcut,
   resetAllAccessibilityPreferences,
 } from './accessibilityReset';
@@ -548,6 +549,7 @@ export class FpsHud {
             <button class="p-row" id="set-a11y-import-btn">IMPORT A11Y JSON</button>
           </div>
           <div class="p-row" id="set-a11y-import-status" aria-live="polite" style="font-size:11px;opacity:0.85;cursor:default;display:none;"></div>
+          <button class="p-row" id="set-a11y-reset-btn">RESET A11Y TO DEFAULTS</button>
           <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
         </div>
       </div>
@@ -780,6 +782,15 @@ export class FpsHud {
       if (ev.key === 'Enter') {
         ev.preventDefault();
         handleProfileImport();
+      }
+    });
+    const setResetBtn = this.root.querySelector('#set-a11y-reset-btn') as HTMLButtonElement | null;
+    setResetBtn?.addEventListener('click', () => {
+      this.resetAccessibilityPreferences();
+      if (importStatus) {
+        importStatus.textContent = formatAccessibilityResetFeedback();
+        importStatus.style.display = 'block';
+        importStatus.style.color = '#8ef5b1';
       }
     });
 
