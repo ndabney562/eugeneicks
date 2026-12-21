@@ -70,6 +70,15 @@ import {
 import { projectWaypointToScreen, separateOverlappingWaypoints, type ProjectedWaypoint, type WaypointKind } from './waypoints';
 import { AMMO_MOD_COST, AMMO_MODS, nextAmmoMod, shouldProcShockChain, type AmmoModId } from './ammoMods';
 import { getSpentShellSpec } from './tacticalFx';
+import {
+  evaluateActiveReloadTap,
+  FRESH_BOTTLE_DURATION_SEC,
+  getFreshBottleDamageMult,
+  isInPerfectPourWindow,
+  PERFECT_POUR_WINDOW_END,
+  PERFECT_POUR_WINDOW_START,
+  SPILLED_PENALTY_SEC,
+} from './activeReload';
 
 const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
 
@@ -248,6 +257,9 @@ export class FpsGame {
   private isReloading = false;
   private reloadElapsed = 0;
   private reloadDuration = 1.1;
+  private reloadAttempted = false;
+  private reloadSpilled = false;
+  private freshBottleTimer = 0;
   private isFiring = false;
   private isAds = false;
   private purgeCharge = 1.0;
@@ -613,6 +625,9 @@ export class FpsGame {
     this.damageAngleRad = null;
     this.mucusFlash = 0;
     this.isReloading = false;
+    this.reloadAttempted = false;
+    this.reloadSpilled = false;
+    this.freshBottleTimer = 0;
     this.isFiring = false;
     this.isAds = false;
     this.touchCrouching = false;
@@ -1059,23 +1074,62 @@ export class FpsGame {
     this.activeWeaponIdx = idx;
     this.isReloading = false;
     this.reloadElapsed = 0;
+    this.reloadAttempted = false;
+    this.reloadSpilled = false;
     this.syncViewModel();
   }
 
   private startReload(): void {
     const w = this.weapons[this.activeWeaponIdx];
-    if (!w || this.isReloading) return;
+    if (!w) return;
+    if (this.isReloading) {
+      this.tryActiveReload();
+      return;
+    }
     const def = getEffectiveEquipment(w.id, w.tier);
     if (def.rechargePerSecond) return;
     if (w.mag >= w.maxMag || w.reserve <= 0) return;
 
     this.isReloading = true;
     this.reloadElapsed = 0;
+    this.reloadAttempted = false;
+    this.reloadSpilled = false;
     const palRefillMult = this.palId === 'kaya' ? 0.8 : 1.0;
     const perkRefillMult = this.ownedPerks.has('speedScrub') ? 0.5 : 1.0;
     this.reloadDuration = Math.max(0.32, (def.refillMs / 1000) * palRefillMult * perkRefillMult);
     fpsAudio.playReload();
     fpsHaptics.light();
+  }
+
+  private tryActiveReload(): void {
+    const w = this.weapons[this.activeWeaponIdx];
+    if (!w || !this.isReloading) return;
+    const progress = this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0;
+    const outcome = evaluateActiveReloadTap(progress, this.reloadAttempted);
+    if (outcome === 'ignored') return;
+    this.reloadAttempted = true;
+    if (outcome === 'perfect') {
+      const needed = w.maxMag - w.mag;
+      const taken = Math.min(needed, w.reserve);
+      w.mag += taken;
+      w.reserve -= taken;
+      this.isReloading = false;
+      this.reloadElapsed = 0;
+      this.reloadSpilled = false;
+      this.freshBottleTimer = FRESH_BOTTLE_DURATION_SEC;
+      fpsAudio.playPowerUp(false);
+      fpsHaptics.success();
+      this.fovPunch = Math.min(4.0, this.fovPunch + 1.4);
+      this.hud.showMedal('PERFECT POUR!', 'FRESH BOTTLE +25% DMG (5s)', 'mint');
+      this.hud.pushFeed('PERFECT POUR! FRESH BOTTLE +25% DMG', 'mint');
+    } else {
+      this.reloadSpilled = true;
+      this.reloadDuration += SPILLED_PENALTY_SEC;
+      this.cameraShake = Math.max(this.cameraShake, 0.08);
+      fpsAudio.playReload();
+      fpsHaptics.light();
+      this.hud.pushFeed('SPILLED! REFILL DELAYED', 'crimson');
+    }
   }
 
   private isDailyShift(id: DailyShiftId): boolean {
@@ -1550,7 +1604,8 @@ export class FpsGame {
     const doubleDose = this.ownedPerks.has('doubleDose') ? 1.35 : 1.0;
     const armoryDmg = this.ownedArmory.has('pressurizedNozzle') ? 1.2 : 1.0;
     const statCrit = isCrit && this.ownedPerks.has('statShot') ? 1.3 : 1.0;
-    return palBoss * doubleDose * armoryDmg * statCrit;
+    const freshBottle = getFreshBottleDamageMult(this.freshBottleTimer);
+    return palBoss * doubleDose * armoryDmg * statCrit * freshBottle;
   }
 
   private fireActiveWeapon(): void {
@@ -2145,6 +2200,8 @@ export class FpsGame {
         w.reserve = w.maxReserve;
       }
       this.isReloading = false;
+      this.reloadAttempted = false;
+      this.reloadSpilled = false;
     } else if (kind === 'instaKill') {
       this.instaKillTimer = meta.durationSec;
     } else if (kind === 'doubleCopays') {
@@ -2447,6 +2504,7 @@ export class FpsGame {
 
     this.instaKillTimer = Math.max(0, this.instaKillTimer - dt);
     this.doubleCopaysTimer = Math.max(0, this.doubleCopaysTimer - dt);
+    this.freshBottleTimer = Math.max(0, this.freshBottleTimer - dt);
     this.adsSnapTimer = Math.max(0, this.adsSnapTimer - dt);
     const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     this.applyAimAssist(dt, isTouchDevice);
@@ -2538,6 +2596,8 @@ export class FpsGame {
           activeW.mag += taken;
           activeW.reserve -= taken;
           this.isReloading = false;
+          this.reloadAttempted = false;
+          this.reloadSpilled = false;
         }
       }
     }
@@ -2725,6 +2785,9 @@ export class FpsGame {
     if (this.scribeDrone) {
       activePowerups.push({ label: 'AI SCRIBE', remainingSec: this.scribeDrone.timer, color: '#2dd4bf' });
     }
+    if (this.freshBottleTimer > 0) {
+      activePowerups.push({ label: 'FRESH BOTTLE +25%', remainingSec: this.freshBottleTimer, color: '#2dd4bf' });
+    }
 
     this.hud.update(dt, {
       hp: this.hp,
@@ -2737,7 +2800,17 @@ export class FpsGame {
       weapons: this.weapons,
       activeIndex: this.activeWeaponIdx,
       isReloading: this.isReloading,
-      reloadProgress: this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0,
+      reloadProgress: reloadProg,
+      activeReload: this.isReloading
+        ? {
+            progress: reloadProg,
+            windowStart: PERFECT_POUR_WINDOW_START,
+            windowEnd: PERFECT_POUR_WINDOW_END,
+            inWindow: isInPerfectPourWindow(reloadProg, this.reloadAttempted),
+            attempted: this.reloadAttempted,
+            spilled: this.reloadSpilled,
+          }
+        : null,
       purgeCharge: this.purgeCharge,
       interactPrompt,
       boss: activeBoss ? { name: activeBoss.def.bossTitle ?? activeBoss.def.name, hp: activeBoss.hp, maxHp: activeBoss.maxHp } : null,
