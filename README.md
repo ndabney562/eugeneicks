@@ -8,12 +8,12 @@
 
 <br/>
 
-<p><a href="https://ndabney562.github.io/eugeneicks/"><b>Play Live</b></a> · <code>TypeScript · Phaser 3.90 · SwiftUI · Game Center</code> · <a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
+<p><a href="https://ndabney562.github.io/eugeneicks/"><b>Play Live</b></a> · <code>TypeScript · three.js · SwiftUI · Game Center</code> · <a href="#connected-projects">Connected Projects</a> · <a href="https://github.com/ndabney562">← Noah Dabney</a></p>
 
 </div>
 
 > [!TIP]
-> **TL;DR:** A comedic urgent-care wave-survival game built with TypeScript and Phaser 3.90—playable in your browser or offline on iPhone/iPad with Game Center.
+> **TL;DR:** A funny first-person 3D game about surviving waves of germs in an urgent-care clinic. The original 2D version is still inside as 2D Classic. Playable in your browser or offline on iPhone/iPad with Game Center.
 
 <br/>
 
@@ -22,15 +22,19 @@ It ships two ways from this one repo:
 - **iPhone app (`ios/`):** a SwiftUI shell with the game bundled inside. It works offline and adds haptics, a native Settings sheet, and Game Center.
 - **Web:** hosted at [ndabney562.github.io/eugeneicks](https://ndabney562.github.io/eugeneicks/).
 
-| Title Screen | Waiting Room Wave | Boss: Crystal the Practice Manager |
-|---|---|---|
-| <img src="docs/screenshots/title-hero.jpg" width="280" alt="EUGENEICKS title screen"> | <img src="docs/screenshots/spray-wave.jpg" width="280" alt="Spraying germ waves in the waiting room"> | <img src="docs/screenshots/boss-crystal.jpg" width="280" alt="Boss encounter with Crystal the Practice Manager"> |
+<a href="https://ndabney562.github.io/eugeneicks/"><img src="https://raw.githubusercontent.com/ndabney562/ndabney562/main/assets/projects/eugeneicks.jpg" width="100%" alt="First-person view of a clinic lobby, holding a blue sprayer"></a>
 
 ## In plain English
 
-A comedy action game: survive waves of chaos at an urgent-care clinic. Play it in your browser from the link above.
+You run an urgent-care clinic and spray your way through waves of germs, seen through your own eyes in 3D. Click the picture above to play in your browser. Nothing to install.
 
-## Features
+## 2D Classic
+
+The game started in 2D, and that version is one click away on the title screen.
+
+| Title Screen | Waiting Room Wave | Boss: Crystal the Practice Manager |
+|---|---|---|
+| <img src="docs/screenshots/title-hero.jpg" width="280" alt="EUGENEICKS title screen"> | <img src="docs/screenshots/spray-wave.jpg" width="280" alt="Spraying germ waves in the waiting room"> | <img src="docs/screenshots/boss-crystal.jpg" width="280" alt="Boss encounter with Crystal the Practice Manager"> |
 
 - **Four playable Pals:** Eugene, Derick, Julian, and Theo each have a signature move. You hire them with NPS Scores.
 - **Waves of germs** in a clinic you buy open room by room. Includes Sneezers, Spore Pods, Bacillus Bulldozers, and the bosses Crystal the Practice Manager and Patient Zero.
@@ -103,13 +107,14 @@ The suite covers saves/migrations, rewards/purchases, equipment timing, seeded s
 
 ```mermaid
 flowchart LR
-  Web["src/ (Phaser 3 + TypeScript)"] -->|"dist/ via ios-bundle-web.sh"| WK["WKWebView (Eugeneicks iOS)"]
+  Web["src/ (three.js 3D, Phaser 3 for 2D Classic)"] -->|"dist/ via ios-bundle-web.sh"| WK["WKWebView (Eugeneicks iOS)"]
   Web -->|"WKScriptMessageHandler (src/core/native.ts)"| Kit["EugeneicksKit (MVVM & Store)"]
   Kit -->|"Settings, Haptics, Game Center"| WK
 ```
 
 ```text
-src/                        the game (TypeScript + Phaser 3), shared by the web and the app
+src/                        the game (TypeScript), shared by the web and the app
+  fps/                      the 3D game (three.js)
   core/native.ts            the bridge the iPhone app talks to (active with ?native and a callable host)
 ios/
   Eugeneicks/               SwiftUI app: App/, DesignSystem/ (Theme.swift), Features/, Services/
@@ -136,7 +141,7 @@ The code is under the [MIT License](LICENSE). The poster, app icon, and characte
 
 ## Connected Projects
 
-- **World Simulator** — Continuous-scale Earth simulation (Rust + Unity 6) · [**Live**](https://ndabney562.github.io/world-simulator/) · [Repository](https://github.com/ndabney562/world-simulator)
+- **World Simulator** — Zoom from the solar system to a street to an atom (Godot and Rust) · [**Live**](https://ndabney562.github.io/world-simulator/) · [Repository](https://github.com/ndabney562/world-simulator)
 - **Auto AI Gen** — Multi-model autonomous AI engineering control plane · [Repository](https://github.com/ndabney562/auto-ai-gen)
 
 <br/>
