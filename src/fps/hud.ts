@@ -18,6 +18,7 @@ import { hasNativeHost, postNativeMessage } from '../core/platform';
 import type { ProjectedWaypoint } from './waypoints';
 import { AMMO_MODS } from './ammoMods';
 import { formatFloatingDamageText, type DamageNumberKind, type HitmarkerKind } from './wave17Combat';
+import { pushKill, type KillFeedEntry } from './wave18Clinic';
 import {
   applyPaletteCssVars,
   loadColorblindMode,
@@ -164,6 +165,9 @@ const PALS = [
   { id: 'ken', name: 'Dr. Theo', badge: 'TH', perk: '+25% Boss Damage' },
 ];
 
+/** Seconds a kill row stays on screen. */
+const KILL_ROW_SEC = 4.5;
+
 export class FpsHud {
   private readonly root: HTMLDivElement;
   private readonly styleEl: HTMLStyleElement;
@@ -211,6 +215,10 @@ export class FpsHud {
   private readonly bannerSubEl: HTMLDivElement;
   private readonly bannerWrap: HTMLDivElement;
   private readonly killFeedEl: HTMLDivElement;
+  private readonly killsEl: HTMLDivElement;
+  private readonly bossDipEl: HTMLDivElement;
+  private readonly bossPlateEl: HTMLDivElement;
+  private kills: KillFeedEntry[] = [];
   private readonly bossBarWrap: HTMLDivElement;
   private readonly bossNameEl: HTMLDivElement;
   private readonly bossFillEl: HTMLDivElement;
@@ -385,6 +393,14 @@ export class FpsHud {
         <!-- 3D Projected Objective Waypoints -->
         <div class="hud-waypoints"></div>
 
+        <!-- Boss Entrance: crimson dip + nameplate -->
+        <div class="hud-boss-dip"></div>
+        <div class="hud-boss-plate" role="status" hidden>
+          <div class="hud-plate-warn">BIOHAZARD ALERT</div>
+          <div class="hud-plate-name"></div>
+          <div class="hud-plate-title"></div>
+        </div>
+
         <!-- Kill Feed / Toasts -->
         <div class="hud-killfeed"></div>
 
@@ -415,6 +431,7 @@ export class FpsHud {
 
         <!-- Bottom-Left: Diegetic Status (No Boxy Card) -->
         <div class="hud-bottom-left">
+          <div class="hud-kills" aria-hidden="true"></div>
           <div class="hud-perks-row"></div>
           <div class="hud-copays-row">
             <span class="hud-copays">$150</span>
@@ -660,6 +677,9 @@ export class FpsHud {
     this.bannerEl = this.root.querySelector('.hud-banner-title')!;
     this.bannerSubEl = this.root.querySelector('.hud-banner-sub')!;
     this.killFeedEl = this.root.querySelector('.hud-killfeed')!;
+    this.killsEl = this.root.querySelector('.hud-kills')!;
+    this.bossDipEl = this.root.querySelector('.hud-boss-dip')!;
+    this.bossPlateEl = this.root.querySelector('.hud-boss-plate')!;
     this.bossBarWrap = this.root.querySelector('.hud-boss')!;
     this.bossNameEl = this.root.querySelector('.hud-boss-name')!;
     this.bossFillEl = this.root.querySelector('.hud-boss-fill')!;
@@ -1376,6 +1396,55 @@ export class FpsHud {
     if (amount < 0) el.classList.add('spend');
     this.copayPopLayer.appendChild(el);
     setTimeout(() => el.remove(), 900);
+  }
+
+  /** Bottom-left "weapon > germ" rows; quick repeats stack as x2, x3. */
+  public pushKill(weapon: string, germ: string, crit: boolean, now: number): void {
+    this.kills = pushKill(this.kills, weapon, germ, crit, now);
+    this.renderKills();
+  }
+
+  public expireKills(now: number): void {
+    const live = this.kills.filter((k) => now - k.at < KILL_ROW_SEC);
+    if (live.length === this.kills.length) return;
+    this.kills = live;
+    this.renderKills();
+  }
+
+  public clearWave18(): void {
+    this.kills = [];
+    this.renderKills();
+    this.setBossDip(0);
+    this.bossPlateEl.hidden = true;
+  }
+
+  private renderKills(): void {
+    this.killsEl.replaceChildren(
+      ...this.kills.map((k) => {
+        const row = document.createElement('div');
+        row.className = k.crit ? 'kill-row crit' : 'kill-row';
+        const weapon = document.createElement('b');
+        weapon.textContent = k.weapon;
+        const germ = document.createElement('span');
+        germ.textContent = k.count > 1 ? `${k.germ} ×${k.count}` : k.germ;
+        row.append(weapon, germ);
+        return row;
+      }),
+    );
+  }
+
+  public setBossDip(level: number): void {
+    this.bossDipEl.style.opacity = level.toFixed(3);
+  }
+
+  public showBossPlate(name: string, title: string): void {
+    this.bossPlateEl.querySelector('.hud-plate-name')!.textContent = name;
+    this.bossPlateEl.querySelector('.hud-plate-title')!.textContent = title;
+    this.bossPlateEl.hidden = false;
+  }
+
+  public hideBossPlate(): void {
+    this.bossPlateEl.hidden = true;
   }
 
   /** Crisp CoD kill-feed / event toast. */
@@ -2289,6 +2358,29 @@ const HUD_CSS = `
 }
 .pw-pill b { color: var(--pwcol, #facc15); font-size: 11px; }
 
+/* Boss entrance */
+.hud-boss-dip {
+  position: fixed; inset: 0; opacity: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(127, 15, 30, 0.16) 30%, rgba(110, 6, 20, 0.74) 100%);
+}
+.hud-boss-plate {
+  position: fixed; top: 25%; left: 50%; transform: translateX(-50%); z-index: 3;
+  min-width: min(420px, 80vw); padding: 9px 26px 11px; text-align: center; pointer-events: none;
+  background: linear-gradient(90deg, rgba(60, 4, 14, 0), rgba(60, 4, 14, 0.86) 18%, rgba(60, 4, 14, 0.86) 82%, rgba(60, 4, 14, 0));
+  border-top: 1px solid rgba(251, 113, 133, 0.65); border-bottom: 1px solid rgba(251, 113, 133, 0.65);
+}
+.hud-boss-plate[hidden] { display: none; }
+.hud-plate-warn { font-size: 11px; font-weight: 800; letter-spacing: 3px; color: #fda4af; }
+.hud-plate-name { font-size: clamp(26px, 4.6vw, 48px); font-weight: 950; letter-spacing: 3px; line-height: 1.08; color: #fff1f2; text-shadow: 0 3px 20px #000; }
+.hud-plate-title { font-size: 13px; font-weight: 800; letter-spacing: 2.4px; color: #fecdd3; }
+
+/* Kill rows above the status block */
+.hud-kills { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.kill-row { display: flex; gap: 7px; white-space: nowrap; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-shadow: 0 1px 5px #000; }
+.kill-row b { color: #7fffd4; font-weight: 800; }
+.kill-row span { color: #e2e8f0; }
+.kill-row.crit span { color: #fde047; }
+
 /* Bottom-Left: Clean Frameless Tactical Status */
 .hud-bottom-left {
   position: fixed; bottom: var(--safe-b); left: var(--safe-l);
@@ -2686,6 +2778,9 @@ const HUD_CSS = `
   .hud-compass { width: 184px; height: 17px; }
   .hud-room-strip { font-size: 10px; letter-spacing: 1.1px; }
   .hud-bottom-left { width: 168px; gap: 3px; }
+  .kill-row { font-size: 9px; gap: 5px; }
+  .kill-row:nth-last-child(n + 3) { display: none; }
+  .hud-boss-plate { top: 24%; padding: 4px 20px 5px; }
   .hud-copays { font-size: 18px; }
   .hud-score { font-size: 10px; }
   .hud-hp-track { height: 11px; }

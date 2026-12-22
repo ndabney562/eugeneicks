@@ -68,7 +68,7 @@ export function getTacticalLaserSpec(
  * Pure energy/melee tools return `null`.
  */
 export function getSpentShellSpec(weaponId: string, papTier: number): SpentShellSpec | null {
-  if (weaponId === 'defib' || weaponId === 'uvWand' || weaponId === 'ionizer9000') {
+  if (weaponId === 'defib' || weaponId === 'uvWand' || weaponId === 'ionizer9000' || weaponId === 'arcRailgun') {
     return null;
   }
 

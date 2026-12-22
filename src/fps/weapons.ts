@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EQUIPMENT, TIER_NAMES, type EquipmentDef } from '../data/equipment';
+import { FPS_ONLY_EQUIPMENT } from './wave18Clinic';
 import {
   createBottleLabelTexture,
   createPressureGaugeTexture,
@@ -22,7 +23,7 @@ export interface WeaponState {
 }
 
 export function getEffectiveEquipment(id: string, tier: number): EquipmentDef {
-  const base = EQUIPMENT[id] ?? EQUIPMENT.squirtBottle;
+  const base = EQUIPMENT[id] ?? FPS_ONLY_EQUIPMENT[id] ?? EQUIPMENT.squirtBottle;
   let merged: EquipmentDef = { ...base };
   if (base.tiers) {
     for (let i = 0; i < Math.min(tier, base.tiers.length); i++) {
@@ -45,6 +46,7 @@ const PACK_A_PUNCH_NAMES: Record<string, [string, string, string]> = {
   defib: ['DEFIB PADDLES', 'CODE BLUE ARC', 'ZEUS PADDLES'],
   peroxideFoamer: ['PEROXIDE FOAMER', 'OXYGEN FOAM LANCE', 'HYDROGEN TSUNAMI'],
   ionizer9000: ['IONIZER 9000', 'IONIZER 9000-MK2', 'IONIZER 9000-X'],
+  arcRailgun: ['UV-C ARC RAILGUN', 'ARC RAILGUN OVERVOLT', 'VIOLET EXTINCTION'],
 };
 
 export function getPackAPunchName(id: string, tier: number): string {
@@ -88,6 +90,8 @@ export class WeaponViewModel {
   private activePaddleLeft: THREE.Object3D | null = null;
   private activePaddleRight: THREE.Object3D | null = null;
   private activePlasmaCoils: THREE.Object3D[] = [];
+  private ventMat: THREE.MeshStandardMaterial | null = null;
+  private ventHeat = 0;
   private papGlowMats: THREE.MeshStandardMaterial[] = [];
 
   private drumTargetRot = 0;
@@ -203,6 +207,8 @@ export class WeaponViewModel {
     this.activePaddleLeft = null;
     this.activePaddleRight = null;
     this.activePlasmaCoils = [];
+    this.ventMat = null;
+    this.ventHeat = 0;
     this.papGlowMats = [];
     this.drumTargetRot = 0;
     this.pumpKick = 0;
@@ -231,6 +237,7 @@ export class WeaponViewModel {
     // Position muzzle flash sprite accurately per weapon barrel length
     const muzzleZ = id === 'bleachSoaker' || id === 'uvWand' ? -0.66
       : id === 'ionizer9000' ? -0.64
+        : id === 'arcRailgun' ? -0.74
         : id === 'lysolFogger' || id === 'gelLauncher' || id === 'peroxideFoamer' ? -0.56
           : id === 'defib' ? -0.38
             : -0.39;
@@ -242,10 +249,11 @@ export class WeaponViewModel {
   }
 
   public triggerRecoil(id: string): void {
-    const heavy = id === 'bleachSoaker' || id === 'gelLauncher' || id === 'defib';
+    const heavy = id === 'bleachSoaker' || id === 'gelLauncher' || id === 'defib' || id === 'arcRailgun';
     this.recoilZ = Math.min(0.14, this.recoilZ + (heavy ? 0.085 : 0.038));
     this.recoilPitch = Math.min(0.22, this.recoilPitch + (heavy ? 0.12 : 0.05));
     this.muzzleFlash = 1.0;
+    if (this.ventMat) this.ventHeat = 1;
 
     if (this.activeDrum) {
       this.drumTargetRot += Math.PI / 3;
@@ -323,6 +331,10 @@ export class WeaponViewModel {
       this.activePaddleRight.position.x = 0.065 - clap * 0.075;
       this.activePaddleRight.rotation.y = clap * 0.42;
       this.activePaddleRight.position.z = -clap * 0.05;
+    }
+    if (this.ventMat) {
+      this.ventHeat = Math.max(0, this.ventHeat - dt * 1.3);
+      this.ventMat.emissiveIntensity = 0.4 + this.ventHeat * 3.2;
     }
     if (this.activePlasmaCoils.length > 0) {
       const spinSpeed = 3.2 + this.muzzleFlash * 11.0;
@@ -1152,6 +1164,84 @@ export class WeaponViewModel {
 
       g.add(this.buildGlovedHand('right', [0.022, -0.1, 0.065], [0.15, -0.08, 0]));
       g.add(this.buildGlovedHand('left', [-0.052, -0.052, -0.24], [0.06, 0.36, -0.18]));
+      return g;
+    }
+
+    if (id === 'arcRailgun') {
+      // Wonder Weapon: UV-C Arc Railgun — twin accelerator rails around a violet arc, with heat vents that flare per shot
+      const chassisMat = new THREE.MeshPhysicalMaterial({
+        color: tier >= 2 ? 0x3b0764 : 0x1e1b2e,
+        roughness: Math.max(0.06, 0.28 * pap.roughnessScale),
+        metalness: Math.min(1, 0.7 + pap.metalnessBoost),
+        emissive: papEmissive,
+        emissiveIntensity: papIntensity * 0.45,
+        clearcoat: pap.clearcoat,
+        clearcoatRoughness: pap.clearcoatRoughness,
+        iridescence: pap.iridescence,
+        iridescenceIOR: pap.iridescenceIOR,
+        envMapIntensity: 1.45,
+      });
+      const arcMat = new THREE.MeshStandardMaterial({
+        color: 0xc4b5fd,
+        emissive: tier >= 2 ? 0xe879f9 : 0x8b5cf6,
+        emissiveIntensity: 2.4,
+        roughness: 0.12,
+      });
+      this.ventMat = new THREE.MeshStandardMaterial({ color: 0x3b0764, emissive: 0xc084fc, emissiveIntensity: 0.4, roughness: 0.4 });
+
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.092, 0.2), chassisMat);
+      receiver.position.set(0, 0, -0.13);
+      // Round breech with a glowing cell, so the back of the gun reads as a machine from the player's eye
+      const breech = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.06, 20), brushedSteel);
+      breech.rotation.x = Math.PI / 2;
+      breech.position.set(0, 0.002, -0.005);
+      const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.066, 20), this.ventMat);
+      cell.rotation.x = Math.PI / 2;
+      cell.position.copy(breech.position);
+      g.add(receiver, breech, cell);
+      for (const sy of [-0.012, 0.062]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.022, 0.54), chassisMat);
+        rail.position.set(0, sy, -0.46);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.005, 0.5), brushedSteel);
+        edge.position.set(0, sy + (sy > 0 ? 0.013 : -0.013), -0.46);
+        g.add(rail, edge);
+      }
+      const arc = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.52, 10), arcMat);
+      arc.rotation.x = Math.PI / 2;
+      arc.position.set(0, 0.025, -0.46);
+      g.add(arc);
+      for (let i = 0; i < 4; i++) {
+        const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.1, 0.018), brushedSteel);
+        clamp.position.set(0, 0.025, -0.27 - i * 0.15);
+        const core = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.034, 0.008), arcMat);
+        core.position.copy(clamp.position);
+        g.add(clamp, core);
+      }
+      for (const sx of [-0.04, 0.04]) {
+        for (let i = 0; i < 4; i++) {
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.05, 0.014), this.ventMat);
+          vent.position.set(sx, 0.004, -0.06 - i * 0.045);
+          vent.rotation.x = 0.35;
+          g.add(vent);
+        }
+      }
+      for (const [w, h, x, y] of [[0.044, 0.004, 0, 0.112], [0.004, 0.036, -0.022, 0.095], [0.004, 0.036, 0.022, 0.095]] as const) {
+        const sight = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), brushedSteel);
+        sight.position.set(x, y, -0.16);
+        g.add(sight);
+      }
+
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.08, 6, 10), darkPolymer);
+      grip.position.set(0, -0.095, 0.045);
+      grip.rotation.x = 0.24;
+      const trig = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, 0.03, 6, 8), arcMat);
+      trig.position.set(0, -0.062, -0.005);
+      trig.rotation.x = 0.28;
+      this.activeTrigger = trig;
+      g.add(grip, trig);
+
+      g.add(this.buildGlovedHand('right', [0.022, -0.1, 0.065], [0.15, -0.08, 0]));
+      g.add(this.buildGlovedHand('left', [-0.052, -0.066, -0.26], [0.06, 0.36, -0.18]));
       return g;
     }
 

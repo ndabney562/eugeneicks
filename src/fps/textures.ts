@@ -1067,7 +1067,7 @@ export function createQuarantineMistTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Stenciled dark military-medical containment crate texture for Mystery Supply Crates. */
+/** Stenciled dark military-medical containment crate texture for the Mystery Med-Crate. */
 export function createCrateStencilTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 256);
   ctx.fillStyle = '#162633';
@@ -1099,7 +1099,7 @@ export function createCrateStencilTexture(): THREE.CanvasTexture {
   ctx.fillText('EUGENELAND BIO-ARMORY', 256, 114);
   ctx.fillStyle = '#fde047';
   ctx.font = '900 28px system-ui, sans-serif';
-  ctx.fillText('MYSTERY CRATE // $350', 256, 158);
+  ctx.fillText('MYSTERY MED-CRATE // $950', 256, 158);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
