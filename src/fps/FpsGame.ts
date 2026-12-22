@@ -2133,7 +2133,7 @@ export class FpsGame {
         powerOn: this.clinic.isPowerOn(),
         traps: this.clinic.traps,
         round: this.round,
-        germsLeft: this.enemies.enemies.length + this.pendingSpawns.length,
+        germsLeft: this.enemies.enemies.filter((g) => g.alive).length + this.pendingSpawns.length,
         swarm: this.isSwarmRound,
         bossAlive,
       }),
@@ -2144,6 +2144,7 @@ export class FpsGame {
   private fireArcRailgun(w: WeaponState, damage: number, knockback: number, rangeM: number, muzzle: THREE.Vector3, forward: THREE.Vector3, wallPoint: THREE.Vector3): void {
     const hits = this.findGermsInRay(this.camera.position, forward, rangeM, 0.4, ARC_RAILGUN_MAX_PIERCE);
     const wallDist = wallPoint.distanceTo(this.camera.position);
+    // findGermsInRay already drops germs behind solid walls. A hit past wallPoint is one seen over low cover or through a window.
     const last = hits[hits.length - 1];
     const end = last && last.dist > wallDist ? last.point : wallPoint;
     this.particles.spawnBeam(muzzle, end, 0x8b2cf5, 0.075, 0.5);
@@ -2172,7 +2173,7 @@ export class FpsGame {
     for (const from of vaporized) {
       if (arcsLeft <= 0) break;
       const near = this.enemies.enemies
-        .filter((g) => g.alive)
+        .filter((g) => g.alive && hasLineOfSightXZ(from.x, from.z, g.position.x, g.position.z, this.clinic.colliders))
         .map((g) => ({ uid: g.uid, germ: g, x: g.position.x, y: g.position.y + g.hitHeight * 0.58, z: g.position.z }));
       for (const t of selectArcTargets(from, near, visited, Math.min(ARC_CHAIN_PER_KILL, arcsLeft))) {
         visited.add(t.uid);
