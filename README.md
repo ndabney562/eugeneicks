@@ -26,6 +26,10 @@ It ships two ways from this one repo:
 |---|---|---|
 | <img src="docs/screenshots/title-hero.jpg" width="280" alt="EUGENEICKS title screen"> | <img src="docs/screenshots/spray-wave.jpg" width="280" alt="Spraying germ waves in the waiting room"> | <img src="docs/screenshots/boss-crystal.jpg" width="280" alt="Boss encounter with Crystal the Practice Manager"> |
 
+## In plain English
+
+A comedy action game: survive waves of chaos at an urgent-care clinic. Play it in your browser from the link above.
+
 ## Features
 
 - **Four playable Pals:** Eugene, Derick, Julian, and Theo each have a signature move. You hire them with NPS Scores.
