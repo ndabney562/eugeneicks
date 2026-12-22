@@ -17,6 +17,7 @@ import {
 import { hasNativeHost, postNativeMessage } from '../core/platform';
 import type { ProjectedWaypoint } from './waypoints';
 import { AMMO_MODS } from './ammoMods';
+import { formatFloatingDamageText, type DamageNumberKind, type HitmarkerKind } from './wave17Combat';
 import {
   applyPaletteCssVars,
   loadColorblindMode,
@@ -393,7 +394,7 @@ export class FpsHud {
           <span class="ch-l"></span><span class="ch-r"></span>
           <span class="ch-dot"></span>
         </div>
-        <div class="hud-hitmarker"></div>
+        <div class="hud-hitmarker"><i></i><i></i></div>
         <div class="hud-dmg-nums"></div>
 
         <!-- Last Stand Bleed-Out & Epi-Revive Bar -->
@@ -1348,24 +1349,20 @@ export class FpsHud {
     this.medalTimer = 1.75;
   }
 
-  public flashHitmarker(kind: 'hit' | 'crit' | 'kill'): void {
-    this.hitmarkerTimer = kind === 'kill' ? 0.22 : 0.12;
+  public flashHitmarker(kind: HitmarkerKind): void {
+    this.hitmarkerTimer = kind === 'kill' || kind === 'critKill' ? 0.22 : 0.12;
     this.hitmarker.className = `hud-hitmarker active ${kind}`;
   }
 
   /** Zero-allocation pooled floating damage / CRIT number projected from a 3D hit. */
-  public spawnDamageNumber(xPx: number, yPx: number, amount: number, kind: 'hit' | 'crit' | 'blocked' | 'kill'): void {
+  public spawnDamageNumber(xPx: number, yPx: number, amount: number, kind: DamageNumberKind): void {
     const el = this.dmgPool[this.dmgCursor];
     this.dmgCursor = (this.dmgCursor + 1) % this.dmgPool.length;
     const jx = (Math.random() - 0.5) * 26;
     const jy = (Math.random() - 0.5) * 14;
     el.style.left = `${(xPx + jx).toFixed(0)}px`;
     el.style.top = `${(yPx + jy).toFixed(0)}px`;
-    el.textContent = kind === 'blocked'
-      ? 'ARMOR'
-      : kind === 'crit'
-        ? `CRIT ${Math.max(1, Math.round(amount))}`
-        : `${Math.max(1, Math.round(amount))}`;
+    el.textContent = formatFloatingDamageText(amount, kind);
     el.className = 'dmg-num';
     void el.offsetWidth;
     el.className = `dmg-num active d-${kind}`;
@@ -2207,6 +2204,18 @@ const HUD_CSS = `
 .hud-hitmarker.active { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
 .hud-hitmarker.crit::before, .hud-hitmarker.crit::after { background: #fde047; }
 .hud-hitmarker.kill::before, .hud-hitmarker.kill::after { background: #ef4444; height: 3px; width: 26px; }
+.hud-hitmarker.critKill::before, .hud-hitmarker.critKill::after { background: #fb923c; height: 3px; width: 28px; }
+/* Double chevron flash on critical hits */
+.hud-hitmarker.crit, .hud-hitmarker.critKill { filter: drop-shadow(0 0 4px #fde047); }
+.dmg-num.d-critKill { font-size: 19px; color: #fb923c; text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 9px rgba(251,146,60,0.7); }
+
+.hud-hitmarker.crit i, .hud-hitmarker.critKill i { display: block; }
+.hud-hitmarker i {
+  display: none; position: absolute; left: 50%; width: 9px; height: 9px; margin-left: -4.5px;
+  border-left: 2px solid #fde047; border-top: 2px solid #fde047; transform: rotate(45deg);
+}
+.hud-hitmarker i:first-child { top: -13px; }
+.hud-hitmarker i:last-child { top: -7px; }
 
 /* Pooled Floating Damage & CRIT Numbers */
 .hud-dmg-nums { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }

@@ -275,6 +275,22 @@ class FpsAudio {
     osc.start(now);
     osc.stop(now + 0.09);
 
+    if (crit) {
+      // Metallic crunch: two inharmonic square partials over the normal tick.
+      for (const freq of [3130, 4370]) {
+        const ping = ctx.createOscillator();
+        const pGain = ctx.createGain();
+        ping.type = 'square';
+        ping.frequency.setValueAtTime(freq, now);
+        ping.frequency.exponentialRampToValueAtTime(freq * 0.55, now + 0.06);
+        pGain.gain.setValueAtTime(0.07, now);
+        pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        ping.connect(pGain).connect(ctx.destination);
+        ping.start(now);
+        ping.stop(now + 0.08);
+      }
+    }
+
     if (kill) {
       const sub = ctx.createOscillator();
       const sGain = ctx.createGain();
@@ -390,6 +406,25 @@ class FpsAudio {
     punch.connect(pg).connect(ctx.destination);
     punch.start(now);
     punch.stop(now + 0.05);
+  }
+
+  public playCanisterHiss(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.9), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 3200;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.start(now);
   }
 
   public playReload(): void {

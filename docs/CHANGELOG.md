@@ -2,6 +2,9 @@
 
 ## Unreleased: EUGENEICKS
 
+- **3D combat feel.** Aim down sights (right-click, Shift while not moving forward, the ADS button or gamepad LT) with
+  tighter spread and view; nucleus hits show CRIT numbers, a crunch and a double-chevron marker; oxygen and cryo tanks
+  in the Waiting Room, Central Lab and Ambulance Bay can be shot until they blow, and return each round.
 - **Controller badge.** The iPhone and iPad app tells iOS it supports game controllers (extended gamepad), so the
   App Store can show it. Noah checked a Bluetooth controller moves Eugene in the app.
 - **PA Jin is now Jaykwellen.** Same provider, same abilities and unlocks; only the name changes (roster, health bar,
