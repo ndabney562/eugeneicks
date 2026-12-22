@@ -28,6 +28,7 @@ import {
   computeRadialBlastFalloff,
   computeTargetFov,
   createCanisterRuntimes,
+  canisterColliders,
   pickCanisterTarget,
   resolveHitFeedbackKind,
   respawnCanistersForWave,
@@ -2569,6 +2570,7 @@ export class FpsGame {
     this.playerPos.y += this.playerVelY * dt;
 
     resolveCircleColliders(this.playerPos, 0.44, this.clinic.colliders);
+    resolveCircleColliders(this.playerPos, 0.44, canisterColliders(this.canisters));
 
     const floorY = this.clinic.getFloorHeightAt(this.playerPos.x, this.playerPos.z);
     const eyeFloor = floorY + PLAYER_EYE_HEIGHT;

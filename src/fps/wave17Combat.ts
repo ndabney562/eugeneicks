@@ -265,6 +265,20 @@ export function applyCanisterHit(canister: CanisterRuntime): 'ignored' | 'hiss' 
   return 'detonate';
 }
 
+/** Player-only boxes for standing tanks. Germs skip them so none can get wedged behind one. */
+export function canisterColliders(canisters: readonly CanisterRuntime[]) {
+  const half = 0.2;
+  return canisters.map(({ spec, state }) => ({
+    id: spec.id,
+    minX: spec.x - half,
+    maxX: spec.x + half,
+    minZ: spec.z - half,
+    maxZ: spec.z + half,
+    active: state !== 'detonated',
+    blocksLos: false,
+  }));
+}
+
 export function respawnCanistersForWave(canisters: CanisterRuntime[]): number {
   let count = 0;
   for (const c of canisters) {

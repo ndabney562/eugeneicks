@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { EnemyManager } from '../../src/fps/enemies';
+import { EnemyManager, resolveCircleColliders } from '../../src/fps/enemies';
 import {
   ADS_SPREAD_MULT,
   CANISTER_MIN_LEAK_SEC,
+  canisterColliders,
   CLINIC_CANISTER_SPECS,
   applyCanisterHit,
   blastCanisters,
@@ -105,6 +106,19 @@ describe('canister hazards', () => {
     const { x, z, height } = c.spec;
     const ray = { ox: x, oy: 3 + height / 2, oz: z - 5, dx: 0, dy: 0, dz: 1 };
     expect(pickCanisterTarget([c], ray, 20)?.canister).toBe(c);
+  });
+
+  it('is solid to the player until it detonates', () => {
+    const list = createCanisterRuntimes();
+    const { x, z } = list[0].spec;
+    const push = () => {
+      const pos = new THREE.Vector3(x + 0.2, 0, z);
+      resolveCircleColliders(pos, 0.44, canisterColliders(list));
+      return Math.hypot(pos.x - x, pos.z - z);
+    };
+    expect(push()).toBeGreaterThanOrEqual(0.6);
+    list[0].state = 'detonated';
+    expect(push()).toBeCloseTo(0.2);
   });
 
   it('damages less at the edge of the blast and nothing outside it', () => {
