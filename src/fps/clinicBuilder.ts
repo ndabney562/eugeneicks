@@ -24,6 +24,7 @@ import {
   createXrayDisplayTexture,
 } from './textures';
 import { getGraphicsPreset } from './graphicsPresets';
+import { ClinicStatusMonitor, MedCrateRig } from './medCrate';
 import { computeCeilingFanSpeed, computeStormLightning } from './tacticalFx';
 
 /** Kept for compatibility with enemy/weapon stat scaling (1m = 48 logical px). */
@@ -114,7 +115,6 @@ export interface Interactable {
   collider?: BoxCollider;
   openProgress?: number;
   isOpening?: boolean;
-  crateRollTimer?: number;
   trap?: ClinicTrap;
   eeIndex?: number;
 }
@@ -157,7 +157,8 @@ export interface BuiltClinic {
   activateTrap: (trapId: string) => boolean;
   resetSystems: () => void;
   unlockRoom: (roomId: string) => void;
-  triggerCrateRoll: (crateId: string, durationSec: number) => void;
+  medCrate: MedCrateRig;
+  statusMonitor: ClinicStatusMonitor;
   getRoomAt: (x: number, z: number) => ClinicRoomZone | null;
   getFloorHeightAt: (x: number, z: number) => number;
   getActiveWindows: () => WindowBarricade[];
@@ -1408,10 +1409,16 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   buildXrayMachine(group, 26.8, 22.8, darkMetalMat, steelMat, contactShadowTex, xrayDisplayTex, lightShaftTex);
   addBoxCollider('xray_machine', 26.8, 22.8, 3.0, 1.6, false);
 
-  // Mystery Supply Crates with CoD sky-pillar beacons (3 locations: Central Hallway + East Exam Wing + Upstairs Breakroom)
-  addMysteryCrate(group, colliders, interactables, 21.8, 16.4, darkMetalMat, steelMat, crateStencilTex, contactShadowTex, lightShaftTex);
-  addMysteryCrate(group, colliders, interactables, 28.0, 2.2, darkMetalMat, steelMat, crateStencilTex, contactShadowTex, lightShaftTex);
-  addMysteryCrate(group, colliders, interactables, -10.6, 18.2, darkMetalMat, steelMat, crateStencilTex, contactShadowTex, lightShaftTex, 3.6);
+  // Mystery Med-Crate: one crate that relocates between clinic rooms, plus the hall status monitor that tracks it
+  const medCrate = new MedCrateRig(group, colliders, interactables, {
+    steel: steelMat,
+    dark: darkMetalMat,
+    stencil: crateStencilTex,
+    shadow: contactShadowTex,
+    shaft: lightShaftTex,
+    ceilingY: WALL_HEIGHT,
+  });
+  const statusMonitor = new ClinicStatusMonitor(group, darkMetalMat, 19.3, 1.72, 15.27, 0);
 
   // ── UPSTAIRS STAIRWELL & BREAKROOM/RECORDS WING (x: -12.4..-6.4, z: 16.0..27.6, y = 3.6m) ──
   const UP_Y = 3.6;
@@ -2339,11 +2346,6 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
   const getActiveWindows = (): WindowBarricade[] => windows.filter((w) => unlockedRooms.has(w.roomId));
 
-  const triggerCrateRoll = (crateId: string, durationSec: number): void => {
-    const inter = interactables.find((i) => i.id === crateId && i.kind === 'crate');
-    if (inter) inter.crateRollTimer = durationSec;
-  };
-
   const setPowerOn = (on: boolean): void => {
     powerOn = on;
     powerRig.leverPivot.rotation.x = on ? -0.85 : 0.7;
@@ -2364,6 +2366,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
 
   const resetSystems = (): void => {
     setPowerOn(false);
+    medCrate.moveTo(0);
     setExfilBeaconActive(false);
     for (const t of traps) {
       t.activeTimer = 0;
@@ -2410,45 +2413,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
         if (coilR) coilR.rotation.y = -elapsed * 2.2;
         if (papLight) papLight.intensity = 2.0 + Math.sin(elapsed * 4.2) * 0.45;
       }
-      if (inter.kind === 'crate') {
-        const lidLight = inter.mesh.getObjectByName('crateBeacon') as THREE.Mesh | undefined;
-        const lidPivot = inter.mesh.getObjectByName('crateLidPivot');
-        const holo = inter.mesh.getObjectByName('crateHologram') as THREE.Mesh | undefined;
-        const glowLight = inter.mesh.getObjectByName('crateGlowLight') as THREE.PointLight | undefined;
-        const pillar = inter.mesh.getObjectByName('cratePillar') as THREE.Mesh | undefined;
-        const rolling = (inter.crateRollTimer ?? 0) > 0;
-        if (rolling) {
-          inter.crateRollTimer = Math.max(0, (inter.crateRollTimer ?? 0) - dt);
-        }
-        if (lidPivot) {
-          lidPivot.rotation.x = THREE.MathUtils.lerp(lidPivot.rotation.x, rolling ? -1.45 : 0, Math.min(1, dt * 7));
-        }
-        if (holo) {
-          holo.visible = rolling;
-          if (rolling) {
-            holo.position.y = 1.25 + Math.sin(elapsed * 8) * 0.14;
-            holo.rotation.y = elapsed * 5.2;
-            holo.rotation.x = elapsed * 2.4;
-            const mat = holo.material as THREE.MeshStandardMaterial;
-            const hue = (elapsed * 1.1) % 1;
-            mat.color.setHSL(hue, 0.9, 0.62);
-            mat.emissive.setHSL(hue, 0.9, 0.55);
-          }
-        }
-        if (lidLight) {
-          (lidLight.material as THREE.MeshStandardMaterial).emissiveIntensity = (rolling ? 2.8 : 1.4) + Math.sin(elapsed * (rolling ? 14 : 4.5)) * 0.7;
-        }
-        if (glowLight) {
-          glowLight.color.setHex(rolling ? 0xfacc15 : 0x38bdf8);
-          glowLight.intensity = rolling ? 3.4 : 1.3 + Math.sin(elapsed * 3.0) * 0.25;
-        }
-        if (pillar) {
-          const pMat = pillar.material as THREE.MeshBasicMaterial;
-          pMat.opacity = rolling ? 0.28 + Math.sin(elapsed * 10) * 0.08 : 0.14 + Math.sin(elapsed * 2.4) * 0.03;
-          pMat.color.setHex(rolling ? 0xfef08a : 0xfde047);
-        }
-      }
     }
+    medCrate.update(dt, elapsed);
 
     for (const w of windows) {
       const openRatio = 1 - w.planks / w.maxPlanks;
@@ -2587,7 +2553,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     activateTrap,
     resetSystems,
     unlockRoom,
-    triggerCrateRoll,
+    medCrate,
+    statusMonitor,
     getRoomAt,
     getFloorHeightAt,
     getActiveWindows,
@@ -2914,119 +2881,6 @@ function buildXrayMachine(
   monScreen.translateZ(0.032);
   g.add(stand, monBezel, monScreen);
   parent.add(g);
-}
-
-function addMysteryCrate(
-  parent: THREE.Group,
-  colliders: BoxCollider[],
-  interactables: Interactable[],
-  cx: number,
-  cz: number,
-  darkMetalMat: THREE.MeshStandardMaterial,
-  steelMat: THREE.MeshStandardMaterial,
-  crateStencilTex: THREE.CanvasTexture,
-  contactShadowTex: THREE.CanvasTexture,
-  lightShaftTex: THREE.CanvasTexture,
-  baseY = 0,
-): void {
-  const g = new THREE.Group();
-  g.position.set(cx, baseY, cz);
-
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.9, 1.3),
-    new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.72, depthWrite: false }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.012;
-  g.add(shadow);
-
-  const base = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 0.7, 0.9),
-    new THREE.MeshStandardMaterial({ map: crateStencilTex, roughness: 0.46, metalness: 0.42 }),
-  );
-  base.position.y = 0.35;
-  base.castShadow = true;
-  g.add(base);
-
-  // Corner brackets + front latches
-  for (const sx of [-0.74, 0.74]) {
-    for (const sz of [-0.44, 0.44]) {
-      const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.08), steelMat);
-      bracket.position.set(sx, 0.36, sz);
-      g.add(bracket);
-    }
-  }
-  for (const hx of [-0.36, 0.36]) {
-    const hasp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.05), steelMat);
-    hasp.position.set(hx, 0.66, 0.47);
-    g.add(hasp);
-  }
-
-  const lidPivot = new THREE.Group();
-  lidPivot.name = 'crateLidPivot';
-  lidPivot.position.set(0, 0.7, -0.45);
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.14, 0.98), darkMetalMat);
-  lid.position.set(0, 0.07, 0.45);
-  lidPivot.add(lid);
-  const beacon = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 0.08, 0.62),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x22d3ee, emissiveIntensity: 1.8 }),
-  );
-  beacon.name = 'crateBeacon';
-  beacon.position.set(0, 0.16, 0.45);
-  lidPivot.add(beacon);
-  g.add(lidPivot);
-
-  const glowLight = new THREE.PointLight(0x38bdf8, 1.3, 6.5, 2.0);
-  glowLight.name = 'crateGlowLight';
-  glowLight.position.set(0, 0.95, 0);
-  g.add(glowLight);
-
-  // Classic CoD Mystery Box vertical golden sky-pillar
-  const pillar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.34, 2.25, 14, 1, true),
-    new THREE.MeshBasicMaterial({
-      map: lightShaftTex,
-      color: 0xfde047,
-      transparent: true,
-      opacity: 0.14,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  pillar.name = 'cratePillar';
-  pillar.position.set(0, 1.85, 0);
-  g.add(pillar);
-
-  const holo = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.26, 0),
-    new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xfacc15, emissiveIntensity: 2.2, roughness: 0.15 }),
-  );
-  holo.name = 'crateHologram';
-  holo.position.set(0, 1.15, 0);
-  holo.visible = false;
-  g.add(holo);
-  parent.add(g);
-
-  colliders.push({
-    id: `crate_${cx}_${cz}`,
-    minX: cx - 0.8,
-    maxX: cx + 0.8,
-    minZ: cz - 0.5,
-    maxZ: cz + 0.5,
-    active: true,
-    blocksLos: false,
-  });
-  interactables.push({
-    id: `crate_${interactables.length}`,
-    kind: 'crate',
-    position: new THREE.Vector3(cx, baseY + 1.0, cz),
-    radius: 2.6,
-    label: 'MYSTERY SUPPLY CRATE',
-    cost: 350,
-    mesh: g,
-  });
 }
 
 function addSupplyCart(

@@ -36,6 +36,24 @@ import {
   type CanisterRuntime,
 } from './wave17Combat';
 import {
+  ARC_CHAIN_DAMAGE_MULT,
+  ARC_CHAIN_MAX,
+  ARC_CHAIN_PER_KILL,
+  ARC_RAILGUN_MAX_PIERCE,
+  BOSS_ENTRANCE_SEC,
+  BOSS_PLATE_SEC,
+  MED_CRATE_ROLL_SEC,
+  MED_CRATE_ROUNDS_PER_STAY,
+  MED_CRATE_SITES,
+  bossEntranceLevel,
+  buildClinicStatus,
+  getBossPlate,
+  pickCrateWeapon,
+  pickNextCrateSite,
+  rollsBeforeCrateMoves,
+  selectArcTargets,
+} from './wave18Clinic';
+import {
   getEffectiveEquipment,
   getPackAPunchName,
   WeaponViewModel,
@@ -95,9 +113,15 @@ import {
   PERFECT_POUR_WINDOW_START,
   SPILLED_PENALTY_SEC,
 } from './activeReload';
-import { scaleCameraShake, scaleFovPunch } from './accessibilityMotion';
+import { scaleCameraShake, scaleFlashOpacity, scaleFovPunch } from './accessibilityMotion';
 
-const CRATE_WEAPONS = ['bleachSoaker', 'uvWand', 'lysolFogger', 'peroxideFoamer', 'defib', 'gelLauncher'];
+/** Kill feed names for hits that are not a held weapon. */
+const HAZARD_NAMES: Record<string, string> = {
+  melee: 'SANITIZING WIPE',
+  canister: 'GAS CANISTER',
+  purge: 'SINUS PURGE',
+  shock: 'BIO-SHOCK',
+};
 
 const PAL_NAMES: Record<string, string> = {
   eugene: 'Eugene',
@@ -292,7 +316,15 @@ export class FpsGame {
   private pendingSpawns: string[] = [];
   private spawnTimer = 0;
   private betweenRoundTimer = 0;
-  private crateRoulette: { timer: number; cycleTimer: number; finalWeaponId: string; cratePos: THREE.Vector3 } | null = null;
+  private crateRoulette: { timer: number; finalWeaponId: string; cratePos: THREE.Vector3 } | null = null;
+  private crateRollsLeft = 0;
+  private crateArrivedRound = 1;
+  private bossEntranceTimer = 0;
+  private bossEntranceRound = 0;
+  private statusTimer = 0;
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly hemiBase = new THREE.Color(0xc2dcf4);
+  private readonly hemiBoss = new THREE.Color(0xff2036);
   private decoyCount = 2;
   private activeDecoy: { mesh: THREE.Group; pos: THREE.Vector3; vel: THREE.Vector3; landed: boolean; timer: number; pingTimer: number } | null = null;
   private scribeDrone: { mesh: THREE.Group; timer: number; fireCooldown: number; orbitAngle: number } | null = null;
@@ -387,8 +419,8 @@ export class FpsGame {
     this.scene.environmentIntensity = preset.envIntensity;
 
     // Uplifted sky/ground hemisphere fill lights both floor and drop-ceiling tiles cleanly with moody contrast
-    const hemi = new THREE.HemisphereLight(0xc2dcf4, 0x4b6070, 0.78);
-    this.scene.add(hemi);
+    this.hemi = new THREE.HemisphereLight(this.hemiBase, 0x4b6070, 0.78);
+    this.scene.add(this.hemi);
     // Soft ambient base fill prevents vertical walls outside troffer range from crushing to black
     const ambient = new THREE.AmbientLight(0x8ba7bf, 0.22);
     this.scene.add(ambient);
@@ -565,6 +597,35 @@ export class FpsGame {
           this.viewModel.setAmmoMod(mod);
         }
       },
+      giveWeapon: (id: string, tier = 0) => {
+        this.weapons[this.activeWeaponIdx] = this.makeWeaponState(id, tier);
+        this.syncViewModel();
+      },
+      addCopays: (amount: number) => {
+        this.copays += amount;
+      },
+      startRound: (n: number) => this.startRound(n),
+      spawnGerm: (id: string, x: number, z: number) => {
+        this.enemies.spawn(id, new THREE.Vector3(x, this.clinic.getFloorHeightAt(x, z), z), 1);
+        this.tryStartBossEntrance(id);
+      },
+      unlockRoom: (roomId: string) => {
+        this.unlockedRooms.add(roomId);
+        this.clinic.unlockRoom(roomId);
+      },
+      moveCrate: () => this.relocateMedCrate(),
+      crateState: () => {
+        const s = MED_CRATE_SITES[this.clinic.medCrate.siteIndex];
+        return {
+          site: s.id,
+          rolling: this.crateRoulette !== null,
+          weapon: this.weapons[this.activeWeaponIdx]?.id,
+          copays: this.copays,
+          blockedSites: MED_CRATE_SITES.filter((m) => this.clinic.colliders.some((c) => c.id !== 'medcrate' && c.active
+            && c.minX < m.x + 0.8 && c.maxX > m.x - 0.8 && c.minZ < m.z + 0.5 && c.maxZ > m.z - 0.5
+            && this.clinic.getFloorHeightAt((c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2) === m.baseY)).map((m) => m.id),
+        };
+      },
       getState: () => ({
         mode: this.mode,
         round: this.round,
@@ -644,6 +705,13 @@ export class FpsGame {
     this.round = 1;
     this.isSwarmRound = false;
     this.crateRoulette = null;
+    this.crateRollsLeft = rollsBeforeCrateMoves(Math.random);
+    this.crateArrivedRound = 1;
+    this.bossEntranceTimer = 0;
+    this.bossEntranceRound = 0;
+    this.statusTimer = 0;
+    this.applyBossLighting(0);
+    this.hud.clearWave18();
     this.purgeCharge = 1.0;
     this.damageFlash = 0;
     this.damageAngleRad = null;
@@ -883,6 +951,7 @@ export class FpsGame {
       this.decoyCount = Math.min(3, this.decoyCount + 1);
       this.saveCurrentCheckpoint();
     }
+    if (!this.crateRoulette && roundNum - this.crateArrivedRound >= MED_CRATE_ROUNDS_PER_STAY) this.relocateMedCrate();
     const isBoss = roundNum % 5 === 0;
     const isSwarm = roundNum % 4 === 0 && !isBoss;
     this.isSwarmRound = isSwarm;
@@ -1420,7 +1489,7 @@ export class FpsGame {
     }
 
     if (inter.kind === 'crate' && this.crateRoulette) {
-      this.hud.pushFeed('MYSTERY CRATE ROLLING...', 'gold');
+      this.hud.pushFeed('MED-CRATE ROLLING...', 'gold');
       return;
     }
 
@@ -1533,24 +1602,12 @@ export class FpsGame {
     }
 
     if (inter.kind === 'crate') {
-      const ownedIds = new Set(this.weapons.map((w) => w.id));
-      const pool = CRATE_WEAPONS.filter((id) => !ownedIds.has(id));
-      const jackpot = !ownedIds.has('ionizer9000') && Math.random() < 0.18;
-      const pick = jackpot
-        ? 'ionizer9000'
-        : pool.length > 0
-          ? pool[Math.floor(Math.random() * pool.length)]
-          : CRATE_WEAPONS[Math.floor(Math.random() * CRATE_WEAPONS.length)];
-      this.clinic.triggerCrateRoll(inter.id, 2.2);
+      const pick = pickCrateWeapon(new Set(this.weapons.map((w) => w.id)), Math.random);
+      this.clinic.medCrate.startRoll(pick);
       fpsAudio.playCrateRoll();
       fpsHaptics.medium();
-      this.crateRoulette = {
-        timer: 2.1,
-        cycleTimer: 0.16,
-        finalWeaponId: pick,
-        cratePos: inter.position.clone(),
-      };
-      this.hud.showBanner('MYSTERY CRATE', 'ROLLING SUPPLY DROP...', 2.2);
+      this.crateRollsLeft--;
+      this.crateRoulette = { timer: MED_CRATE_ROLL_SEC, finalWeaponId: pick, cratePos: inter.position.clone() };
       return;
     }
 
@@ -1728,7 +1785,7 @@ export class FpsGame {
     this.viewModel.triggerRecoil(w.id);
     this.cameraShake = Math.max(this.cameraShake, w.id === 'bleachSoaker' ? 0.045 : 0.028);
     this.recoilPitchKick = Math.min(0.055, this.recoilPitchKick + (w.id === 'bleachSoaker' || w.id === 'gelLauncher' ? 0.018 : 0.0085));
-    this.fovPunch = Math.min(4.0, this.fovPunch + (w.id === 'bleachSoaker' || w.id === 'ionizer9000' ? 1.8 : 0.9));
+    this.fovPunch = Math.min(4.0, this.fovPunch + (w.id === 'arcRailgun' ? 3.0 : w.id === 'bleachSoaker' || w.id === 'ionizer9000' ? 1.8 : 0.9));
     fpsAudio.playWeaponFire(w.id, w.tier);
     fpsHaptics.light(85);
 
@@ -1823,6 +1880,11 @@ export class FpsGame {
       } else {
         this.particles.spawnBeam(muzzle, clipRayToWall(6.5, 0x38bdf8), 0x38bdf8, 0.035, 0.14);
       }
+      return;
+    }
+
+    if (w.id === 'arcRailgun') {
+      this.fireArcRailgun(w, def.damage, def.knockback, rangeM, muzzle, forward, clipRayToWall(rangeM, 0xa855f7));
       return;
     }
 
@@ -2019,7 +2081,113 @@ export class FpsGame {
     }
   }
 
+  /** Moves the Med-Crate to another unlocked room and restarts its stay. */
+  private relocateMedCrate(): void {
+    this.crateRollsLeft = rollsBeforeCrateMoves(Math.random);
+    this.crateArrivedRound = this.round;
+    const from = this.clinic.medCrate.siteIndex;
+    const next = pickNextCrateSite(from, this.clinic.unlockedRooms, Math.random);
+    if (next === from) return;
+    const old = MED_CRATE_SITES[from];
+    this.particles.spawnShockwave(new THREE.Vector3(old.x, old.baseY + 0.1, old.z), 0xfde047, 3.2, 0.4);
+    this.clinic.medCrate.moveTo(next);
+    this.statusTimer = 0;
+    this.hud.pushFeed(`MED-CRATE MOVED TO ${MED_CRATE_SITES[next].label}`, 'gold');
+  }
+
+  private tryStartBossEntrance(germId: string): void {
+    const plate = getBossPlate(germId);
+    if (!plate || this.bossEntranceRound === this.round) return;
+    this.bossEntranceRound = this.round;
+    this.bossEntranceTimer = BOSS_PLATE_SEC;
+    this.hud.showBossPlate(plate.name, plate.title);
+    fpsAudio.playBossAlarm();
+    fpsHaptics.heavy();
+  }
+
+  private updateBossEntrance(dt: number): void {
+    if (this.bossEntranceTimer <= 0) return;
+    this.bossEntranceTimer = Math.max(0, this.bossEntranceTimer - dt);
+    const elapsed = BOSS_PLATE_SEC - this.bossEntranceTimer;
+    this.applyBossLighting(elapsed < BOSS_ENTRANCE_SEC ? bossEntranceLevel(elapsed) : 0);
+    if (this.bossEntranceTimer <= 0) this.hud.hideBossPlate();
+  }
+
+  private applyBossLighting(level: number): void {
+    const eff = scaleFlashOpacity(level, this.hud.isReducedMotion());
+    this.hemi.color.lerpColors(this.hemiBase, this.hemiBoss, eff);
+    this.renderer.toneMappingExposure = getGraphicsPreset(this.ultraQuality).exposure * (1 - 0.42 * eff);
+    this.hud.setBossDip(eff);
+  }
+
+  /** Refreshes the Central Hall monitor four times a second. */
+  private updateClinicStatus(dt: number, bossAlive: boolean): void {
+    this.statusTimer -= dt;
+    if (this.statusTimer > 0) return;
+    this.statusTimer = 0.25;
+    const site = MED_CRATE_SITES[this.clinic.medCrate.siteIndex];
+    this.clinic.statusMonitor.render(
+      buildClinicStatus({
+        crateLabel: site.label,
+        crateOpen: this.clinic.unlockedRooms.has(site.roomId),
+        powerOn: this.clinic.isPowerOn(),
+        traps: this.clinic.traps,
+        round: this.round,
+        germsLeft: this.enemies.enemies.length + this.pendingSpawns.length,
+        swarm: this.isSwarmRound,
+        bossAlive,
+      }),
+    );
+  }
+
+  /** One violet line through every germ in its path; each vaporized germ arcs to its neighbours. */
+  private fireArcRailgun(w: WeaponState, damage: number, knockback: number, rangeM: number, muzzle: THREE.Vector3, forward: THREE.Vector3, wallPoint: THREE.Vector3): void {
+    const hits = this.findGermsInRay(this.camera.position, forward, rangeM, 0.4, ARC_RAILGUN_MAX_PIERCE);
+    const wallDist = wallPoint.distanceTo(this.camera.position);
+    const last = hits[hits.length - 1];
+    const end = last && last.dist > wallDist ? last.point : wallPoint;
+    this.particles.spawnBeam(muzzle, end, 0x8b2cf5, 0.075, 0.5);
+    this.particles.spawnBeam(muzzle, end, 0xe9d5ff, 0.028, 0.42);
+
+    const visited = new Set(hits.map((h) => h.germ.uid));
+    const strike = (germ: Germ3D, point: THREE.Vector3, amount: number, crit: boolean): boolean => {
+      const res = this.enemies.damageGerm(germ, amount * this.getBossMult(germ, crit), w.id, forward, knockback, true, this.elapsed, crit);
+      this.applyAmmoModOnHit(w.ammoMod, germ, point);
+      this.onHitFeedback(res.killed, res.crit, point, res.dealt, res.blocked);
+      if (res.killed) {
+        this.particles.spawnBurst(point, 0xc4b5fd, 12, 0.42);
+        this.handleGermKilled(germ, res.crit);
+      }
+      return res.killed;
+    };
+
+    const vaporized: THREE.Vector3[] = [];
+    for (const h of hits) if (strike(h.germ, h.point, damage, h.isCrit)) vaporized.push(h.point.clone());
+    if (vaporized.length > 0) {
+      const at = vaporized[0];
+      this.particles.spawnShockwave(new THREE.Vector3(at.x, this.clinic.getFloorHeightAt(at.x, at.z) + 0.06, at.z), 0xa855f7, 2.2, 0.3);
+    }
+
+    let arcsLeft = ARC_CHAIN_MAX;
+    for (const from of vaporized) {
+      if (arcsLeft <= 0) break;
+      const near = this.enemies.enemies
+        .filter((g) => g.alive)
+        .map((g) => ({ uid: g.uid, germ: g, x: g.position.x, y: g.position.y + g.hitHeight * 0.58, z: g.position.z }));
+      for (const t of selectArcTargets(from, near, visited, Math.min(ARC_CHAIN_PER_KILL, arcsLeft))) {
+        visited.add(t.uid);
+        arcsLeft--;
+        const to = new THREE.Vector3(t.x, t.y, t.z);
+        this.particles.spawnBeam(from, to, 0xc084fc, 0.03, 0.24);
+        strike(t.germ, to, damage * ARC_CHAIN_DAMAGE_MULT, false);
+      }
+    }
+  }
+
   private handleGermKilled(germ: Germ3D, wasHeadshot = false, wasMelee = false): void {
+    const held = this.weapons.find((w) => w.id === germ.lastHitBy);
+    const killer = held ? getPackAPunchName(held.id, held.tier) : HAZARD_NAMES[germ.lastHitBy] ?? 'CLINIC HAZARD';
+    this.hud.pushKill(killer, germ.def.name.toUpperCase(), wasHeadshot, this.elapsed);
     this.particles.spawnMicrobeGibs(
       new THREE.Vector3(germ.position.x, germ.position.y + germ.hitHeight * 0.5, germ.position.z),
       germ.def.color,
@@ -2193,6 +2361,9 @@ export class FpsGame {
   private finishShift(exfilSuccess: boolean): void {
     this.mode = 'gameover';
     this.isFiring = false;
+    this.bossEntranceTimer = 0;
+    this.applyBossLighting(0);
+    this.hud.clearWave18();
     this.clearAds();
     this.isDowned = false;
     this.touchReviving = false;
@@ -2754,6 +2925,7 @@ export class FpsGame {
           const chosen = pool[Math.floor(Math.random() * pool.length)];
           const hpScale = (1 + (this.round - 1) * 0.16) * DIFFICULTY_BALANCE[this.difficulty].germHpMult;
           this.enemies.spawn(nextId, chosen.outsidePos, hpScale, chosen);
+          this.tryStartBossEntrance(nextId);
         }
         this.spawnTimer = Math.max(0.58, 1.45 - (this.round - 1) * 0.1);
       }
@@ -2781,7 +2953,6 @@ export class FpsGame {
     // Mystery Crate roulette animation
     if (this.crateRoulette) {
       this.crateRoulette.timer -= dt;
-      this.crateRoulette.cycleTimer -= dt;
       if (this.crateRoulette.timer <= 0) {
         const pick = this.crateRoulette.finalWeaponId;
         const ownedIds = new Set(this.weapons.map((w) => w.id));
@@ -2797,19 +2968,20 @@ export class FpsGame {
         this.particles.spawnShockwave(this.crateRoulette.cratePos, 0xfacc15, 4.5, 0.38);
         fpsAudio.playPowerUp(false);
         fpsHaptics.success();
-        this.hud.showBanner(name, 'MYSTERY CRATE ACQUIRED', 2.4);
+        this.hud.showBanner(name, 'MED-CRATE ACQUIRED', 2.4);
         this.hud.pushFeed(`ACQUIRED ${name}`, 'gold');
         this.crateRoulette = null;
-      } else if (this.crateRoulette.cycleTimer <= 0) {
-        this.crateRoulette.cycleTimer = 0.16;
-        const randId = CRATE_WEAPONS[Math.floor(Math.random() * CRATE_WEAPONS.length)];
-        this.hud.showBanner(getPackAPunchName(randId, 0), 'MYSTERY CRATE ROLLING...', 0.35);
+        if (this.crateRollsLeft <= 0) this.relocateMedCrate();
       }
     }
 
     const activeBoss = this.enemies.enemies.find((e) => e.alive && e.def.boss) ?? null;
     fpsAudio.updateMusic(dt, this.exfilActive ? 'exfil' : activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic');
     this.clinic.update(dt, this.elapsed, Boolean(activeBoss), this.isSwarmRound);
+    this.clinic.medCrate.facePrizeTo(this.playerPos);
+    this.updateBossEntrance(dt);
+    this.updateClinicStatus(dt, Boolean(activeBoss));
+    this.hud.expireKills(this.elapsed);
     this.powerups.update(dt, this.elapsed, this.playerPos, (kind, pos) => this.handlePowerUpCollected(kind, pos));
     this.particles.update(dt, (p) => this.handleProjectileImpact(p), this.clinic.getFloorHeightAt);
     this.updateDecoy(dt);

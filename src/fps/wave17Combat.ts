@@ -50,6 +50,7 @@ const WEAPON_ADS_OFFSETS: Record<string, { x: number; y: number; z: number }> = 
   peroxideFoamer: { x: 0, y: -0.078, z: -0.38 },
   uvWand: { x: 0, y: -0.118, z: -0.38 },
   ionizer9000: { x: 0, y: -0.118, z: -0.38 },
+  arcRailgun: { x: 0, y: -0.128, z: -0.36 },
   lysolFogger: { x: 0, y: -0.145, z: -0.4 },
   defib: { x: 0, y: -0.155, z: -0.4 },
 };

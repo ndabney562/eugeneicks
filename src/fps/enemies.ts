@@ -42,6 +42,8 @@ export interface Germ3D {
   staggerTimer: number;
   slowUntil: number;
   slowFactor: number;
+  /** Weapon or hazard behind the latest hit, for the kill feed. */
+  lastHitBy: string;
   burnUntil: number;
   burnDps: number;
   cryoUntil: number;
@@ -144,6 +146,7 @@ export class EnemyManager {
       staggerTimer: 0,
       slowUntil: 0,
       slowFactor: 1,
+      lastHitBy: '',
       burnUntil: 0,
       burnDps: 0,
       cryoUntil: 0,
@@ -566,6 +569,7 @@ export class EnemyManager {
     isCritZone: boolean,
   ): { dealt: number; killed: boolean; blocked: boolean; crit: boolean } {
     if (!germ.alive) return { dealt: 0, killed: false, blocked: false, crit: false };
+    germ.lastHitBy = weaponTag;
 
     let mult = 1;
     let blocked = false;
