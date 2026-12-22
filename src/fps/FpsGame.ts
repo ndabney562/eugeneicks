@@ -281,7 +281,7 @@ export class FpsGame {
   private mouseAds = false;
   private touchAds = false;
   private gamepadAds = false;
-  private canisters: CanisterRuntime[] = createCanisterRuntimes();
+  private canisters: CanisterRuntime[] = [];
   private canisterField: CanisterField | null = null;
   private purgeCharge = 1.0;
 
@@ -435,7 +435,8 @@ export class FpsGame {
     this.enemies = new EnemyManager(this.scene);
     this.particles = new FpsParticles(this.scene, this.ultraQuality);
     this.powerups = new PowerUpManager(this.scene);
-    this.canisterField = new CanisterField(this.scene, this.canisters, this.clinic.getFloorHeightAt);
+    this.canisters = createCanisterRuntimes(undefined, this.clinic.getFloorHeightAt);
+    this.canisterField = new CanisterField(this.scene, this.canisters);
     this.dustPoints = this.createAtmosphericDust();
     this.scene.add(this.dustPoints);
 
@@ -1662,20 +1663,23 @@ export class FpsGame {
       { ox: origin.x, oy: origin.y, oz: origin.z, dx: forward.x, dy: forward.y, dz: forward.z },
       maxDist,
     );
-    if (!target) return;
-    const result = applyCanisterHit(target.canister);
+    if (target) this.strikeCanister(target.canister);
+  }
+
+  private strikeCanister(canister: CanisterRuntime): void {
+    const result = applyCanisterHit(canister);
     if (result === 'hiss') {
       fpsAudio.playCanisterHiss();
       this.hud.flashHitmarker('hit');
       this.hud.pushFeed('CANISTER LEAKING - HIT IT AGAIN!', 'gold');
     } else if (result === 'detonate') {
-      this.detonateCanister(target.canister);
+      this.detonateCanister(canister);
     }
   }
 
   private detonateCanister(source: CanisterRuntime): void {
     const { spec } = source;
-    const floorY = this.clinic.getFloorHeightAt(spec.x, spec.z);
+    const floorY = spec.y;
     const center = new THREE.Vector3(spec.x, floorY + spec.height * 0.5, spec.z);
     const color = spec.kind === 'cryo' ? 0x7dd3fc : 0xfb923c;
     this.particles.spawnShockwave(center, color, spec.blastRadius, 0.4);
@@ -1737,7 +1741,8 @@ export class FpsGame {
       this.particles.spawnSpentShell(ejectOrigin, rightDir, forward, shellSpec, ejectFloorY);
     }
     const rangeM = Math.max(10, def.range * PX_TO_M * 2.3);
-    this.shootCanister(forward, w.id === 'defib' ? 10 : rangeM);
+    // Lobbed gel hits canisters where it lands (handleProjectileImpact), not instantly.
+    if (w.id !== 'gelLauncher') this.shootCanister(forward, w.id === 'defib' ? 10 : rangeM);
     const clipRayToWall = (maxR: number, impactCol: number): THREE.Vector3 => {
       const horizLen = Math.hypot(forward.x, forward.z);
       const hit = horizLen > 1e-4
@@ -2094,6 +2099,11 @@ export class FpsGame {
     fpsAudio.playSpatialExplosion(proj.pos, proj.isFriendly);
     if (proj.isFriendly) {
       this.particles.spawnShockwave(proj.pos, 0x22d3ee, proj.blastRadius, 0.32);
+      for (const c of this.canisters) {
+        if (Math.hypot(c.spec.x - proj.pos.x, c.spec.z - proj.pos.z) <= 1.4 && Math.abs(c.spec.y - proj.pos.y) <= 2) {
+          this.strikeCanister(c);
+        }
+      }
       this.particles.spawnBurst(proj.pos, 0x67e8f9, 16, 0.6);
       this.particles.spawnPuddle(
         proj.pos,
@@ -2265,6 +2275,7 @@ export class FpsGame {
   private pollGamepad(dt: number): { moveX: number; moveZ: number; sprint: boolean; crouch: boolean; interactHeld: boolean } {
     const pads = navigator.getGamepads?.();
     const gp = pads?.[0];
+    if (!gp) this.gamepadAds = false;
     if (!gp) return { moveX: 0, moveZ: 0, sprint: false, crouch: false, interactHeld: false };
 
     const dead = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
@@ -3433,6 +3444,7 @@ export class FpsGame {
     delete (window as unknown as { __fpsDebug?: unknown }).__fpsDebug;
     fpsAudio.dispose();
     this.hud.dispose();
+    this.canisterField?.dispose();
     this.renderer.dispose();
   }
 }

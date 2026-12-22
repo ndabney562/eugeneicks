@@ -22,7 +22,6 @@ export class CanisterField {
   constructor(
     private readonly scene: THREE.Scene,
     canisters: CanisterRuntime[],
-    floorAt: (x: number, z: number) => number,
   ) {
     for (const { spec } of canisters) {
       const group = new THREE.Group();
@@ -35,7 +34,7 @@ export class CanisterField {
       const band = new THREE.Mesh(this.bandGeo, this.hazard);
       band.position.y = 0.66;
       group.add(body, dome, valve, band);
-      group.position.set(spec.x, floorAt(spec.x, spec.z), spec.z);
+      group.position.set(spec.x, spec.y, spec.z);
       scene.add(group);
       this.meshes.set(spec.id, group);
     }

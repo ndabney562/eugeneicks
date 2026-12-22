@@ -87,18 +87,9 @@ export function computeAdsLaserBoost(
 }
 
 export const CRIT_HEADSHOT_MULT = 1.5;
-export const CRIT_HEADSHOT_HEIGHT_RATIO = 0.72;
 
 export type DamageNumberKind = 'hit' | 'crit' | 'kill' | 'critKill' | 'blocked';
 export type HitmarkerKind = 'hit' | 'crit' | 'kill' | 'critKill';
-
-export function isHeadshotHit(hitY: number, enemyBaseY: number, enemyHitHeight: number): boolean {
-  return enemyHitHeight > 0 && hitY >= enemyBaseY + enemyHitHeight * CRIT_HEADSHOT_HEIGHT_RATIO;
-}
-
-export function computeDamageWithCrit(baseDamage: number, isCrit: boolean): number {
-  return Math.max(1, Math.round(baseDamage * (isCrit ? CRIT_HEADSHOT_MULT : 1.0)));
-}
 
 export function resolveHitFeedbackKind(
   killed: boolean,
@@ -245,14 +236,20 @@ export const CLINIC_CANISTER_SPECS: readonly CanisterSpec[] = [
   },
 ];
 
-export function createCanisterRuntimes(specs: readonly CanisterSpec[] = CLINIC_CANISTER_SPECS): CanisterRuntime[] {
+export function createCanisterRuntimes(
+  specs: readonly CanisterSpec[] = CLINIC_CANISTER_SPECS,
+  floorAt?: (x: number, z: number) => number,
+): CanisterRuntime[] {
   return specs.map((spec) => ({
-    spec,
+    spec: floorAt ? { ...spec, y: floorAt(spec.x, spec.z) } : spec,
     state: 'intact',
     hits: 0,
     leakElapsed: 0,
   }));
 }
+
+/** A rapid-fire sprayer can't detonate a canister before the leak has been seen. */
+export const CANISTER_MIN_LEAK_SEC = 0.35;
 
 export function applyCanisterHit(canister: CanisterRuntime): 'ignored' | 'hiss' | 'detonate' {
   if (canister.state === 'detonated') return 'ignored';
@@ -262,6 +259,7 @@ export function applyCanisterHit(canister: CanisterRuntime): 'ignored' | 'hiss' 
     canister.leakElapsed = 0;
     return 'hiss';
   }
+  if (canister.leakElapsed < CANISTER_MIN_LEAK_SEC) return 'ignored';
   canister.state = 'detonated';
   canister.hits = 2;
   return 'detonate';

@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { EnemyManager } from '../../src/fps/enemies';
 import {
   ADS_SPREAD_MULT,
+  CANISTER_MIN_LEAK_SEC,
   CLINIC_CANISTER_SPECS,
   applyCanisterHit,
   blastCanisters,
   computeAdsInputActive,
   computeAdsViewmodelPose,
-  computeDamageWithCrit,
+  CRIT_HEADSHOT_MULT,
   computeEffectiveSpreadMult,
   computeRadialBlastFalloff,
   computeTargetFov,
@@ -51,9 +54,15 @@ describe('ADS input', () => {
 });
 
 describe('critical hits', () => {
-  it('multiplies by 1.5', () => {
-    expect(computeDamageWithCrit(100, true)).toBe(150);
-    expect(computeDamageWithCrit(100, false)).toBe(100);
+  it('deals 1.5x through the enemy damage path', () => {
+    const germ = () => ({ alive: true, hp: 1000, def: {}, stunUntil: 0, breachState: 'window', staggerTimer: 0 });
+    const hit = (crit: boolean) =>
+      EnemyManager.prototype.damageGerm.call(
+        {} as EnemyManager, germ() as never, 100, 'squirtBottle', new THREE.Vector3(), 0, false, 0, crit,
+      ).dealt;
+    expect(CRIT_HEADSHOT_MULT).toBe(1.5);
+    expect(hit(false)).toBe(100);
+    expect(hit(true)).toBe(150);
   });
 
   it('labels crit kills as CRIT', () => {
@@ -70,9 +79,11 @@ describe('canister hazards', () => {
     }
   });
 
-  it('hisses, then detonates, then respawns between waves', () => {
+  it('hisses, then detonates after a short leak, then respawns between waves', () => {
     const list = createCanisterRuntimes();
     expect(applyCanisterHit(list[0])).toBe('hiss');
+    expect(applyCanisterHit(list[0])).toBe('ignored');
+    list[0].leakElapsed = CANISTER_MIN_LEAK_SEC;
     expect(applyCanisterHit(list[0])).toBe('detonate');
     expect(applyCanisterHit(list[0])).toBe('ignored');
     expect(respawnCanistersForWave(list)).toBe(1);
@@ -87,6 +98,13 @@ describe('canister hazards', () => {
     expect(pickCanisterTarget(list, ray, 3)).toBeNull();
     list[0].state = 'detonated';
     expect(pickCanisterTarget(list, ray, 20)).toBeNull();
+  });
+
+  it('is hit where it stands on a raised floor', () => {
+    const [c] = createCanisterRuntimes(CLINIC_CANISTER_SPECS.slice(0, 1), () => 3);
+    const { x, z, height } = c.spec;
+    const ray = { ox: x, oy: 3 + height / 2, oz: z - 5, dx: 0, dy: 0, dz: 1 };
+    expect(pickCanisterTarget([c], ray, 20)?.canister).toBe(c);
   });
 
   it('damages less at the edge of the blast and nothing outside it', () => {
