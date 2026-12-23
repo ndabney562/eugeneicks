@@ -2478,6 +2478,8 @@ export class FpsGame {
       mode: this.isDailyShift('fluSeason') ? 'fluSeason' : 'standard',
       exfilSuccess,
     });
+    // A difficulty or Pal picked mid-shift takes over now, so a restart uses it
+    this.applyDeferredRunSettings();
   }
 
   private applyPlayerDamage(dmg: number, note: string, isSneeze: boolean, fromPos?: THREE.Vector3): void {
