@@ -79,9 +79,18 @@
     (entitlement `com.apple.developer.ubiquity-kvstore-identifier`), sends the cloud copy to the game on `ready` and on
     external change with a `gen` counter, and ignores posts older than the last `gen` it sent. Merge only on the title
     screen, never mid-shift; reload `progress.ts`/`achievements.ts` state after a merge.
-- **Next step (exact):** 0. [Waiting on Noah] 2026-12-22: pick the answer to the 4.3(a) rejection. (a) Recommended:
-  make the 3D clinic game what the app opens, close the gaps above, rewrite the listing and screenshots around what
-  is unique to it, then ask before resubmitting. (b) Reply to Apple defending build 53 as original, no code change.
+- **Next step (exact):** 0. [Assigned: Claude, "Personal — fix the EUGENEICKS App Store rejection — part 2"]
+  2026-12-22 Noah: "Yes, build 3D". Make the 3D clinic game what the iPhone app opens, close the gaps below,
+  rewrite the listing and screenshots, and ask Noah again before anything goes to Apple.
+  Gaps checked in code 2026-12-22 (3D not yet run in the iOS app or simulator):
+  - `src/main.ts` boots 2D under `?native`; nothing sets `eugeneicks.mode` to `3d`. The 3D HUD's 2D CLASSIC link
+    saves `2d`, and 2D has no way back.
+  - 3D never installs the bridge (`src/core/native.ts`): no `window.eugeneicksNative`, snapshot, cloudSave,
+    openSettings or haptic messages, so no Game Center, iCloud or Settings sheet, and haptics do nothing on iPhone.
+  - No achievements in 3D (only `GameScene` unlocks them); many of the 34 have no 3D equivalent.
+  - 3D saves (`eugeneicks_fps_*`) are not in `src/core/cloudSave.ts`. Leaderboards read 2D records only.
+  - 3D already has a HUD text size button and reduced motion; check both on an iPhone and iPad screen.
+  - `tests/e2e/native.spec.ts` and `scripts/smoke-test.mjs` (near line 2462) expect `?native` to show 2D.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
   - 1a. [Assigned: Claude Code] iOS CI never gets a runner: every run since 2026-11-03 (macos-26 on main, macos-15 on
     `ci/ios-macos-15`) sat with no runner and was cancelled. GitHub's annotation: "The job was not acquired by Runner
@@ -116,6 +125,6 @@
 
 <!-- hivemind:auto -->
 - **Last test result:** `Local (Noah's Mac): typecheck, build, unit 206/206, smoke 207/0, regression 162 passed, \`swift test\` 29/29, \`xcodebui` → result unknown (2026-11-02T09:32:04-0500)
-- **Last commit hash:** c256ed3
-- **Model + timestamp:** claude / 2026-12-22T03:44:23-0500
+- **Last commit hash:** 6547fa3
+- **Model + timestamp:** claude / 2026-12-22T22:50:22-0500
 <!-- /hivemind:auto -->
