@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { portraitAimShift, startPitch } from './portraitView';
+import { portraitAimShift, portraitHipOffset, startPitch } from './portraitView';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -447,6 +447,7 @@ export class FpsGame {
     this.camera.add(vmKey);
 
     this.viewModel = new WeaponViewModel();
+    this.viewModel.hipOffset = portraitHipOffset(window.innerWidth, window.innerHeight);
     this.camera.add(this.viewModel.root);
 
     this.composer = new EffectComposer(this.renderer);
@@ -474,6 +475,7 @@ export class FpsGame {
     this.canisterField = new CanisterField(this.scene, this.canisters);
     this.dustPoints = this.createAtmosphericDust();
     this.scene.add(this.dustPoints);
+    void this.loadWaitingRoomArt();
 
     this.hud = new FpsHud(container, {
       onStart: () => this.startNewShift(),
@@ -1051,6 +1053,7 @@ export class FpsGame {
       const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
       this.camera.aspect = w / h;
       this.applyPortraitLens(w, h);
+      this.viewModel.hipOffset = portraitHipOffset(w, h);
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
       const dpr = this.renderer.getPixelRatio();
@@ -3624,7 +3627,22 @@ export class FpsGame {
     }
   };
 
+  private disposed = false;
+
+  /** Swaps in the scanned Waiting Room once its files are here; without them the code-made room stays. */
+  private async loadWaitingRoomArt(): Promise<void> {
+    try {
+      const { installWaitingRoomArt } = await import('./waitingRoomArt');
+      const art = await installWaitingRoomArt(this.renderer, this.scene, this.clinic.waitingSlots, [this.camera, this.dustPoints], () => this.disposed);
+      if (!art) return;
+      this.canisterField?.dress('canister_waiting', (group, kind) => art.dressCanister(group, kind));
+    } catch (err) {
+      console.warn('Waiting Room art did not load; keeping the built-in room', err);
+    }
+  }
+
   public dispose(): void {
+    this.disposed = true;
     cancelAnimationFrame(this.rafId);
     delete (window as unknown as { __fpsDebug?: unknown }).__fpsDebug;
     fpsAudio.dispose();

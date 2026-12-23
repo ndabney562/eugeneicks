@@ -16,6 +16,22 @@ export function portraitAimShift(width: number, height: number): number {
   return Math.min(MAX_AIM_SHIFT, (1 - aspect) * 0.22);
 }
 
+export interface HipOffset {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Where the held weapon moves on a tall screen so all of it shows; full strength from phone width down. */
+const PORTRAIT_HIP: HipOffset = { x: -0.165, y: -0.01, z: -0.14 };
+
+/** Hip-fire only: the caller fades it out while aiming, so the sights still line up. */
+export function portraitHipOffset(width: number, height: number): HipOffset {
+  if (width <= 0 || height <= 0 || width >= height) return { x: 0, y: 0, z: 0 };
+  const k = Math.min(1, (1 - width / height) / 0.5);
+  return { x: PORTRAIT_HIP.x * k, y: PORTRAIT_HIP.y * k, z: PORTRAIT_HIP.z * k };
+}
+
 export function startPitch(width: number, height: number): number {
   return width < height ? PORTRAIT_START_PITCH : LANDSCAPE_START_PITCH;
 }

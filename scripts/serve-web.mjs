@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 /** Strict static hosting: supports Pages' repository subpath and iOS' root layout without SPA fallbacks. */
 export async function serveWeb({ port = 4173, host = '127.0.0.1', root = resolve('dist') } = {}) {
   let online = true;
-  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.css': 'text/css' };
+  const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.css': 'text/css' };
   const httpServer = createServer(async (request, response) => {
     if (!online) { request.socket.destroy(); return; }
     try {

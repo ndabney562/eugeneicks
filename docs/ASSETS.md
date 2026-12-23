@@ -7,7 +7,7 @@
 | Crystal | Germ monster drawn in code; v0.18 look (striped knit headwrap, beaded dreadlocks, hoops, bead necklaces) from Noah's reference picture, which is not in the repo |
 | Jaykwellen | Portrait: Noah's picture (2026-11-01), in the portrait sheet's 12th cell. In-game sprite drawn in code (`providerArt.ts`): long dark waves, purple scrubs, stethoscope, silver hoop |
 | Scribes Karim and Nate | Drawn in code (`BootScene`, `scribe-omar`, `scribe-alan`) from Noah's reference photos, which are not in the repo. No logos or printed text |
-| Floor tile, furniture | Placeholder, drawn in code |
+| Floor tile, furniture | Placeholder, drawn in code. The 3D game's Waiting Room uses scanned Poly Haven models and surfaces (CC0, list below) |
 | Title screen art | Noah's EUGENEICKS poster (`public/assets/title.jpg`, 1600×900), redrawn flat-cartoon to match the game art (2026-11-01); `public/social-card.jpg` is its 1200×630 centre crop |
 | Menu art | Flat-cartoon redraws matching the EUGENEICKS poster (Noah, ChatGPT, 2026-11-01): provider portraits (`public/assets/provider-portraits.jpg`, 4×3), tool/staff/germ icons (`menu-sprites.jpg`, 200×190 cells) and four room backgrounds, softened so menus stay readable (`menu-bgs.jpg`, 800×450 frames). Originals and the cutting scripts are in `~/Desktop/AI.Stuff/Apps & Games/Local.Stuff/eugeneicks-rebrand/` |
 | App icons | Noah's EUGENEICKS icon (2026-11-01). From his 1254 px original: `public/icons/` (512, 192, 180 px), the iPhone app's 1024 px icon and its 600 px rounded launch logo (`ios/Eugeneicks/Resources/Assets.xcassets`). Full-bleed; iOS rounds the corners |
@@ -17,6 +17,29 @@
 | Every other sound (bump, empty, refill, round stings, tools…) | Synthesized placeholders (`src/core/sfx.ts`) |
 | Music: clinic theme and boss theme | Synthesized live from step patterns (`src/data/music.ts`, played by `src/core/music.ts`) |
 | Voice lines, music | Needed from M4 (placeholder) and M8 (Noah's recordings). Noah's own Sinus Purge can replace `purge.m4a`/`.mp3` |
+
+## Waiting Room models and surfaces
+
+All from [Poly Haven](https://polyhaven.com), CC0 (public domain, no credit required; credited anyway).
+`scripts/waiting-room/` simplifies, recolours and shrinks them, and bakes the room's light, into
+`public/assets/waiting-room/`. The 1k originals are not in the repo. If any file fails to load, the room built in code stays.
+
+| Used for | Source | License |
+|---|---|---|
+| Waiting chairs | [modern_arm_chair_01](https://polyhaven.com/a/modern_arm_chair_01) | CC0 |
+| Reception desk | [metal_office_desk](https://polyhaven.com/a/metal_office_desk) | CC0 |
+| Oxygen and cryo tanks (recoloured, brand painted out) | [propane_tank](https://polyhaven.com/a/propane_tank) | CC0 |
+| Fire extinguishers (lettering painted out) | [korean_fire_extinguisher_01](https://polyhaven.com/a/korean_fire_extinguisher_01) | CC0 |
+| Plants | [potted_plant_02](https://polyhaven.com/a/potted_plant_02) | CC0 |
+| Trash can | [metal_trash_can](https://polyhaven.com/a/metal_trash_can) | CC0 |
+| Clock | [wall_clock](https://polyhaven.com/a/wall_clock) | CC0 |
+| First-aid boxes | [medical_box](https://polyhaven.com/a/medical_box) | CC0 |
+| Side tables | [side_table_01](https://polyhaven.com/a/side_table_01) | CC0 |
+| Cabinet | [drawer_cabinet](https://polyhaven.com/a/drawer_cabinet) | CC0 |
+| Floor | [old_linoleum_flooring_01](https://polyhaven.com/a/old_linoleum_flooring_01) | CC0 |
+| Walls | [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) | CC0 |
+| Ceiling tiles | [ceiling_interior](https://polyhaven.com/a/ceiling_interior) | CC0 |
+| Doors, chair rail, radio stand | [oak_veneer_01](https://polyhaven.com/a/oak_veneer_01) | CC0 |
 
 ## Recorded sound effects
 

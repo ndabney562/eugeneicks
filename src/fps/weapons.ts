@@ -10,6 +10,7 @@ import {
 import type { AmmoModId } from './ammoMods';
 import { getPapCamoSpec } from './aaaMaterials';
 import { getTacticalLaserSpec } from './tacticalFx';
+import type { HipOffset } from './portraitView';
 import { computeAdsLaserBoost, computeAdsViewmodelPose } from './wave17Combat';
 
 export interface WeaponState {
@@ -65,6 +66,8 @@ export class WeaponViewModel {
   public readonly root = new THREE.Group();
   private readonly swayGroup = new THREE.Group();
   private readonly modelHolder = new THREE.Group();
+  /** Extra hip position for tall screens; see portraitHipOffset. */
+  public hipOffset: HipOffset = { x: 0, y: 0, z: 0 };
   private readonly muzzleLight = new THREE.PointLight(0x7dd3fc, 0, 6.5, 1.8);
   private readonly muzzleSprite: THREE.Sprite;
   private readonly muzzleSpriteMat: THREE.SpriteMaterial;
@@ -434,9 +437,9 @@ export class WeaponViewModel {
     const dampedSwayY = this.swayY * adsPose.swayScale;
 
     this.swayGroup.position.set(
-      adsPose.x + dampedSwayX + bobX + reloadShiftX + slashX + inspX,
-      adsPose.y + dampedSwayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
-      adsPose.z + this.recoilZ + reloadShiftZ + slashZ,
+      adsPose.x + this.hipOffset.x * (1 - this.adsBlend) + dampedSwayX + bobX + reloadShiftX + slashX + inspX,
+      adsPose.y + this.hipOffset.y * (1 - this.adsBlend) + dampedSwayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
+      adsPose.z + this.hipOffset.z * (1 - this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
     );
 
     const sprintRoll = isSprinting && !isAds ? 0.24 : 0;

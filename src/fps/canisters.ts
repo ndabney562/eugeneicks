@@ -21,7 +21,7 @@ export class CanisterField {
 
   constructor(
     private readonly scene: THREE.Scene,
-    canisters: CanisterRuntime[],
+    private readonly canisters: CanisterRuntime[],
   ) {
     for (const { spec } of canisters) {
       const group = new THREE.Group();
@@ -37,6 +37,14 @@ export class CanisterField {
       group.position.set(spec.x, spec.y, spec.z);
       scene.add(group);
       this.meshes.set(spec.id, group);
+    }
+  }
+
+  /** Swap a canister's look; the rules and the leak spray stay as they are. */
+  public dress(roomPrefix: string, dressOne: (group: THREE.Group, kind: 'oxygen' | 'cryo') => void): void {
+    for (const { spec } of this.canisters) {
+      const mesh = this.meshes.get(spec.id);
+      if (mesh && spec.id.startsWith(roomPrefix)) dressOne(mesh, spec.kind);
     }
   }
 
