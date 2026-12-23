@@ -5,7 +5,8 @@
 - **The iPhone and iPad app opens the 3D clinic.** 2D Classic stays one tap away (3D CLINIC on its title brings you
   back), and the app remembers which you chose. In 3D: Game Center leaderboards (best per difficulty) and
   achievements, iCloud saves, the app's haptics and Settings sheet. Scores aren't posted to the web leaderboard
-  from the app. Not yet earnable in 3D: the achievements tied to things only 2D has.
+  from the app. Not yet earnable in 3D: the achievements tied to things only 2D has. A difficulty or Pal picked
+  mid-shift applies when that shift ends.
 - **3D combat feel.** Aim down sights (right-click, Shift while not moving forward, the ADS button or gamepad LT) with
   tighter spread and view; nucleus hits show CRIT numbers, a crunch and a double-chevron marker; oxygen and cryo tanks
   in the Waiting Room, Central Lab and Ambulance Bay can be shot until they blow, and return each round.

@@ -656,6 +656,7 @@ export class FpsGame {
         settings: () => ({
           sound: !fpsAudio.isMuted(), autoAim: this.aimAssistEnabled, reducedMotion: this.hud.isReducedMotion(),
           character: this.palId as Settings['character'], difficulty: this.difficulty,
+          ...this.deferredRunSettings, // the app keeps showing what was picked
         }),
         settingsChanged: (changes) => this.applyAppSettings(changes),
       });
@@ -851,7 +852,22 @@ export class FpsGame {
   }
 
   /** The iPhone app's Settings sheet changed something (core/native.ts). */
+  /** Difficulty or Pal picked in the app mid-shift: waits for the shift to end, so a run is scored as it was played. */
+  private deferredRunSettings: Partial<Settings> = {};
+
+  private applyDeferredRunSettings(): void {
+    const changes = this.deferredRunSettings;
+    this.deferredRunSettings = {};
+    if (Object.keys(changes).length) this.applyAppSettings(changes);
+  }
+
   private applyAppSettings(changes: Partial<Settings>): void {
+    if (this.mode === 'playing' || this.mode === 'paused') {
+      const { character, difficulty, ...now } = changes;
+      if (character !== undefined) this.deferredRunSettings.character = character;
+      if (difficulty !== undefined) this.deferredRunSettings.difficulty = difficulty;
+      changes = now;
+    }
     if (changes.sound !== undefined) fpsAudio.setMuted(!changes.sound);
     if (changes.autoAim !== undefined) this.aimAssistEnabled = changes.autoAim;
     if (changes.character !== undefined) this.palId = changes.character;
@@ -976,6 +992,7 @@ export class FpsGame {
     this.resetPlayerState();
     this.refreshTitleMeta();
     this.mode = 'title';
+    this.applyDeferredRunSettings();
     this.hud.setMode('title');
     if (hasNativeHost()) postNativeMessage({ type: 'exit' });
     this.appBridge?.titleShown();

@@ -24,7 +24,7 @@ const only = process.argv.slice(2);
 
 /** A returning player: every achievement earned (no unlock banner lands on a shot) and a career on the title. */
 const ACHIEVEMENTS = [...readFileSync('src/data/achievements.ts', 'utf8').matchAll(/id: '([^']+)'/g)].map((m) => m[1]);
-const CAREER = { bestRound: 14, bestScore: 18450, totalKills: 2476, totalShiftsWorked: 31, cmeCredits: 46 };
+const CAREER = { bestRound: 14, bestScore: 18450, totalKills: 2476, totalShifts: 31, cmeCredits: 46 };
 
 const settle = (page, ms) => page.waitForTimeout(ms);
 

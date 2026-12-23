@@ -50,6 +50,15 @@ test('the app opens the 3D clinic, takes its settings, and switches to 2D Classi
   await page.waitForURL(/native&mode=3d/);
   await page.locator('#fps-start-btn').click();
   await page.waitForFunction(() => window.__native.some((m) => m.type === 'playing'));
+
+  // Picked mid-shift: the run keeps its difficulty and Pal (scores go to that board); the change lands after it
+  const run = () => page.evaluate(() => { const g = (window as any).fpsGame; return [g.difficulty, g.palId]; });
+  const before = await run();
+  await page.evaluate(() => window.eugeneicksNative.setSettings({ difficulty: 'trauma', character: 'eugene' }));
+  expect(await run()).toEqual(before);
+  expect(await lastSnapshot()).toMatchObject({ settings: { difficulty: 'trauma', character: 'eugene' } });
+  await page.evaluate(() => (window as any).fpsGame.quitToTitle());
+  expect(await run()).toEqual(['trauma', 'eugene']);
 });
 
 test('native host boots to the web title with a snapshot, validates settings, and hears exits and shifts', async ({ page }) => {

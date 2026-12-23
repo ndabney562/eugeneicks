@@ -64,7 +64,11 @@ final class WebGameHost: NSObject, GameCommandSending {
       let startShift = null;
       const button = document.getElementById('fps-start-btn');
       const r = button && button.getBoundingClientRect();
-      if (r && r.width > 0 && button.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+      // checkVisibility needs iOS 17.4; the app runs on 17.0
+      const shown = () => button.checkVisibility
+        ? button.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+        : getComputedStyle(button).visibility !== 'hidden';
+      if (r && r.width > 0 && shown()) {
         startShift = [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight];
       }
       return JSON.stringify({ touches: window.__eugeneicksTouches || 0, startShift });

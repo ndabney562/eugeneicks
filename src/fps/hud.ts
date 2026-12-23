@@ -2615,7 +2615,7 @@ const HUD_CSS = `
 .go-submit-btn { width: auto; padding: 9px 12px; white-space: nowrap; background: #1e3a4c; border-color: #38bdf8; color: #e0f2fe; }
 .go-submit-status { font-size: 11px; color: #7fffd4; font-weight: 800; }
 .go-submit-status[hidden] { display: none; }
-.go-submit-row[hidden] { display: none; }
+.go-submit-row[hidden], .p-row[hidden] { display: none; }
 .lb-list { display: flex; flex-direction: column; gap: 5px; max-height: 46vh; overflow-y: auto; text-align: left; }
 .lb-row {
   display: flex; justify-content: space-between; align-items: center;

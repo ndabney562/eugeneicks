@@ -34,4 +34,12 @@ describe('3D saves in iCloud', () => {
     applyCloud(theirs);
     expect(loadCareerStats().byDifficulty).toMatchObject({ urgent: { bestScore: 900 }, trauma: { bestScore: 1500 } });
   });
+
+  it('keeps the larger lifetime shift count when a newer device has fewer', () => {
+    recordShiftStats(6, 900, 20, 12, 10, false, 'urgent');
+    const mine = localCloud();
+    const theirs = parseCloud({ v: 1, at: 10, achievements: [], fps: { totalShifts: 31 } })!;
+    expect(mergeCloud({ ...mine, at: 5 }, theirs).fps).toMatchObject({ totalShifts: 31 });
+    expect(mergeCloud(theirs, { ...mine, at: 20 }).fps).toMatchObject({ totalShifts: 31 });
+  });
 });
