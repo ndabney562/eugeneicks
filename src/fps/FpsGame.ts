@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { portraitAimShift, startPitch } from './portraitView';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -426,6 +427,7 @@ export class FpsGame {
     this.scene.add(ambient);
 
     this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 110);
+    this.applyPortraitLens(window.innerWidth, window.innerHeight);
     this.scene.add(this.camera);
 
     // Camera-mounted Tactical Flashlight with Fresnel gobo cookie positioned strictly AHEAD of the viewmodel
@@ -686,7 +688,7 @@ export class FpsGame {
     this.playerPos.copy(this.clinic.playerSpawn);
     this.playerVelXZ.set(0, 0);
     this.playerYaw = -0.35; // Face toward Reception, Bleacher wall-buy & Hallways Gate
-    this.playerPitch = -0.02;
+    this.playerPitch = startPitch(window.innerWidth, window.innerHeight);
     this.playerVelY = 0;
     this.grounded = true;
     const stats = loadCareerStats();
@@ -1035,12 +1037,20 @@ export class FpsGame {
     }
   }
 
+  /** Raises the horizon and the crosshair together on portrait phones. Shots still follow the camera's direction. */
+  private applyPortraitLens(w: number, h: number): void {
+    const shift = portraitAimShift(w, h);
+    if (shift > 0) this.camera.setViewOffset(w, h, 0, h * shift, w, h);
+    else this.camera.clearViewOffset();
+    document.documentElement.style.setProperty('--aim-y', `${((0.5 - shift) * 100).toFixed(2)}%`);
+  }
+
   private bindInputs(): void {
     const handleResize = () => {
       const w = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
       const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
       this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
+      this.applyPortraitLens(w, h);
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
       const dpr = this.renderer.getPixelRatio();

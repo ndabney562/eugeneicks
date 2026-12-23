@@ -2091,7 +2091,7 @@ const HUD_CSS = `
 .fx-dmg { background: radial-gradient(circle at center, transparent 46%, rgba(220, 38, 38, 0.78) 100%); }
 .fx-mucus { background: radial-gradient(circle at center, transparent 50%, rgba(132, 204, 22, 0.52) 100%); }
 .fx-dmg-arc {
-  position: fixed; top: 50%; left: 50%; width: 150px; height: 150px;
+  position: fixed; top: var(--aim-y, 50%); left: 50%; width: 150px; height: 150px;
   border-radius: 50%; pointer-events: none; opacity: 0;
   border-top: 6px solid rgba(239, 68, 68, 0.95);
   border-right: 6px solid transparent; border-bottom: 6px solid transparent; border-left: 6px solid transparent;
@@ -2240,7 +2240,7 @@ const HUD_CSS = `
 /* Crosshair & CoD Hitmarker */
 .hud-crosshair {
   --spread: 8px;
-  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  position: fixed; top: var(--aim-y, 50%); left: 50%; transform: translate(-50%, -50%);
   width: 4px; height: 4px; transition: opacity 120ms ease;
 }
 .hud-crosshair.ads { opacity: 0.55; }
@@ -2261,7 +2261,7 @@ const HUD_CSS = `
 .fps-hud[data-hud-scale='xlarge'] .hud-play { font-size: 130%; }
 
 .hud-hitmarker {
-  position: fixed; top: 50%; left: 50%; width: 22px; height: 22px;
+  position: fixed; top: var(--aim-y, 50%); left: 50%; width: 22px; height: 22px;
   transform: translate(-50%, -50%) scale(0.72); opacity: 0;
   transition: opacity 55ms ease, transform 55ms ease;
 }
@@ -2617,7 +2617,8 @@ const HUD_CSS = `
 .lb-row b { color: #fde047; }
 .lb-empty { font-size: 12px; color: #94a3b8; text-align: center; padding: 14px 6px; }
 .pause-panel {
-  width: min(360px, 92vw); max-height: 92vh; overflow-y: auto;
+  box-sizing: border-box; width: min(392px, 100%); max-height: 92vh; max-height: calc(100dvh - 28px); overflow-y: auto;
+  touch-action: pan-y; overscroll-behavior: contain;
   padding: 16px; border-radius: 16px;
   background: #0d2329; border: 2px solid #264d56;
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.7);
@@ -2809,6 +2810,28 @@ const HUD_CSS = `
   .hud-medal { top: 76px; transform-origin: top center; transform: translateX(-50%) scale(0.84); }
   .title-logo { font-size: 44px; }
   .start-cta { padding: 10px 32px; font-size: 15px; }
+}
+/* Portrait phone: one column per corner, nothing printed twice, messages clear of the thumb buttons */
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud-top-center { left: calc(var(--safe-l) + 58px); right: calc(var(--safe-r) + 124px); transform: none; }
+  .hud-compass { width: 100%; }
+  .hud-room-strip { flex-direction: column; gap: 1px; font-size: 10px; letter-spacing: 0.5px; white-space: nowrap; }
+  .hud-room-strip .hud-dot { display: none; }
+  .hud-boss { width: 100%; }
+  .hud-killfeed { top: calc(var(--safe-t) + 74px); max-width: calc(100vw - 160px); }
+  .hud-kills { position: fixed; top: calc(var(--safe-t) + 128px); left: var(--safe-l); }
+  .kill-row b { display: none; }
+  .hud-medal { top: calc(var(--safe-t) + 158px); }
+  .hud-streak { position: fixed; top: calc(var(--safe-t) + 150px); right: var(--safe-r); }
+  .hud-bottom-left { width: 176px; }
+  .hud-tier-pill[data-tier="0"], .hud-slots { display: none; }
+  .hud-ammo-mag { font-size: 34px; }
+  .hud-ammo-res { font-size: 12px; white-space: nowrap; }
+  .hud-ammo-cluster { gap: 8px; }
+  .hud-interact { bottom: calc(var(--safe-b) + 282px); max-width: 92vw; font-size: 12px; }
+  .hud-laststand { bottom: calc(var(--safe-b) + 324px); }
+  .hud-powerups-row { bottom: calc(var(--safe-b) + 324px); }
+  .hud-captions { bottom: calc(var(--safe-b) + 366px); }
 }
 @media (max-width: 640px) {
   .title-topbar { flex-wrap: wrap; gap: 6px; align-items: center; }

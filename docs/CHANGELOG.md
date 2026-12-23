@@ -2,6 +2,10 @@
 
 ## Unreleased: EUGENEICKS
 
+- **Warmer Waiting Room.** Cream and teal walls, oak doors with a view through their glass, a dusk street behind the
+  boarded windows, orange chairs and a warm tiled ceiling. No new lights.
+- **Better portrait phone view.** The aim point sits higher, so less ceiling and more room shows; kill messages moved to
+  the top left and the tool name shows once. The Settings drawer no longer runs off the right edge.
 - **3D combat feel.** Aim down sights (right-click, Shift while not moving forward, the ADS button or gamepad LT) with
   tighter spread and view; nucleus hits show CRIT numbers, a crunch and a double-chevron marker; oxygen and cryo tanks
   in the Waiting Room, Central Lab and Ambulance Bay can be shot until they blow, and return each round.
