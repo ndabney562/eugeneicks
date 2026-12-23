@@ -3058,7 +3058,8 @@ export class FpsGame {
 
     const activeBoss = this.enemies.enemies.find((e) => e.alive && e.def.boss) ?? null;
     const music = this.exfilActive ? 'exfil' : activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic';
-    fpsAudio.updateMusic(dt, settings.music ? music : 'off');
+    // The music switch lives in the app's Settings; the web 3D menus have none, so 2D's choice doesn't mute it
+    fpsAudio.updateMusic(dt, settings.music || !hasNativeHost() ? music : 'off');
     this.clinic.update(dt, this.elapsed, Boolean(activeBoss), this.isSwarmRound);
     this.clinic.medCrate.facePrizeTo(this.playerPos);
     this.updateBossEntrance(dt);

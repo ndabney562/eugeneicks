@@ -18,6 +18,8 @@ export const CLOUD_KEYS = { save: 'eugeneicks.save.v3', progress: 'eugeneicks.pr
 const AT_KEY = 'eugeneicks.cloud.at';
 /** The synced saves as they were when `at` was last set, to tell when they change. */
 const SIG_KEY = 'eugeneicks.cloud.sig';
+/** Set once the signature also covers the 3D career. */
+const SIG_V_KEY = 'eugeneicks.cloud.sigv';
 
 export interface CloudSave {
   v: 1;
@@ -149,7 +151,7 @@ function canon(value: unknown): string {
 
 /** The synced saves without their date: equal signatures mean nothing changed. */
 function signature(c: CloudSave): string {
-  return canon([c.save, c.progress, c.achievements, c.fps ?? null]);
+  return canon([c.save, c.progress, c.achievements, ...(c.fps ? [c.fps] : [])]);
 }
 
 /**
@@ -158,8 +160,14 @@ function signature(c: CloudSave): string {
  */
 export function noteLocalChanges(now = Date.now()): void {
   try {
-    const sig = signature(localCloud());
-    if (localStorage.getItem(SIG_KEY) === sig) return;
+    const local = localCloud();
+    const sig = signature(local);
+    const stored = localStorage.getItem(SIG_KEY);
+    // Builds before this signed only the 2D saves: the same ones still means nothing new was earned
+    const upgrading = !localStorage.getItem(SIG_V_KEY) && stored === signature({ ...local, fps: null });
+    localStorage.setItem(SIG_V_KEY, '1');
+    if (upgrading) localStorage.setItem(SIG_KEY, sig);
+    if (upgrading || stored === sig) return;
     localStorage.setItem(SIG_KEY, sig);
     localStorage.setItem(AT_KEY, JSON.stringify(now));
   } catch {
@@ -184,6 +192,7 @@ export function applyCloud(theirs: CloudSave): boolean {
     put(CLOUD_KEYS.fps, merged.fps ?? null, mine.fps ?? null);
     localStorage.setItem(AT_KEY, JSON.stringify(merged.at));
     localStorage.setItem(SIG_KEY, signature(localCloud()));
+    localStorage.setItem(SIG_V_KEY, '1');
   } catch {
     return false;
   }
