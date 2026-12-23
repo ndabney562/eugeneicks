@@ -13,7 +13,7 @@ import { reloadProgress } from './progress';
  * game sees the merged saves without a reload. The bridge (core/native.ts) only merges on the title screen.
  */
 
-export const CLOUD_KEYS = { save: 'eugeneicks.save.v3', progress: 'eugeneicks.progress.v1', achievements: 'eugeneicks.achievements.v1' } as const;
+export const CLOUD_KEYS = { save: 'eugeneicks.save.v3', progress: 'eugeneicks.progress.v1', achievements: 'eugeneicks.achievements.v1', fps: 'eugeneicks_fps_stats_v1' } as const;
 /** When this device last changed its saves (ms), so a merge knows whose balances are newer. */
 const AT_KEY = 'eugeneicks.cloud.at';
 /** The synced saves as they were when `at` was last set, to tell when they change. */
@@ -26,6 +26,8 @@ export interface CloudSave {
   save: Record<string, unknown> | null;
   progress: Record<string, unknown> | null;
   achievements: string[];
+  /** The 3D clinic's career (records, CME, armory). Copies from older builds don't have it. */
+  fps?: Record<string, unknown> | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -77,6 +79,22 @@ function mergeProgress(mine: Obj | null, mineAt: number, theirs: Obj | null, the
   };
 }
 
+/** Left out when there's no 3D career yet. */
+const fpsField = (fps: Obj | null): { fps?: Obj } => (fps ? { fps } : {});
+
+function mergeFps(mine: Obj | null, mineAt: number, theirs: Obj | null, theirsAt: number): Obj | null {
+  if (!mine || !theirs) return mine ?? theirs;
+  const newer = theirsAt > mineAt ? theirs : mine;
+  const max = (key: string) => Math.max(num(mine[key]), num(theirs[key]));
+  return {
+    ...newer,
+    bestScore: max('bestScore'), bestRound: max('bestRound'), bestStreak: max('bestStreak'),
+    totalKills: max('totalKills'), totalShifts: max('totalShifts'), exfilsCompleted: max('exfilsCompleted'),
+    armoryUpgrades: [...new Set([...strings(mine.armoryUpgrades), ...strings(theirs.armoryUpgrades)])],
+    byDifficulty: mergeRecords(mine.byDifficulty, theirs.byDifficulty),
+  };
+}
+
 /** Both devices' progress in one: nothing earned on either is lost. */
 export function mergeCloud(mine: CloudSave, theirs: CloudSave): CloudSave {
   return {
@@ -85,6 +103,7 @@ export function mergeCloud(mine: CloudSave, theirs: CloudSave): CloudSave {
     save: mergeSave(mine.save, theirs.save),
     progress: mergeProgress(mine.progress, mine.at, theirs.progress, theirs.at),
     achievements: [...new Set([...mine.achievements, ...theirs.achievements])].sort(),
+    ...fpsField(mergeFps(mine.fps ?? null, mine.at, theirs.fps ?? null, theirs.at)),
   };
 }
 
@@ -98,13 +117,14 @@ function read(key: string): unknown {
 
 /** This device's saves, as the copy the app keeps in iCloud. */
 export function localCloud(): CloudSave {
-  const save = read(CLOUD_KEYS.save), progress = read(CLOUD_KEYS.progress);
+  const save = read(CLOUD_KEYS.save), progress = read(CLOUD_KEYS.progress), fps = read(CLOUD_KEYS.fps);
   return {
     v: 1,
     at: num(read(AT_KEY)),
     save: save && typeof save === 'object' ? (save as Obj) : null,
     progress: progress && typeof progress === 'object' ? (progress as Obj) : null,
     achievements: strings(read(CLOUD_KEYS.achievements)).sort(),
+    ...fpsField(fps && typeof fps === 'object' ? (fps as Obj) : null),
   };
 }
 
@@ -117,6 +137,7 @@ export function parseCloud(value: unknown): CloudSave | undefined {
     save: Object.keys(obj(o.save)).length ? obj(o.save) : null,
     progress: Object.keys(obj(o.progress)).length ? obj(o.progress) : null,
     achievements: strings(o.achievements),
+    ...fpsField(Object.keys(obj(o.fps)).length ? obj(o.fps) : null),
   };
 }
 
@@ -128,7 +149,7 @@ function canon(value: unknown): string {
 
 /** The synced saves without their date: equal signatures mean nothing changed. */
 function signature(c: CloudSave): string {
-  return canon([c.save, c.progress, c.achievements]);
+  return canon([c.save, c.progress, c.achievements, c.fps ?? null]);
 }
 
 /**
@@ -160,6 +181,7 @@ export function applyCloud(theirs: CloudSave): boolean {
     put(CLOUD_KEYS.save, merged.save, mine.save);
     put(CLOUD_KEYS.progress, merged.progress, mine.progress);
     put(CLOUD_KEYS.achievements, merged.achievements, mine.achievements);
+    put(CLOUD_KEYS.fps, merged.fps ?? null, mine.fps ?? null);
     localStorage.setItem(AT_KEY, JSON.stringify(merged.at));
     localStorage.setItem(SIG_KEY, signature(localCloud()));
   } catch {

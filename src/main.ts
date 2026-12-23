@@ -1,20 +1,14 @@
 import { resumeAudio } from './core/sfx';
 import { registerOffline, watchForUpdates } from './core/updates';
 import { NATIVE } from './core/native';
+import { chooseAppMode, savedAppMode } from './core/appMode';
 
-const params = new URLSearchParams(window.location.search);
-let savedNativeMode: string | null = null;
-try {
-  savedNativeMode = window.localStorage.getItem('eugeneicks.mode');
-} catch {
-  savedNativeMode = null;
-}
-const wants3D = params.get('mode') === '3d' || (params.get('mode') !== '2d' && NATIVE && savedNativeMode === '3d');
-const useClassic2D = !wants3D && (
-  params.get('mode') === '2d'
-  || NATIVE
-  || Boolean((window as unknown as { __FORCE_2D__?: boolean }).__FORCE_2D__)
-);
+const useClassic2D = chooseAppMode({
+  param: new URLSearchParams(window.location.search).get('mode'),
+  native: NATIVE,
+  saved: savedAppMode(),
+  force2d: Boolean((window as unknown as { __FORCE_2D__?: boolean }).__FORCE_2D__),
+}) === '2d';
 
 // iOS silences audio after calls, Siri or app switches; any touch brings it back.
 document.addEventListener('touchend', resumeAudio, { passive: true });

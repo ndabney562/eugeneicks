@@ -46,10 +46,10 @@ The game started in 2D, and that version is one click away on the title screen.
 
 What the iPhone app adds:
 
-- The same title screen and menus as the web (Providers, Locker, Board, Atlas, Today's Shift), so nothing is missing in the app.
-- A native Settings sheet behind the title's gear, with haptics and the app and game versions.
-- Game Center behind the `LEADERBOARD` tab: best scores per difficulty and achievements.
-- Haptics when you are hit, use a Sinus Purge, meet or beat a boss, or unlock something. You can turn them off.
+- It opens the 3D clinic. 2D Classic is one tap away, and the app remembers which you chose.
+- A native Settings sheet (APP SETTINGS in 3D, the gear in 2D Classic), with haptics and the app and game versions.
+- Game Center: best scores per difficulty and achievements.
+- iCloud saves, and haptics you can turn off.
 - Landscape only. The game runs offline from a copy bundled in the app.
 
 ## Run the iPhone app

@@ -1,4 +1,5 @@
 import type { WeaponState } from './weapons';
+import { switchAppMode } from '../core/appMode';
 import { getEffectiveEquipment, getPackAPunchName, getTierLabel } from './weapons';
 import {
   ARMORY_UPGRADES,
@@ -568,6 +569,7 @@ export class FpsHud {
           </div>
           <div class="p-row" id="set-a11y-import-status" aria-live="polite" style="font-size:11px;opacity:0.85;cursor:default;display:none;"></div>
           <button class="p-row" id="set-a11y-reset-btn">RESET A11Y TO DEFAULTS</button>
+          <button class="p-row" id="set-app-btn" hidden>APP SETTINGS · PRIVACY</button>
           <a href="?mode=2d" class="p-row p-link">SWITCH TO CLASSIC 2D MODE</a>
         </div>
       </div>
@@ -888,13 +890,11 @@ export class FpsHud {
       if (this.dailyShiftMeta) this.setDailyShiftMeta(this.dailyShiftMeta, enabled);
     });
 
-    this.root.querySelector('#title-2d-link')!.addEventListener('click', (e) => {
-      try { window.localStorage.setItem('eugeneicks.mode', '2d'); } catch { /* ignore */ }
-      if (hasNativeHost()) {
-        e.preventDefault();
-        window.location.search = '?native&mode=2d';
-      }
-    });
+    // All three 2D Classic links; an href alone would drop `?native` in the app
+    this.root.querySelectorAll('a[href="?mode=2d"]').forEach((link) => link.addEventListener('click', (e) => {
+      e.preventDefault();
+      switchAppMode('2d');
+    }));
     this.root.querySelector('#title-ranks-btn')!.addEventListener('click', () => {
       if (hasNativeHost()) {
         postNativeMessage({ type: 'openGameCenter' });
@@ -923,6 +923,13 @@ export class FpsHud {
     this.goSubmitBtn.addEventListener('click', () => {
       void this.handleSubmitScore();
     });
+    // In the app scores go to Game Center, so nothing is posted to the web board
+    this.root.querySelector<HTMLElement>('.go-submit-row')!.hidden = hasNativeHost();
+
+    // The app's own sheet: haptics, music, privacy policy
+    const appBtn = this.root.querySelector('#set-app-btn') as HTMLButtonElement;
+    appBtn.hidden = !hasNativeHost();
+    appBtn.addEventListener('click', () => postNativeMessage({ type: 'openSettings' }));
 
     // Settings drawer
     const titleSettingsBtn = this.root.querySelector('#title-settings-btn') as HTMLButtonElement;
@@ -2607,6 +2614,7 @@ const HUD_CSS = `
 .go-submit-btn { width: auto; padding: 9px 12px; white-space: nowrap; background: #1e3a4c; border-color: #38bdf8; color: #e0f2fe; }
 .go-submit-status { font-size: 11px; color: #7fffd4; font-weight: 800; }
 .go-submit-status[hidden] { display: none; }
+.go-submit-row[hidden] { display: none; }
 .lb-list { display: flex; flex-direction: column; gap: 5px; max-height: 46vh; overflow-y: auto; text-align: left; }
 .lb-row {
   display: flex; justify-content: space-between; align-items: center;

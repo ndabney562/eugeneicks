@@ -17,6 +17,41 @@ const back = (page: import('@playwright/test').Page, scene: string) =>
     all(window.game.scene.getScene(key).children.list).find((c: any) => c.text === 'BACK').emit('pointerup');
   }, scene);
 
+test('the app opens the 3D clinic, takes its settings, and switches to 2D Classic and back', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__native = [];
+    delete (window as any).__FORCE_2D__;
+    (window as any).webkit = { messageHandlers: { eugeneicks: { postMessage: (message: unknown) => window.__native.push(message) } } };
+  });
+  const lastSnapshot = () => page.evaluate(() => window.__native.filter((m) => m.type === 'snapshot').at(-1));
+  await page.goto('./?native');
+  await page.waitForFunction(() => window.__native.some((m) => m.type === 'ready'));
+  expect(await lastSnapshot()).toMatchObject({ mode: '3d' });
+  // Scores go to Game Center here: nothing offers to post a name online (the listing says no data collected)
+  await expect(page.locator('.go-submit-row')).toHaveAttribute('hidden', '');
+
+  await page.evaluate(() => window.eugeneicksNative.setSettings({ sound: false, difficulty: 'walkIn', character: 'kaya' }));
+  expect(await lastSnapshot()).toMatchObject({ settings: { sound: false, difficulty: 'walkIn', character: 'kaya' } });
+  await expect(page.locator('#title-pal-name')).toHaveText(/derick/i);
+  await expect(page.locator('.mode-pill[data-diff="walkIn"]')).toHaveClass(/active/);
+
+  await page.locator('#title-settings-btn').click();
+  await page.locator('#set-app-btn').click();
+  expect(await posted(page, 'openSettings')).toBe(1);
+  await page.locator('#set-close-btn').click();
+
+  await page.locator('#title-2d-link').click();
+  await page.waitForURL(/native&mode=2d/);
+  await page.waitForFunction(() => window.__native.some((m) => m.type === 'ready'));
+  expect(await lastSnapshot()).toMatchObject({ mode: '2d' });
+  await active(page, 'Title');
+
+  await tapObject(page, 'Title', 'clinic3dButton');
+  await page.waitForURL(/native&mode=3d/);
+  await page.locator('#fps-start-btn').click();
+  await page.waitForFunction(() => window.__native.some((m) => m.type === 'playing'));
+});
+
 test('native host boots to the web title with a snapshot, validates settings, and hears exits and shifts', async ({ page }) => {
   await bootAsApp(page);
   await active(page, 'Title');
