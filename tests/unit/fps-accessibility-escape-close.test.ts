@@ -8,6 +8,6 @@ describe('Wave 33: Settings drawer Escape-key close & focus restoration', () => 
   it('closes settingsDrawer and restores focus to #title-settings-btn on Escape', () => {
     expect(hudSrc).toContain("e.key === 'Escape' && !this.settingsDrawer.hidden");
     expect(hudSrc).toContain('this.settingsDrawer.hidden = true;');
-    expect(hudSrc).toContain('titleSettingsBtn.focus();');
+    expect(hudSrc).toContain('settingsOpener.focus();');
   });
 });
