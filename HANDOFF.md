@@ -84,8 +84,10 @@
   one tap away, both ways), with the native bridge, Settings sheet, haptics, cloud saves and 3D achievements;
   new listing copy (`app-store-listing/listing.json` outside the repo; old copy kept as `listing-2d-rejected.json`)
   and a 3D screenshot script. **Nothing goes to Apple without Noah's yes** (no upload, no resubmit, no reply).
-  Left: merge the PR; rerun `node scripts/app-store-screenshots.mjs` after `claude/waiting-room-polish` lands (it
-  moves the HUD's top buttons off the room name); check iCloud and haptics on a real iPhone; ask Noah to resubmit.
+  The HUD button fix (top buttons off the room name) is cherry-picked from `claude/waiting-room-polish`; that
+  branch should rebase after this PR merges. Passed: web build, 345 unit tests, smoke 207/0, `swift test`,
+  `xcodebuild test`. Left: merge the PR; rerun `node scripts/app-store-screenshots.mjs` (again once the waiting-room
+  polish lands); check iCloud and haptics on a real iPhone; ask Noah to resubmit.
   Apple could still call the 3D game spam: wave survival with wall purchases is a familiar format.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
   - 1a. [Assigned: Claude Code] iOS CI never gets a runner: every run since 2026-11-03 (macos-26 on main, macos-15 on
@@ -121,6 +123,6 @@
 
 <!-- hivemind:auto -->
 - **Last test result:** `swift test --package-path ios/EugeneicksKit 2>&1 | grep -E "error|Executed|failed" | head -12` → result unknown (2026-12-22T23:09:13-0500)
-- **Last commit hash:** b77e90d
-- **Model + timestamp:** claude / 2026-12-23T00:06:15-0500
+- **Last commit hash:** 4ec93cc
+- **Model + timestamp:** claude / 2026-12-23T02:39:11-0500
 <!-- /hivemind:auto -->
