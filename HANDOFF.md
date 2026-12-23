@@ -87,8 +87,12 @@
   The HUD button fix (top buttons off the room name) is cherry-picked from `claude/waiting-room-polish`; that
   branch should rebase after PR #67 merges. Passed: web build, 347 unit tests, smoke 207/0, native e2e 6/6,
   `swift test`, `xcodebuild test`. Reviews: Codex and Gemini unavailable, reviewed blind by Claude (fresh
-  context, diff only). Store pictures retaken into `output/app-store/` (git-ignored). Left: merge PR #67; retake
+  context, diff only). Store pictures retaken into `output/app-store/` (git-ignored). PR #67 merged 2026-12-23 (`112a240`).
+  Nothing uploaded to Apple. Left: retake
   pictures once the waiting-room polish lands; check iCloud and haptics on a real iPhone; ask Noah to resubmit.
+  Minor review notes, not fixed: RESTART SHIFT from pause may keep the old difficulty/Pal until the run ends or
+  you quit to the title; Game Center bests now come from the 3D clinic only; an armory upgrade bought on the
+  older device can merge back without its CME cost.
   Apple could still call the 3D game spam: wave survival with wall purchases is a familiar format.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
   - 1a. [Assigned: Claude Code] iOS CI never gets a runner: every run since 2026-11-03 (macos-26 on main, macos-15 on
