@@ -38,7 +38,16 @@
     Noah approved the look.
   - 2026-11-02, PR #4: the title's tab pills are 25% bigger, lower and nearer the middle, and the whole pill takes the
     tap (`DISPLAY.titleTabs`). Noah found them hard to press.
-- **In progress:** 2026-11-03: **EUGENEICKS 1.0 (53) submitted; App Store state WAITING_FOR_REVIEW.** Free, United States only.
+- **In progress:** 2026-12-22: **EUGENEICKS 1.0 (53) is REJECTED** (submission 239aab8e, UNRESOLVED_ISSUES). Not
+  resubmitted; resubmitting or replying to Apple needs Noah's yes.
+  - 2026-11-04: Guideline 2.1, information needed. Noah replied with a screen recording; resubmitted 2026-11-05.
+  - 2026-11-16: **Guideline 4.3(a), Design, Spam** (reviewed on iPad Air 11" M3): binary, metadata and/or concept
+    similar to other developers' apps with only minor differences. Apple asks for distinct content and
+    functionality, and warns of longer reviews and account removal for repeated non-compliant submissions.
+  - What Apple saw: the 2D game. The app still opens `index.html?native`, which boots 2D Classic, and nothing in the
+    app switches to 3D (`src/main.ts`). A new build of `main` as it is would ship 2D again.
+  - Before 3D can be the app's game: it has no Game Center achievements and no LARGE TEXT, and its settings, haptics
+    and iCloud saves need checking on iPhone and iPad against the listing's claims.
   Store page filled through the API (docs/APP-STORE.md "Store page"); Noah did App Privacy, review contact and the
   Submit. Game Center enabled on the version and all 34 achievements + 3 leaderboards attached to the release.
   PR #20 (controller keys, iOS version 1.0) merged on local checks with Noah's OK.
@@ -70,9 +79,9 @@
     (entitlement `com.apple.developer.ubiquity-kvstore-identifier`), sends the cloud copy to the game on `ready` and on
     external change with a `gen` counter, and ignores posts older than the last `gen` it sent. Merge only on the title
     screen, never mid-shift; reload `progress.ts`/`achievements.ts` state after a merge.
-- **Next step (exact):** 0. [Assigned: Claude Code] 2026-11-04: still WAITING_FOR_REVIEW (submitted 2026-11-03 22:10 UTC). Check the review: `ASC_KEY=~/Downloads/AuthKey_8N39839RBM.p8 ASC_ISSUER=<Noah's issuer ID>`
-  then `appStoreVersions` state (scripts in `~/Desktop/AI.Stuff/Apps.Games/Local.Stuff/eugeneicks/app-store-listing/`).
-  If Apple rejects it, read the Resolution Center message (Noah pastes it) and fix.
+- **Next step (exact):** 0. [Waiting on Noah] 2026-12-22: pick the answer to the 4.3(a) rejection. (a) Recommended:
+  make the 3D clinic game what the app opens, close the gaps above, rewrite the listing and screenshots around what
+  is unique to it, then ask before resubmitting. (b) Reply to Apple defending build 53 as original, no code change.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
   - 1a. [Assigned: Claude Code] iOS CI never gets a runner: every run since 2026-11-03 (macos-26 on main, macos-15 on
     `ci/ios-macos-15`) sat with no runner and was cancelled. GitHub's annotation: "The job was not acquired by Runner
