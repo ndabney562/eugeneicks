@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { switchAppMode } from '../core/appMode';
 import { MENU, menuButton, preloadMenuArt } from '../ui/menuTheme';
 import { renderMenuTopPanel, MenuHeaderComponents } from '../ui/menuHeader';
 import { DISPLAY } from '../config/display';
@@ -46,6 +47,8 @@ export class TitleScene extends Phaser.Scene {
   private difficultyButton!: Phaser.GameObjects.Text;
   private difficultyInfo!: Phaser.GameObjects.Text;
   private modeButton!: Phaser.GameObjects.Text;
+  /** The way back to the 3D clinic, which is what the app opens. */
+  private clinic3dButton!: Phaser.GameObjects.Text;
   private modeInfo!: Phaser.GameObjects.Text;
   /** The pre-shift panel: today's two modifiers, the day's best, CLOCK IN / BACK. */
   private dailyPanel!: Phaser.GameObjects.Container;
@@ -157,6 +160,14 @@ export class TitleScene extends Phaser.Scene {
       fontFamily: font, fontSize: '15px', fontStyle: 'bold', color: COLORS.uiText, backgroundColor: '#0d2b2ecc', padding: { x: 8, y: 4 },
     }).setOrigin(0, 0.5);
 
+    this.clinic3dButton = this.add.text(0, 0, '3D CLINIC  →', {
+      fontFamily: font, fontSize: '16px', fontStyle: '900', color: '#04242c', backgroundColor: '#7fffd4', padding: { x: 14, y: 9 },
+    }).setOrigin(1, 0.5).setDepth(5).setInteractive({ useHandCursor: true });
+    this.clinic3dButton.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => {
+      e.stopPropagation();
+      switchAppMode('3d');
+    });
+
     this.showDifficulty();
     this.showMode();
     this.showDailyBest();
@@ -197,7 +208,7 @@ export class TitleScene extends Phaser.Scene {
       if (this.dailyPanel.visible) return;
       const buttons: Phaser.GameObjects.GameObject[] = [
         this.providersButton, this.leaderboardButton, this.updatePill, this.continueButton,
-        this.boardButton, this.lockerButton, this.atlasButton, this.dailyButton, this.difficultyButton, this.modeButton,
+        this.boardButton, this.lockerButton, this.atlasButton, this.dailyButton, this.difficultyButton, this.modeButton, this.clinic3dButton,
         this.tap, this.portrait, this.pickInfo,
       ];
       if (buttons.some((b) => over.includes(b))) return;
@@ -277,6 +288,7 @@ export class TitleScene extends Phaser.Scene {
     this.difficultyInfo.setVisible(false);
     this.dailyBestText.setVisible(false);
     this.updatePill.setOrigin(0.5).setPosition(w / 2, 76).setFontSize(15);
+    this.clinic3dButton.setPosition(w - Math.max(20, safe.right + 14), 82);
 
     // Style bottom buttons as glossy 3D floating pills (matching the Gemini title mock-up
     for (const b of [this.tap, this.modeButton, this.difficultyButton, this.dailyButton, this.continueButton]) {

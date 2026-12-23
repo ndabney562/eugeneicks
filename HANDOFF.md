@@ -80,17 +80,16 @@
     external change with a `gen` counter, and ignores posts older than the last `gen` it sent. Merge only on the title
     screen, never mid-shift; reload `progress.ts`/`achievements.ts` state after a merge.
 - **Next step (exact):** 0. [Assigned: Claude, "Personal — fix the EUGENEICKS App Store rejection — part 2"]
-  2026-12-22 Noah: "Yes, build 3D". Make the 3D clinic game what the iPhone app opens, close the gaps below,
-  rewrite the listing and screenshots, and ask Noah again before anything goes to Apple.
-  Gaps checked in code 2026-12-22 (3D not yet run in the iOS app or simulator):
-  - `src/main.ts` boots 2D under `?native`; nothing sets `eugeneicks.mode` to `3d`. The 3D HUD's 2D CLASSIC link
-    saves `2d`, and 2D has no way back.
-  - 3D never installs the bridge (`src/core/native.ts`): no `window.eugeneicksNative`, snapshot, cloudSave,
-    openSettings or haptic messages, so no Game Center, iCloud or Settings sheet, and haptics do nothing on iPhone.
-  - No achievements in 3D (only `GameScene` unlocks them); many of the 34 have no 3D equivalent.
-  - 3D saves (`eugeneicks_fps_*`) are not in `src/core/cloudSave.ts`. Leaderboards read 2D records only.
-  - 3D already has a HUD text size button and reduced motion; check both on an iPhone and iPad screen.
-  - `tests/e2e/native.spec.ts` and `scripts/smoke-test.mjs` (near line 2462) expect `?native` to show 2D.
+  2026-12-22 Noah: "Yes, build 3D". Built on `claude/3d-iphone-app`: the app opens the 3D clinic (2D Classic stays
+  one tap away, both ways), with the native bridge, Settings sheet, haptics, cloud saves and 3D achievements;
+  new listing copy (`app-store-listing/listing.json` outside the repo; old copy kept as `listing-2d-rejected.json`)
+  and a 3D screenshot script. **Nothing goes to Apple without Noah's yes** (no upload, no resubmit, no reply).
+  The HUD button fix (top buttons off the room name) is cherry-picked from `claude/waiting-room-polish`; that
+  branch should rebase after PR #67 merges. Passed: web build, 347 unit tests, smoke 207/0, native e2e 6/6,
+  `swift test`, `xcodebuild test`. Reviews: Codex and Gemini unavailable, reviewed blind by Claude (fresh
+  context, diff only). Store pictures retaken into `output/app-store/` (git-ignored). Left: merge PR #67; retake
+  pictures once the waiting-room polish lands; check iCloud and haptics on a real iPhone; ask Noah to resubmit.
+  Apple could still call the 3D game spam: wave survival with wall purchases is a familiar format.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
   - 1a. [Assigned: Claude Code] iOS CI never gets a runner: every run since 2026-11-03 (macos-26 on main, macos-15 on
     `ci/ios-macos-15`) sat with no runner and was cancelled. GitHub's annotation: "The job was not acquired by Runner
@@ -124,7 +123,7 @@
 - CLAUDE.md, AGENTS.md, PROJECT.md, docs/ROADMAP.md, docs/MY_CONTRIBUTIONS.md, docs/APP-STORE.md.
 
 <!-- hivemind:auto -->
-- **Last test result:** `Local (Noah's Mac): typecheck, build, unit 206/206, smoke 207/0, regression 162 passed, \`swift test\` 29/29, \`xcodebui` → result unknown (2026-11-02T09:32:04-0500)
-- **Last commit hash:** 6547fa3
-- **Model + timestamp:** claude / 2026-12-22T22:50:22-0500
+- **Last test result:** `git add HANDOFF.md docs/CHANGELOG.md ios/Eugeneicks/Services/WebGameHost.swift scripts/app-store-screenshots.mjs src/fps` → Tests  11 passed (11) (2026-12-23T02:52:37-0500)
+- **Last commit hash:** 1669c0a
+- **Model + timestamp:** claude / 2026-12-23T05:04:24-0500
 <!-- /hivemind:auto -->

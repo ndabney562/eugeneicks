@@ -58,19 +58,18 @@ final class WebGameHost: NSObject, GameCommandSending {
     document.addEventListener('pointerdown', () => { window.__eugeneicksTouches++; }, { capture: true, passive: true });
     """
 
-    /// The touches seen so far and the title's START SHIFT (or NEW SHIFT) pill as fractions of the page, or null off the title.
+    /// The touches seen so far and the 3D title's START SHIFT button as fractions of the page, or null off the title.
     private static let inputReport = """
     (() => {
       let startShift = null;
-      if (typeof game !== 'undefined') {
-        const title = game.scene.getScene('Title');
-        const canvas = document.querySelector('canvas');
-        const pill = title && title.scene.isActive() && title.children.list.find((c) => c.visible && /^(START|NEW) SHIFT/.test(c.text || ''));
-        if (pill && canvas) {
-          const b = pill.getBounds();
-          const r = canvas.getBoundingClientRect();
-          startShift = [(r.left + b.centerX * r.width / game.scale.width) / innerWidth, (r.top + b.centerY * r.height / game.scale.height) / innerHeight];
-        }
+      const button = document.getElementById('fps-start-btn');
+      const r = button && button.getBoundingClientRect();
+      // checkVisibility needs iOS 17.4; the app runs on 17.0
+      const shown = () => button.checkVisibility
+        ? button.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+        : getComputedStyle(button).visibility !== 'hidden';
+      if (r && r.width > 0 && shown()) {
+        startShift = [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight];
       }
       return JSON.stringify({ touches: window.__eugeneicksTouches || 0, startShift });
     })()
@@ -109,14 +108,14 @@ final class WebGameHost: NSObject, GameCommandSending {
                 if message == .playing {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
                         guard let view = self?.webView else { return }
-                        view.evaluateJavaScript("JSON.stringify({inner:[innerWidth,innerHeight],visual:[visualViewport.width,visualViewport.height],portrait:document.body.className,canvas:document.querySelector('canvas').getBoundingClientRect().toJSON(),parent:document.getElementById('game').getBoundingClientRect().toJSON()})") { [weak self] value, _ in
+                        view.evaluateJavaScript("JSON.stringify({inner:[innerWidth,innerHeight],visual:[visualViewport.width,visualViewport.height],portrait:document.body.className,canvas:document.querySelector('#game canvas').getBoundingClientRect().toJSON(),parent:document.getElementById('game').getBoundingClientRect().toJSON()})") { [weak self] value, _ in
                             self?.store.layoutDiagnostic = value as? String ?? "unavailable"
                         }
                     }
                 }
                 if message == .ready {
                     // Every text on the title screen: the UI test checks the web menus are all there
-                    webView?.evaluateJavaScript("JSON.stringify(game.scene.getScene('Title').children.list.filter(c => c.text).map(c => c.text))") { [weak self] value, _ in
+                    webView?.evaluateJavaScript("JSON.stringify(Array.from(document.querySelectorAll('.title-overlay h1, .title-overlay button, .title-overlay a')).map(e => e.textContent.trim()))") { [weak self] value, _ in
                         self?.store.titleDiagnostic = value as? String ?? "unavailable"
                     }
                 }

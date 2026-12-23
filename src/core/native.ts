@@ -17,6 +17,8 @@ import { saveSettings, settings, type Settings } from './settings';
 import { setSfxMuted } from './sfx';
 import { localDate, dailyShift } from './shift';
 import { savedShift } from './shiftSave';
+import type { AppMode } from './appMode';
+import { loadCareerStats } from '../fps/persistence';
 
 /**
  * NATIVE HOST: the iPhone app (ios/) runs this same build inside a WKWebView, opened with `?native`. The game
@@ -36,6 +38,22 @@ function post(msg: NativeMessage): void { postNativeMessage(msg); }
 /** Settings the app may change from its Settings sheet. */
 const SETTABLE: (keyof Settings)[] = ['autoAim', 'twinStick', 'sound', 'music', 'autoRefill', 'reducedMotion', 'character', 'difficulty'];
 
+/**
+ * Whichever game is running: the 3D clinic (the app's game) or 2D Classic. The bridge asks it where it is and
+ * tells it what the app changed.
+ */
+export interface GameHost {
+  mode: AppMode;
+  /** On the title screen, the only time another device's saves are merged in. */
+  atTitle(): boolean;
+  redrawTitle(): void;
+  /** Settings the game keeps itself, reported in place of the shared ones. */
+  settings?(): Partial<Settings>;
+  settingsChanged?(changes: Partial<Settings>): void;
+}
+
+let host: GameHost | undefined;
+
 /** Everything the app reads (Game Center sends new bests and unlocks), read fresh from the saves. */
 export function snapshot(): NativeMessage {
   const save = loadSave();
@@ -43,12 +61,16 @@ export function snapshot(): NativeMessage {
   const date = localDate();
   const best = dailyBest(date);
   const saved = savedShift();
+  // Game Center's boards are the 3D clinic's
+  const bests = loadCareerStats().byDifficulty ?? {};
+  const is3D = host?.mode === '3d';
   return {
     type: 'snapshot',
     version: __APP_VERSION__,
-    settings: Object.fromEntries(SETTABLE.map((k) => [k, settings[k]])),
-    pals: CHARACTERS.map((c) => ({ id: c.id, name: c.name, short: c.short, blurb: c.blurb, price: c.price, unlocked: doctorUnlocked(c.id) })),
-    difficulties: DIFFICULTIES.map((d) => ({ id: d.id, name: d.name, blurb: d.blurb, ...save.records[d.id] })),
+    mode: host?.mode ?? '2d',
+    settings: { ...Object.fromEntries(SETTABLE.map((k) => [k, settings[k]])), ...host?.settings?.() },
+    pals: CHARACTERS.map((c) => ({ id: c.id, name: c.name, short: c.short, blurb: c.blurb, price: c.price, unlocked: is3D || doctorUnlocked(c.id) })),
+    difficulties: DIFFICULTIES.map((d) => ({ id: d.id, name: d.name, blurb: d.blurb, bestScore: 0, bestRound: 0, bestStreak: 0, ...bests[d.id] })),
     totals: { runs: save.runs, totalKills: save.totalKills },
     progress: { credits: prog.credits, nps: prog.nps, bank: prog.bank },
     achievements: achievementList().map(({ def, unlocked }) => ({ id: def.id, name: def.name, how: def.how, unlocked })),
@@ -74,7 +96,6 @@ export function snapshot(): NativeMessage {
 let cloudGen = 0;
 /** A copy from the app waiting for the title screen (merges never happen mid-shift or in another menu). */
 let pendingCloud: { copy: CloudSave; gen: number } | undefined;
-let gameRef: Phaser.Game | undefined;
 
 function sendSnapshot(): void {
   post(snapshot());
@@ -155,15 +176,19 @@ const api = {
   /** Changes settings (unknown keys and wrong types are ignored), applies sound and music, and saves. */
   setSettings(changes: Partial<Settings>): void {
     const target = settings as unknown as Record<string, unknown>;
+    const taken: Record<string, unknown> = {};
     for (const key of SETTABLE) {
       const value = (changes as Record<string, unknown>)[key];
       if (value === undefined || typeof value !== typeof target[key]) continue;
-      // Only a hired Pal goes on shift, and only a real difficulty
-      if (key === 'character' && !doctorUnlocked(String(value))) continue;
+      // Only a hired Pal goes on shift (3D has them all), and only a real difficulty
+      if (key === 'character' && !(host?.mode === '3d' ? CHARACTERS.some((c) => c.id === value) : doctorUnlocked(String(value)))) continue;
       if (key === 'difficulty' && !DIFFICULTIES.some((d) => d.id === value)) continue;
-      target[key] = value;
+      taken[key] = value;
+      // 3D keeps its own Pal: hiring is a 2D Classic rule
+      if (!(key === 'character' && host?.mode === '3d')) target[key] = value;
     }
     saveSettings();
+    host?.settingsChanged?.(taken as Partial<Settings>);
     setSfxMuted(!settings.sound);
     applyVolume();
     sendSnapshot();
@@ -181,12 +206,34 @@ const api = {
     const copy = parseCloud(value);
     if (!copy || typeof gen !== 'number' || gen < cloudGen) return;
     pendingCloud = { copy, gen };
-    const title = gameRef?.scene.getScene('Title');
-    if (!title || !gameRef?.scene.isActive('Title')) return;
-    if (takePendingCloud()) title.scene.restart();
+    if (!host?.atTitle()) return;
+    if (takePendingCloud()) host.redrawTitle();
     else sendSnapshot();
   },
 };
+
+function install(next: GameHost): void {
+  host = next;
+  (window as unknown as { eugeneicksNative: typeof api }).eugeneicksNative = api;
+}
+
+/**
+ * The 3D clinic's side of the bridge. Returns what to call when its title screen comes up (`titleShown`) and when
+ * saved progress changes (`changed`). Does nothing in a browser.
+ */
+export function installNativeBridge3D(game: Omit<GameHost, 'mode'>): { titleShown(): void; changed(): void } {
+  if (!NATIVE) return { titleShown() {}, changed() {} };
+  install({ ...game, mode: '3d' });
+  events.on(GameEvents.AchievementUnlocked, () => haptic('achievement'));
+  return {
+    titleShown() {
+      if (takePendingCloud()) game.redrawTitle();
+      sendSnapshot();
+      post({ type: 'ready' });
+    },
+    changed: sendSnapshot,
+  };
+}
 
 /**
  * Called once from main.ts. Only does anything inside the app: installs `window.eugeneicksNative`, watches for
@@ -194,8 +241,11 @@ const api = {
  */
 export function installNativeBridge(game: Phaser.Game): void {
   if (!NATIVE) return;
-  (window as unknown as { eugeneicksNative: typeof api }).eugeneicksNative = api;
-  gameRef = game;
+  install({
+    mode: '2d',
+    atTitle: () => !!game.scene.isActive('Title'),
+    redrawTitle: () => game.scene.getScene('Title').scene.restart(),
+  });
   watchForHaptics();
   // The scenes exist once the game is ready; the title screen is created after Boot and after every exit
   game.events.once(Phaser.Core.Events.READY, () => {

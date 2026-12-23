@@ -5,6 +5,8 @@ import Foundation
 /// a missing field falls back to an empty value, so an older or newer game build never breaks the app.
 public struct GameSnapshot: Codable, Equatable, Sendable {
     public var version: String
+    /// `3d` (the clinic) or `2d` (Classic): which game the settings are for.
+    public var mode: String
     public var settings: GameSettings
     public var pals: [Pal]
     public var difficulties: [Difficulty]
@@ -17,6 +19,7 @@ public struct GameSnapshot: Codable, Equatable, Sendable {
 
     public init(
         version: String = "",
+        mode: String = "2d",
         settings: GameSettings = GameSettings(),
         pals: [Pal] = [],
         difficulties: [Difficulty] = [],
@@ -28,6 +31,7 @@ public struct GameSnapshot: Codable, Equatable, Sendable {
         savedShift: SavedShift? = nil
     ) {
         self.version = version
+        self.mode = mode
         self.settings = settings
         self.pals = pals
         self.difficulties = difficulties
@@ -42,6 +46,7 @@ public struct GameSnapshot: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
+        mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "2d"
         settings = try c.decodeIfPresent(GameSettings.self, forKey: .settings) ?? GameSettings()
         pals = try c.decodeIfPresent([Pal].self, forKey: .pals) ?? []
         difficulties = try c.decodeIfPresent([Difficulty].self, forKey: .difficulties) ?? []
