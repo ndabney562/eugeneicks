@@ -41,7 +41,6 @@ import {
 } from './accessibilityMotion';
 import {
   getHudTextScaleFactor,
-  getHudTextScaleLabel,
   loadHighContrastReticle,
   loadHudTextScale,
   nextHudTextScale,
@@ -51,7 +50,6 @@ import {
 } from './accessibilityHudScale';
 import {
   getReticleColorHex,
-  getReticleColorLabel,
   loadReticleColorPreset,
   nextReticleColorPreset,
   saveReticleColorPreset,
@@ -270,8 +268,6 @@ export class FpsHud {
   private highContrastReticle = false;
   private readonly retBtn: HTMLButtonElement;
   private reticleColor: ReticleColorPreset = 'mint';
-  private readonly hudSfxBtn: HTMLButtonElement;
-  private readonly a11yResetBtn: HTMLButtonElement;
   private readonly a11ySummaryEl: HTMLDivElement;
   private minimapVisible = window.innerHeight > 460;
 
@@ -359,17 +355,9 @@ export class FpsHud {
           <div class="hud-exfil" hidden>EXFIL 0:60 • 0 HOSTILES</div>
         </div>
 
-        <!-- Top-Right: Streak + Colorblind + Map + Pause -->
+        <!-- Top-Right: Streak + Map + Pause -->
         <div class="hud-top-right">
           <div class="hud-streak" hidden>STREAK ×2</div>
-          <button class="hud-map-btn" id="hud-cb-btn" aria-label="Cycle Colorblind Palette">CB</button>
-          <button class="hud-map-btn" id="hud-cc-btn" aria-label="Toggle Audio Captions">CC</button>
-          <button class="hud-map-btn" id="hud-rm-btn" aria-label="Toggle Reduced Motion">RM</button>
-          <button class="hud-map-btn" id="hud-scale-btn" aria-label="Cycle HUD Text Scale">AA</button>
-          <button class="hud-map-btn" id="hud-hc-btn" aria-label="Toggle High-Contrast Reticle">HC</button>
-          <button class="hud-map-btn" id="hud-ret-btn" aria-label="Cycle Reticle Color">RET</button>
-          <button class="hud-map-btn" id="hud-sfx-btn" aria-label="Toggle Mute SFX">SFX</button>
-          <button class="hud-map-btn" id="hud-a11y-reset-btn" aria-label="Reset Accessibility Settings">RST</button>
           <button class="hud-map-btn" id="hud-map-btn" aria-label="Toggle Clinic Map">MAP</button>
           <button class="hud-pause-btn" id="hud-pause-btn" aria-label="Pause">
             <span></span><span></span>
@@ -556,6 +544,18 @@ export class FpsHud {
           </div>
           <button class="p-row" id="set-sens-down">LOWER AIM SENSITIVITY −</button>
           <div class="p-split">
+            <button class="p-row" id="hud-cb-btn" aria-label="Cycle Colorblind Palette"></button>
+            <button class="p-row" id="hud-cc-btn" aria-label="Toggle Audio Captions"></button>
+          </div>
+          <div class="p-split">
+            <button class="p-row" id="hud-rm-btn" aria-label="Toggle Reduced Motion"></button>
+            <button class="p-row" id="hud-scale-btn" aria-label="Cycle HUD Text Scale"></button>
+          </div>
+          <div class="p-split">
+            <button class="p-row" id="hud-hc-btn" aria-label="Toggle High-Contrast Reticle"></button>
+            <button class="p-row" id="hud-ret-btn" aria-label="Cycle Reticle Color"></button>
+          </div>
+          <div class="p-split">
             <button class="p-row" id="set-preset-lowvision">LOW-VISION (Alt+1)</button>
             <button class="p-row" id="set-preset-motionsafe">MOTION-SAFE (Alt+2)</button>
             <button class="p-row" id="set-preset-captions">CAPTIONS (Alt+3)</button>
@@ -587,6 +587,7 @@ export class FpsHud {
             <button class="p-row" id="pause-aimassist-btn">AIM ASSIST: ON</button>
           </div>
           <button class="p-row" id="pause-qual-btn">GRAPHICS: ULTRA</button>
+          <button class="p-row" id="pause-settings-btn">⚙ SETTINGS</button>
           <div class="p-split">
             <button class="p-row" id="fps-restart-btn">RESTART SHIFT</button>
             <button class="p-row p-danger" id="fps-quit-btn">QUIT TO TITLE</button>
@@ -762,8 +763,6 @@ export class FpsHud {
     this.retBtn = this.root.querySelector('#hud-ret-btn')!;
     this.reticleColor = loadReticleColorPreset(window.localStorage);
     this.syncReticleColorUi();
-    this.hudSfxBtn = this.root.querySelector('#hud-sfx-btn')!;
-    this.a11yResetBtn = this.root.querySelector('#hud-a11y-reset-btn')!;
     this.a11ySummaryEl = this.root.querySelector('#set-a11y-summary')!;
     this.syncAccessibilitySummaryUi();
     this.root.querySelector('#set-preset-lowvision')?.addEventListener('click', () => this.applyPreset('lowVision'));
@@ -857,7 +856,6 @@ export class FpsHud {
     this.scaleBtn.addEventListener('click', () => this.cycleHudTextScale());
     this.hcBtn.addEventListener('click', () => this.toggleHighContrastReticle());
     this.retBtn.addEventListener('click', () => this.cycleReticleColor());
-    this.a11yResetBtn.addEventListener('click', () => this.resetAccessibilityPreferences());
     this.root.querySelector('#fps-restart-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-retry-btn')!.addEventListener('click', () => this.callbacks.onRestart());
     this.root.querySelector('#fps-quit-btn')!.addEventListener('click', () => this.callbacks.onQuitToTitle());
@@ -926,12 +924,17 @@ export class FpsHud {
 
     // Settings drawer
     const titleSettingsBtn = this.root.querySelector('#title-settings-btn') as HTMLButtonElement;
-    titleSettingsBtn.addEventListener('click', () => {
-      this.settingsDrawer.hidden = false;
-    });
+    const pauseSettingsBtn = this.root.querySelector('#pause-settings-btn') as HTMLButtonElement;
+    let settingsOpener = titleSettingsBtn;
+    for (const opener of [titleSettingsBtn, pauseSettingsBtn]) {
+      opener.addEventListener('click', () => {
+        settingsOpener = opener;
+        this.settingsDrawer.hidden = false;
+      });
+    }
     this.root.querySelector('#set-close-btn')!.addEventListener('click', () => {
       this.settingsDrawer.hidden = true;
-      titleSettingsBtn.focus();
+      settingsOpener.focus();
     });
 
     const toggleMute = () => {
@@ -941,12 +944,12 @@ export class FpsHud {
     this.root.querySelector('#title-mute-btn')!.addEventListener('click', toggleMute);
     this.root.querySelector('#set-sfx-btn')!.addEventListener('click', toggleMute);
     this.root.querySelector('#pause-sfx-btn')!.addEventListener('click', toggleMute);
-    this.hudSfxBtn.addEventListener('click', toggleMute);
     window.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !this.settingsDrawer.hidden) {
         e.preventDefault();
+        e.stopImmediatePropagation();
         this.settingsDrawer.hidden = true;
-        titleSettingsBtn.focus();
+        settingsOpener.focus();
         return;
       }
       if (isQuickMuteShortcut(e)) {
@@ -1134,9 +1137,6 @@ export class FpsHud {
     this.root.querySelector('#title-mute-btn')!.textContent = this.muted ? 'SFX OFF' : 'SFX ON';
     this.root.querySelector('#set-sfx-btn')!.textContent = sfxText;
     this.root.querySelector('#pause-sfx-btn')!.textContent = sfxText;
-    this.hudSfxBtn.textContent = this.muted ? 'MUTE' : 'SFX';
-    this.hudSfxBtn.title = this.muted ? 'SFX Muted (click to unmute)' : 'SFX On (click to mute)';
-    this.hudSfxBtn.classList.toggle('active', this.muted);
 
     const qText = this.ultraQuality ? 'GRAPHICS: ULTRA' : 'GRAPHICS: HIGH 60FPS';
     this.root.querySelector('#set-qual-btn')!.textContent = qText;
@@ -1784,7 +1784,7 @@ export class FpsHud {
 
   private applyColorblindMode(mode: ColorblindMode): void {
     const p = applyPaletteCssVars(this.root, mode);
-    this.cbBtn.textContent = mode === 'default' ? 'CB' : `CB: ${p.label.slice(0, 4)}`;
+    this.cbBtn.textContent = `COLORS: ${mode === 'default' ? 'DEFAULT' : p.label.toUpperCase()}`;
     this.cbBtn.title = `Palette: ${p.label}`;
     this.cbBtn.classList.toggle('active', mode !== 'default');
   }
@@ -1811,7 +1811,7 @@ export class FpsHud {
   }
 
   private syncAudioCaptionsUi(): void {
-    this.ccBtn.textContent = this.captionsEnabled ? 'CC: ON' : 'CC';
+    this.ccBtn.textContent = this.captionsEnabled ? 'CAPTIONS: ON' : 'CAPTIONS: OFF';
     this.ccBtn.title = this.captionsEnabled ? 'Audio Captions: ON' : 'Audio Captions: OFF';
     this.ccBtn.classList.toggle('active', this.captionsEnabled);
     this.ccBtn.setAttribute('aria-pressed', String(this.captionsEnabled));
@@ -1829,7 +1829,7 @@ export class FpsHud {
   }
 
   private syncReducedMotionUi(): void {
-    this.rmBtn.textContent = this.reducedMotion ? 'RM: ON' : 'RM';
+    this.rmBtn.textContent = this.reducedMotion ? 'LESS MOTION: ON' : 'LESS MOTION: OFF';
     this.rmBtn.title = this.reducedMotion ? 'Reduced Motion: ON' : 'Reduced Motion: OFF';
     this.rmBtn.classList.toggle('active', this.reducedMotion);
     this.rmBtn.setAttribute('aria-pressed', String(this.reducedMotion));
@@ -1848,7 +1848,7 @@ export class FpsHud {
 
   private syncHudTextScaleUi(): void {
     const factor = getHudTextScaleFactor(this.hudTextScale);
-    this.scaleBtn.textContent = getHudTextScaleLabel(this.hudTextScale);
+    this.scaleBtn.textContent = `TEXT SIZE: ${Math.round(factor * 100)}%`;
     this.scaleBtn.title = `HUD Text Scale: ${Math.round(factor * 100)}%`;
     this.scaleBtn.classList.toggle('active', this.hudTextScale !== 'normal');
     this.scaleBtn.setAttribute('aria-pressed', String(this.hudTextScale !== 'normal'));
@@ -1867,7 +1867,7 @@ export class FpsHud {
   }
 
   private syncHighContrastReticleUi(): void {
-    this.hcBtn.textContent = this.highContrastReticle ? 'HC: ON' : 'HC';
+    this.hcBtn.textContent = this.highContrastReticle ? 'BOLD AIM DOT: ON' : 'BOLD AIM DOT: OFF';
     this.hcBtn.title = this.highContrastReticle ? 'High-Contrast Reticle: ON' : 'High-Contrast Reticle: OFF';
     this.hcBtn.classList.toggle('active', this.highContrastReticle);
     this.hcBtn.setAttribute('aria-pressed', String(this.highContrastReticle));
@@ -1887,7 +1887,7 @@ export class FpsHud {
 
   private syncReticleColorUi(): void {
     const hex = getReticleColorHex(this.reticleColor);
-    this.retBtn.textContent = getReticleColorLabel(this.reticleColor);
+    this.retBtn.textContent = `AIM COLOR: ${this.reticleColor.toUpperCase()}`;
     this.retBtn.title = `Reticle Color: ${this.reticleColor}`;
     this.retBtn.classList.toggle('active', this.reticleColor !== 'mint');
     this.retBtn.setAttribute('aria-pressed', String(this.reticleColor !== 'mint'));
@@ -2582,6 +2582,7 @@ const HUD_CSS = `
   display: grid; place-items: center; padding: 14px;
   background: rgba(6, 17, 21, 0.74); backdrop-filter: blur(8px);
 }
+.settings-backdrop { z-index: 31; }
 .settings-backdrop[hidden], .pause-overlay[hidden], .gameover-overlay[hidden], .leaderboard-backdrop[hidden], .armory-backdrop[hidden] { display: none; }
 .armory-cme { font-size: 12px; font-weight: 900; color: #fde047; letter-spacing: 1px; }
 .armory-list { display: flex; flex-direction: column; gap: 6px; text-align: left; }
