@@ -65,7 +65,8 @@ const SCENES = {
   },
   async boss(page) {
     await startShift(page);
-    await settle(page, 3000); // the round banner would show through the boss alert
+    // The round banner would show through the boss alert, and game time runs slow on a busy Mac: wait for it to go
+    await page.waitForSelector('.hud-banner-wrap', { state: 'hidden', timeout: 60000 });
     await stage(page, { ...RECEPTION, germs: [['diamond', 5.5, 0]] });
     await settle(page, 2600);
   },
