@@ -35,6 +35,53 @@ function shadowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
+/** Soft additive halo: a blurred rounded rectangle, white, for lamp bleed on the wall or ceiling around a fitting. */
+export function haloTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetX = 300;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.roundRect(-300 + 34, 40, 60, 48, 14);
+  ctx.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Vision panes: a faint smoked tint with two broad diagonal reflections from the ceiling lamps. */
+function sheenTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(24,30,31,0.3)';
+  ctx.fillRect(0, 0, 128, 256);
+  for (const [at, wide, alpha] of [[70, 46, 0.2], [150, 14, 0.26], [200, 30, 0.1]] as const) {
+    const g = ctx.createLinearGradient(0, at - wide, 0, at + wide);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, `rgba(255,255,255,${alpha})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save();
+    ctx.translate(64, 128);
+    ctx.transform(1, -0.9, 0, 1, 0, 0);
+    ctx.translate(-64, -128);
+    ctx.fillStyle = g;
+    ctx.fillRect(-200, at - wide, 528, wide * 2);
+    ctx.restore();
+  }
+  // Brighter cut edge round the pane
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, 125, 253);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function materials(print: THREE.Texture, oak: THREE.Texture, oakStain: number, anisotropy: number) {
   const std = (p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ metalness: 0, ...p });
   const letters = letterTexture(anisotropy, false);
@@ -51,8 +98,12 @@ function materials(print: THREE.Texture, oak: THREE.Texture, oakStain: number, a
     print: std({ map: print, roughness: 0.62 }),
     /** Behind a pane: the print under a clean reflection. */
     glazed: std({ map: print, roughness: 0.09 }),
-    glass: std({ color: 0x15191a, roughness: 0.06, transparent: true, opacity: 0.4, depthWrite: false }),
-    lit: std({ map: print, emissive: 0xffffff, emissiveMap: print, emissiveIntensity: 0.34, roughness: 0.4 }),
+    glass: std({ map: sheenTexture(), roughness: 0.05, transparent: true, depthWrite: false }),
+    /** LED exit face: the print's letters burn well past white so the bloom picks them up. */
+    lit: std({ map: print, color: 0x8a948e, emissive: 0xffffff, emissiveMap: print, emissiveIntensity: 2.3, roughness: 0.2 }),
+    exitGlow: new THREE.MeshBasicMaterial({
+      map: haloTexture(), color: 0x2cff8a, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    }),
     screen: std({ color: 0x050607, emissive: 0xffffff, emissiveMap: print, emissiveIntensity: 0.55, roughness: 0.12 }),
     pilot: std({ color: 0x0c3a1e, emissive: 0x39c26a, emissiveIntensity: 0.8, roughness: 0.3 }),
     letterEdge: std({ color: 0x9a9c9a, map: letters, alphaTest: 0.5, roughness: 0.34, metalness: 0.85, side: THREE.DoubleSide }),
@@ -111,6 +162,7 @@ class Kit {
       const mesh = new THREE.Mesh(mergeGeometries(geos, false)!, mats[name]);
       for (const g of geos) g.dispose();
       if (name === 'shadow' || name === 'letterShadow') mesh.renderOrder = -1;
+      if (name === 'exitGlow' || name === 'glass') mesh.renderOrder = 2;
       parent.add(mesh);
     }
     this.bins.clear();
@@ -317,6 +369,7 @@ function buildDoors(slots: WaitingRoomSlots, sheet: PrintSheet, mats: Mats): voi
     const hall = door.label.startsWith('HALL');
     const ex = hall ? 1.12 : 0;
     const face = door.frameDepth / 2;
+    frame.add('exitGlow', new THREE.PlaneGeometry(0.95, 0.62), ex, 2.82, face + 0.004);
     frame.box('white', 0.36, 0.225, 0.052, ex, 2.835, face, 0.012);
     frame.add('lit', sheet.face('exit', 0.3, 0.178), ex, 2.838, face + 0.0528);
     frame.box('pilot', 0.006, 0.006, 0.003, ex + 0.155, 2.74, face + 0.051, 0.001);
@@ -577,6 +630,91 @@ function windowViews(slots: WaitingRoomSlots, night: THREE.Texture): void {
   }
 }
 
+/** Clinic wall clock: dark bezel, white dial with ticks and numerals, live hands. Faces +z off the north wall. */
+function buildClock(group: THREE.Group, x: number, y: number, z: number): THREE.Material[] {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(256, 230, 40, 256, 256, 256);
+  g.addColorStop(0, '#fbfaf6');
+  g.addColorStop(1, '#e4e2da');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.translate(256, 256);
+  for (let i = 0; i < 60; i++) {
+    const major = i % 5 === 0;
+    ctx.save();
+    ctx.rotate((i / 60) * Math.PI * 2);
+    ctx.fillStyle = '#1b1d1f';
+    ctx.fillRect(major ? -5 : -1.6, -246, major ? 10 : 3.2, major ? 34 : 15);
+    ctx.restore();
+  }
+  ctx.fillStyle = '#1b1d1f';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 52px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  for (let n = 1; n <= 12; n++) {
+    const a = (n / 12) * Math.PI * 2;
+    ctx.fillText(String(n), Math.sin(a) * 172, -Math.cos(a) * 172 + 2);
+  }
+  ctx.font = '500 20px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  ctx.fillStyle = '#5b605f';
+  ctx.fillText('EUGENELAND', 0, -78);
+  ctx.font = '400 15px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  ctx.fillText('QUARTZ', 0, 84);
+  const dial = new THREE.CanvasTexture(c);
+  dial.colorSpace = THREE.SRGBColorSpace;
+  dial.anisotropy = 4;
+
+  const bezelMat = new THREE.MeshStandardMaterial({ color: 0x1d2022, roughness: 0.38, metalness: 0.1, side: THREE.DoubleSide });
+  const faceMat = new THREE.MeshStandardMaterial({ map: dial, roughness: 0.5 });
+  const handMat = new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.4 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xc4232b, roughness: 0.35 });
+  const lensMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, transparent: true, opacity: 0.08, depthWrite: false });
+  const clock = new THREE.Group();
+  clock.position.set(x, y, z);
+  // Bezel: rounded ring standing 45 mm off the wall
+  const ring = [[0.166, 0.0], [0.184, 0.0], [0.19, 0.012], [0.19, 0.032], [0.184, 0.044], [0.172, 0.046], [0.166, 0.04]];
+  const bezel = new THREE.LatheGeometry(ring.map(([r, h]) => new THREE.Vector2(r, h)), 48).rotateX(Math.PI / 2);
+  clock.add(new THREE.Mesh(bezel, bezelMat));
+  const back = new THREE.Mesh(new THREE.CircleGeometry(0.17, 48), bezelMat);
+  back.position.z = 0.002;
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.167, 64), faceMat);
+  face.position.z = 0.028;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.168, 48), lensMat);
+  lens.position.z = 0.042;
+  lens.renderOrder = 2;
+  clock.add(back, face, lens);
+
+  const hand = (len: number, tail: number, wide: number, depth: number, mat: THREE.Material, z: number): THREE.Mesh => {
+    const geo = new RoundedBoxGeometry(wide, len + tail, depth, 1, Math.min(wide, depth) / 2.2).translate(0, (len - tail) / 2, 0);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.z = z;
+    clock.add(m);
+    return m;
+  };
+  const hour = hand(0.088, 0.018, 0.011, 0.003, handMat, 0.031);
+  const minute = hand(0.132, 0.022, 0.007, 0.003, handMat, 0.0345);
+  const second = hand(0.142, 0.04, 0.0026, 0.002, redMat, 0.038);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 20).rotateX(Math.PI / 2), redMat);
+  cap.position.z = 0.0395;
+  clock.add(cap);
+  // Local time once, then the frame clock: no Date per frame
+  const now = new Date();
+  const start = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds() + now.getMilliseconds() / 1000;
+  const t0 = performance.now();
+  const TAU = Math.PI * 2;
+  face.onBeforeRender = () => {
+    const s = start + (performance.now() - t0) / 1000;
+    // The second hand steps once a second, as a quartz movement does
+    second.rotation.z = -(Math.floor(s % 60) / 60) * TAU;
+    minute.rotation.z = -((s / 60) % 60 / 60) * TAU;
+    hour.rotation.z = -((s / 3600) % 12 / 12) * TAU;
+  };
+  group.add(clock);
+  return [bezelMat, faceMat, handMat, redMat, lensMat];
+}
+
 /** Adds everything; returns the materials that should mirror the room. */
 export function buildFittings(
   slots: WaitingRoomSlots,
@@ -594,15 +732,18 @@ export function buildFittings(
   kit.flush(group, mats);
   buildDoors(slots, sheet, mats);
   windowViews(slots, tex.night);
+  const clockMats = buildClock(group, 11.1, 2.36, room.north + SKIN);
 
   const lens = new THREE.Mesh(new RoundedBoxGeometry(0.036, 0.082, 0.022, 3, 0.01), slots.alarmLens);
   lens.position.set(10.22, 2.43, room.north + SKIN + 0.05);
   group.add(lens);
-  // A printed dispenser sign, not neon
+  // A printed equipment schematic, not neon: no glow and a satin laminate so the lamps don't wash it out
   slots.chalkMat.map = soakerSign(slots.chalkMat.userData.cost as number, anisotropy);
   slots.chalkMat.emissiveIntensity = 0;
-  slots.chalkMat.color.setHex(0xe9e5da);
-  slots.chalkMat.roughness = 0.5;
+  slots.chalkMat.emissive.setHex(0x000000);
+  slots.chalkMat.color.setHex(0xd4d1c8);
+  slots.chalkMat.roughness = 0.62;
   slots.chalkMat.needsUpdate = true;
-  return { group, reflective: Object.values(mats) };
+  const reflective = Object.values(mats).filter((m) => m instanceof THREE.MeshStandardMaterial) as THREE.Material[];
+  return { group, reflective: [...reflective, ...clockMats] };
 }

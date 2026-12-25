@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   createAsphaltTextures,
   createBioSlimeDecalTexture,
@@ -2188,29 +2189,48 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   const fanBladeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.55 });
   // The Waiting Room fan has worn, pale laminate blades: dark metal read as flat black there.
   const paleBladeMat = new THREE.MeshStandardMaterial({ color: 0xa9a69c, roughness: 0.62, metalness: 0 });
-  for (const [fx, fz] of [[8.8, 22.8], [16.4, 12.4], [14.0, 8.2]] as const) {
+  // Smooth turned parts shared by every fan: a domed canopy, coupler, drum motor housing with a finial cap
+  const lathe = (pts: number[][], seg = 40): THREE.LatheGeometry => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  const fanCanopyGeo = lathe([[0.0001, -0.07], [0.022, -0.07], [0.05, -0.064], [0.085, -0.045], [0.108, -0.02], [0.116, -0.004], [0.118, 0]]);
+  const fanRodGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.17, 16);
+  const fanCouplerGeo = lathe([[0.0001, -0.03], [0.024, -0.03], [0.03, -0.022], [0.03, -0.006], [0.022, 0], [0.0001, 0]], 24);
+  const fanMotorGeo = lathe([[0.0001, -0.072], [0.05, -0.07], [0.1, -0.06], [0.13, -0.038], [0.14, -0.012], [0.14, 0.012], [0.128, 0.03], [0.09, 0.042], [0.035, 0.046], [0.0001, 0.047]], 48);
+  const fanCapGeo = lathe([[0.0001, -0.035], [0.02, -0.032], [0.04, -0.02], [0.05, 0]], 32);
+  // Blade irons: a cranked flat bar from the motor rim to the blade root, with two screw heads
+  const fanBladesGeo: THREE.BufferGeometry[] = [];
+  const fanIronsGeo: THREE.BufferGeometry[] = [];
+  for (let b = 0; b < 4; b++) {
+    const a = (b * Math.PI) / 2;
+    fanBladesGeo.push(new RoundedBoxGeometry(0.76, 0.012, 0.165, 2, 0.005).rotateX(0.14).translate(0.57, -0.022, 0).rotateY(a));
+    fanIronsGeo.push(
+      new RoundedBoxGeometry(0.16, 0.01, 0.05, 1, 0.004).rotateZ(0.12).translate(0.17, -0.012, 0).rotateY(a),
+      new RoundedBoxGeometry(0.08, 0.008, 0.07, 1, 0.003).translate(0.27, -0.012, 0).rotateY(a),
+    );
+    for (const s of [-1, 1]) fanIronsGeo.push(new THREE.CylinderGeometry(0.007, 0.007, 0.006, 10).translate(0.28, -0.006, s * 0.022).rotateY(a).toNonIndexed());
+  }
+  const fanBladeSet = mergeGeometries(fanBladesGeo, false)!;
+  const fanIronSet = mergeGeometries(fanIronsGeo, false)!;
+  // The Waiting Room fan sits off the title shot's sightline, between two lamp rows and clear of the grilles
+  for (const [fx, fz] of [[5.0, 24.6], [16.4, 12.4], [14.0, 8.2]] as const) {
+    const waitingFan = fz === 24.6;
     const fanMount = new THREE.Group();
-    fanMount.position.set(fx, WALL_HEIGHT - 0.04, fz);
+    fanMount.position.set(fx, WALL_HEIGHT - 0.005, fz);
 
-    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.06, 12), steelMat);
-    fanMount.add(canopy);
-    const downrod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.26, 8), darkMetalMat);
-    downrod.position.y = -0.14;
-    fanMount.add(downrod);
+    fanMount.add(new THREE.Mesh(fanCanopyGeo, steelMat));
+    const downrod = new THREE.Mesh(fanRodGeo, darkMetalMat);
+    downrod.position.y = -0.15;
+    const coupler = new THREE.Mesh(fanCouplerGeo, steelMat);
+    coupler.position.y = -0.232;
+    fanMount.add(downrod, coupler);
 
     const rotor = new THREE.Group();
-    rotor.position.y = -0.27;
-    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.15, 0.09, 14), steelMat);
-    rotor.add(motor);
-    for (let b = 0; b < 4; b++) {
-      const arm = new THREE.Group();
-      arm.rotation.y = (b * Math.PI) / 2;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.016, 0.16), fz === 22.8 ? paleBladeMat : fanBladeMat);
-      blade.position.set(0.52, 0, 0);
-      blade.rotation.x = 0.18;
-      arm.add(blade);
-      rotor.add(arm);
-    }
+    rotor.position.y = -0.28;
+    const motor = new THREE.Mesh(fanMotorGeo, steelMat);
+    const cap = new THREE.Mesh(fanCapGeo, steelMat);
+    cap.position.y = -0.072;
+    const blades = new THREE.Mesh(fanBladeSet, waitingFan ? paleBladeMat : fanBladeMat);
+    const irons = new THREE.Mesh(fanIronSet, darkMetalMat);
+    rotor.add(motor, cap, blades, irons);
     fanMount.add(rotor);
     group.add(fanMount);
     ceilingFanRotors.push(rotor);

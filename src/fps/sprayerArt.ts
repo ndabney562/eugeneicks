@@ -36,13 +36,37 @@ function shadeByOcclusion(mat: THREE.MeshStandardMaterial): void {
   mat.customProgramCacheKey = () => 'held-sprayer';
 }
 
+/**
+ * The bake leaves a sliver of bare wrist between the glove's cuff and the coat sleeve. A nitrile cuff, tapered
+ * along the forearm from the glove's wrist into the sleeve, covers it. Model-space numbers come from the baked hand
+ * and sleeve: the wrist centre sits near (0.085, -0.055, 0.115), the sleeve opening near (0.17, -0.135, 0.245).
+ */
+function gloveCuff(envMap: THREE.Texture): THREE.Mesh {
+  const from = new THREE.Vector3(0.088, -0.058, 0.118);
+  const to = new THREE.Vector3(0.172, -0.137, 0.262);
+  const len = from.distanceTo(to);
+  // Smooth taper from the wrist, slightly rolled lip at the sleeve end
+  const profile = [[0.026, 0], [0.029, 0.25], [0.033, 0.6], [0.037, 0.92], [0.039, 0.97], [0.036, 1]].map(([r, t]) => new THREE.Vector2(r, t * len));
+  const geo = new THREE.LatheGeometry(profile, 24);
+  geo.translate(0, -len / 2, 0);
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()));
+  const mat = new THREE.MeshStandardMaterial({ color: 0x4c6fcf, roughness: 0.46, metalness: 0, envMap, envMapIntensity: 0.7, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(from).add(to).multiplyScalar(0.5).add(SPRAYER_AT);
+  return mesh;
+}
+
 export function buildSprayer(art: SprayerArt, glow: { color: number; emissive: number; intensity: number } | null): SprayerModel {
-  const skin = (tinted: boolean, side: THREE.Side = THREE.FrontSide): THREE.MeshStandardMaterial => {
-    const mat = new THREE.MeshStandardMaterial({
+  const skin = (tinted: boolean, side: THREE.Side = THREE.FrontSide, gloss = false): THREE.MeshStandardMaterial => {
+    const params: THREE.MeshPhysicalMaterialParameters = {
       map: art.map, normalMap: art.normalMap, normalMapType: THREE.ObjectSpaceNormalMap,
       aoMap: art.ormMap, roughnessMap: art.ormMap, metalnessMap: art.ormMap,
       roughness: 1, metalness: 1, envMap: art.envMap, envMapIntensity: 1.1, side,
-    });
+    };
+    // The bottle gets a wet clearcoat and a faint blue tint over the bake: polished HDPE, not chalk
+    const mat = gloss
+      ? new THREE.MeshPhysicalMaterial({ ...params, color: 0xe9f3ff, clearcoat: 0.75, clearcoatRoughness: 0.09, envMapIntensity: 1.3 })
+      : new THREE.MeshStandardMaterial(params);
     if (tinted && glow) {
       mat.color.setHex(glow.color).lerp(new THREE.Color(1, 1, 1), 0.35);
       mat.emissive.setHex(glow.emissive);
@@ -58,10 +82,11 @@ export function buildSprayer(art: SprayerArt, glow: { color: number; emissive: n
     group.add(mesh);
     return mesh;
   };
-  const body = skin(true);
+  const body = skin(true, THREE.FrontSide, true);
   add('sprayer_hand', skin(false));
   add('sprayer_body', body);
   add('sprayer_sleeve', skin(false, THREE.DoubleSide));
+  group.add(gloveCuff(art.envMap));
   const trigger = add('sprayer_trigger', body);
   const hinge = new THREE.Group();
   hinge.position.copy(SPRAYER_AT).add(HINGE);

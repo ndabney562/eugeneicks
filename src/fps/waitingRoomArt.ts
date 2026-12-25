@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { WaitingRoomSlots } from './clinicBuilder';
 import type { SprayerArt } from './sprayerArt';
-import { buildFittings } from './waitingRoomFittings';
+import { buildFittings, haloTexture } from './waitingRoomFittings';
 import layout from './waitingRoomLayout.json';
 
 /**
@@ -41,7 +41,7 @@ interface PartHeader {
 }
 
 const TEXTURES = [
-  'chair-wood', 'chair-leather', 'chair-leather-n', 'desk', 'desk-n', 'side-table', 'pot', 'clock', 'medical-box', 'leaves', 'extinguisher', 'tank-oxygen', 'tank-cryo', 'night',
+  'chair-wood', 'chair-leather', 'chair-leather-n', 'desk', 'desk-n', 'side-table', 'pot', 'medical-box', 'leaves', 'extinguisher', 'night',
   'plaster', 'plaster-n', 'oak', 'light',
   'sprayer', 'sprayer-n', 'sprayer-orm',
 ] as const;
@@ -181,6 +181,315 @@ function blobTexture(): THREE.CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
+}
+
+/** Soft contact shadow for a square-footed thing: a blurred rounded rectangle, its caster drawn off the canvas. */
+function slabShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.shadowColor = 'rgba(12,10,8,1)';
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetX = 300;
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.roundRect(-300 + 26, 26, 76, 76, 12);
+  ctx.fill();
+  return new THREE.CanvasTexture(c);
+}
+
+/**
+ * The scanned extinguisher stands in a squat red box. Drop the box's faces, keep the cylinder, and report how
+ * high its foot now floats so a round base ring can close the gap.
+ */
+function stripExtinguisherStand(geo: THREE.BufferGeometry): number {
+  const pos = geo.getAttribute('position');
+  const index = geo.getIndex();
+  if (!index) return 0;
+  const [cx, cz] = [0, 0.03];
+  const keep: number[] = [];
+  let foot = Infinity;
+  for (let i = 0; i < index.count; i += 3) {
+    const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    let low = true;
+    let far = 0;
+    for (const v of tri) {
+      if (pos.getY(v) >= 0.16) low = false;
+      far = Math.max(far, Math.hypot(pos.getX(v) - cx, pos.getZ(v) - cz));
+    }
+    if (low && far > 0.11) continue;
+    keep.push(...tri);
+    for (const v of tri) foot = Math.min(foot, pos.getY(v));
+  }
+  geo.setIndex(keep);
+  return Number.isFinite(foot) ? foot : 0;
+}
+
+/** A small round pressure gauge face: white dial, green and red bands, needle well into the green. */
+function gaugeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f4f3ee';
+  g.beginPath();
+  g.arc(64, 64, 63, 0, 7);
+  g.fill();
+  g.lineWidth = 9;
+  g.strokeStyle = '#2f9e5b';
+  g.beginPath();
+  g.arc(64, 64, 46, Math.PI * 0.75, Math.PI * 1.85);
+  g.stroke();
+  g.strokeStyle = '#c8342c';
+  g.beginPath();
+  g.arc(64, 64, 46, Math.PI * 1.85, Math.PI * 2.25);
+  g.stroke();
+  g.strokeStyle = '#202224';
+  g.lineWidth = 2.5;
+  for (let i = 0; i <= 10; i++) {
+    const a = Math.PI * 0.75 + (i / 10) * Math.PI * 1.5;
+    g.beginPath();
+    g.moveTo(64 + Math.cos(a) * 34, 64 + Math.sin(a) * 34);
+    g.lineTo(64 + Math.cos(a) * 54, 64 + Math.sin(a) * 54);
+    g.stroke();
+  }
+  const a = Math.PI * 0.75 + 0.62 * Math.PI * 1.5;
+  g.strokeStyle = '#111';
+  g.lineWidth = 4;
+  g.beginPath();
+  g.moveTo(64, 64);
+  g.lineTo(64 + Math.cos(a) * 50, 64 + Math.sin(a) * 50);
+  g.stroke();
+  g.fillStyle = '#111';
+  g.beginPath();
+  g.arc(64, 64, 7, 0, 7);
+  g.fill();
+  g.font = '700 14px Helvetica, Arial, sans-serif';
+  g.textAlign = 'center';
+  g.fillText('PSI', 64, 100);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** The wraparound label on a gas cylinder; the front of the cylinder (+z) shows the middle of the canvas. */
+function cylinderLabel(kind: 'oxygen' | 'cryo'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 160;
+  const g = c.getContext('2d')!;
+  g.fillStyle = kind === 'oxygen' ? '#f1efe7' : '#e9eef0';
+  g.fillRect(0, 0, 1024, 160);
+  const sans = 'Helvetica, Arial, sans-serif';
+  g.textAlign = 'center';
+  if (kind === 'oxygen') {
+    g.fillStyle = '#0d5e3a';
+    g.fillRect(0, 0, 1024, 14);
+    g.fillRect(0, 146, 1024, 14);
+    g.font = `700 54px ${sans}`;
+    g.fillText('OXYGEN U.S.P.', 512, 82);
+    g.font = `500 24px ${sans}`;
+    g.fillStyle = '#3d4643';
+    g.fillText('MEDICAL GAS  ·  Rx ONLY  ·  NO SMOKING', 512, 124);
+    // Oxidizer diamond
+    g.save();
+    g.translate(330, 80);
+    g.rotate(Math.PI / 4);
+    g.fillStyle = '#e8c21c';
+    g.fillRect(-34, -34, 68, 68);
+    g.restore();
+    g.fillStyle = '#1d1d1b';
+    g.font = `700 20px ${sans}`;
+    g.fillText('5.1', 330, 98);
+  } else {
+    // Hazard stripes along both edges, kept thin
+    for (const y of [0, 144]) {
+      g.fillStyle = '#d9b21f';
+      g.fillRect(0, y, 1024, 16);
+      g.fillStyle = '#2a2a28';
+      for (let x = -20; x < 1044; x += 36) {
+        g.beginPath();
+        g.moveTo(x, y + 16);
+        g.lineTo(x + 16, y);
+        g.lineTo(x + 28, y);
+        g.lineTo(x + 12, y + 16);
+        g.fill();
+      }
+    }
+    g.fillStyle = '#1f4d66';
+    g.font = `700 48px ${sans}`;
+    g.fillText('LIQUID NITROGEN', 512, 84);
+    g.font = `500 24px ${sans}`;
+    g.fillStyle = '#3e4a50';
+    g.fillText('CRYOGENIC  ·  −196 °C  ·  WEAR FACE SHIELD', 512, 124);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Rime on the cold dewar: dense white at the foot, thinning upward into flecks. */
+function frostTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 128, 0, 0);
+  grad.addColorStop(0, 'rgba(240,248,255,0.85)');
+  grad.addColorStop(0.45, 'rgba(236,246,255,0.35)');
+  grad.addColorStop(1, 'rgba(236,246,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 128);
+  let seed = 17;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) {
+    const y = 128 - rnd() * rnd() * 128;
+    g.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.4})`;
+    g.fillRect(rnd() * 256, y, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+const v2 = (pts: number[][]): THREE.Vector2[] => pts.map(([r, y]) => new THREE.Vector2(r, y));
+
+/**
+ * Medical gas, built here rather than scanned: a tall emerald oxygen cylinder on a wheeled steel cart with a
+ * chrome regulator and gauge, and a frosted sky-blue liquid-nitrogen dewar with its plumbing head and collar.
+ * Both stand on the canister's own spot; the leak spray still comes out at its head (about 1.28 m up).
+ */
+function buildMedicalCylinders(env: THREE.Texture): Record<'oxygen' | 'cryo', THREE.Group> {
+  const lit = <T extends THREE.MeshStandardMaterial>(m: T): T => {
+    m.envMap = env;
+    return roomLit(m);
+  };
+  const mats = {
+    o2: lit(new THREE.MeshPhysicalMaterial({ color: 0x0d7448, roughness: 0.3, metalness: 0.12, clearcoat: 0.9, clearcoatRoughness: 0.1 })),
+    cryo: lit(new THREE.MeshPhysicalMaterial({ color: 0x9ccbe8, roughness: 0.36, metalness: 0.5, clearcoat: 0.55, clearcoatRoughness: 0.22 })),
+    alu: lit(new THREE.MeshStandardMaterial({ color: 0xc4cacd, roughness: 0.3, metalness: 0.9 })),
+    chrome: lit(new THREE.MeshStandardMaterial({ color: 0xeef1f3, roughness: 0.08, metalness: 1 })),
+    steel: lit(new THREE.MeshStandardMaterial({ color: 0x8f979c, roughness: 0.38, metalness: 0.85 })),
+    rubber: lit(new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.78 })),
+    gauge: lit(new THREE.MeshStandardMaterial({ map: gaugeTexture(), roughness: 0.2 })),
+    o2Label: lit(new THREE.MeshStandardMaterial({ map: cylinderLabel('oxygen'), roughness: 0.45 })),
+    cryoLabel: lit(new THREE.MeshStandardMaterial({ map: cylinderLabel('cryo'), roughness: 0.4 })),
+    frost: lit(new THREE.MeshStandardMaterial({ map: frostTexture(), roughness: 0.85, transparent: true, depthWrite: false })),
+  };
+  type Bins = Partial<Record<keyof typeof mats, THREE.BufferGeometry[]>>;
+  const finish = (bins: Bins): THREE.Group => {
+    const g = new THREE.Group();
+    for (const [name, geos] of Object.entries(bins) as [keyof typeof mats, THREE.BufferGeometry[]][]) {
+      const mesh = new THREE.Mesh(merge(geos), mats[name]);
+      for (const geo of geos) geo.dispose();
+      if (name === 'frost') mesh.renderOrder = 2;
+      g.add(mesh);
+    }
+    return g;
+  };
+  const torus = (r: number, tube: number, y: number, seg = 40): THREE.BufferGeometry => new THREE.TorusGeometry(r, tube, 8, seg).rotateX(Math.PI / 2).translate(0, y, 0);
+  const rod = (r: number, from: THREE.Vector3, to: THREE.Vector3): THREE.BufferGeometry => {
+    const len = from.distanceTo(to);
+    const geo = new THREE.CylinderGeometry(r, r, len, 10);
+    geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize()));
+    return geo.translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2);
+  };
+  const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+  /** Gauge facing +z at a point: chrome case, printed dial, a lens bead. */
+  const gauge = (bins: Bins, x: number, y: number, z: number, r: number): void => {
+    bins.chrome!.push(new THREE.CylinderGeometry(r, r, 0.016, 28).rotateX(Math.PI / 2).translate(x, y, z));
+    bins.gauge!.push(new THREE.CircleGeometry(r * 0.86, 28).translate(x, y, z + 0.0085));
+    bins.chrome!.push(new THREE.CylinderGeometry(0.006, 0.006, 0.02, 10).translate(x, y - r - 0.006, z));
+  };
+
+  // Oxygen: E-size aluminium cylinder in green, smooth dome shoulder, brushed neck
+  const R = 0.11;
+  const shoulder: number[][] = [];
+  for (let i = 1; i <= 10; i++) {
+    const t = (i / 10) * (Math.PI / 2);
+    shoulder.push([0.031 + (R - 0.031) * Math.cos(t), 0.94 + 0.14 * Math.sin(t)]);
+  }
+  const o2: Bins = { o2: [], o2Label: [], alu: [], chrome: [], steel: [], rubber: [], gauge: [] };
+  o2.o2!.push(new THREE.LatheGeometry(v2([[0.0001, 0.04], [R - 0.014, 0.04], [R - 0.003, 0.048], [R, 0.062], [R, 0.94], ...shoulder]), 40));
+  o2.o2Label!.push(new THREE.CylinderGeometry(R + 0.0015, R + 0.0015, 0.17, 40, 1, true, Math.PI).translate(0, 0.62, 0));
+  o2.alu!.push(new THREE.LatheGeometry(v2([[0.033, 1.07], [0.033, 1.1], [0.028, 1.106], [0.028, 1.16], [0.0001, 1.166]]), 24));
+  // Post valve, regulator body off to the side, gauge facing out, flow knob and toggle on top
+  o2.chrome!.push(
+    new THREE.CylinderGeometry(0.024, 0.027, 0.075, 20).translate(0, 1.2, 0),
+    new THREE.CylinderGeometry(0.021, 0.021, 0.075, 20).rotateZ(Math.PI / 2).translate(0.05, 1.2, 0),
+    new THREE.CylinderGeometry(0.014, 0.014, 0.03, 16).rotateX(Math.PI / 2).translate(0.05, 1.2, 0.03),
+    new THREE.CylinderGeometry(0.006, 0.006, 0.05, 10).translate(0, 1.255, 0),
+    new THREE.CylinderGeometry(0.0055, 0.0055, 0.07, 10).rotateZ(Math.PI / 2).translate(0, 1.278, 0),
+  );
+  o2.rubber!.push(new THREE.CylinderGeometry(0.016, 0.016, 0.018, 18).rotateZ(Math.PI / 2).translate(0.096, 1.2, 0));
+  gauge(o2, -0.045, 1.215, 0.022, 0.03);
+  o2.chrome!.push(new THREE.CylinderGeometry(0.008, 0.008, 0.04, 10).rotateZ(Math.PI / 2).translate(-0.024, 1.205, 0.01));
+  // Wheeled cart: low cup and base ring, a retaining ring, two rear uprights with a handle, rear wheels, front glide
+  const back = -(R + 0.035);
+  o2.steel!.push(
+    new THREE.CylinderGeometry(R + 0.014, R + 0.018, 0.075, 40, 1, true).translate(0, 0.06, 0),
+    torus(R + 0.016, 0.006, 0.098),
+    torus(R + 0.03, 0.008, 0.024),
+    torus(R + 0.014, 0.007, 0.74),
+    rod(0.009, V(-0.06, 0.03, back), V(-0.06, 1.0, back)),
+    rod(0.009, V(0.06, 0.03, back), V(0.06, 1.0, back)),
+    rod(0.009, V(-0.066, 1.0, back), V(0.066, 1.0, back)),
+    rod(0.006, V(-0.05, 0.74, -R - 0.01), V(-0.06, 0.74, back)),
+    rod(0.006, V(0.05, 0.74, -R - 0.01), V(0.06, 0.74, back)),
+    rod(0.006, V(-0.05, 0.06, -R - 0.012), V(-0.06, 0.06, back)),
+    rod(0.006, V(0.05, 0.06, -R - 0.012), V(0.06, 0.06, back)),
+    rod(0.008, V(-0.095, 0.045, back), V(0.095, 0.045, back)),
+  );
+  // Rubber grip on the handle
+  o2.rubber!.push(rod(0.012, V(-0.05, 1.0, back), V(0.05, 1.0, back)));
+  for (const s of [-1, 1]) {
+    o2.rubber!.push(new THREE.CylinderGeometry(0.045, 0.045, 0.028, 24).rotateZ(Math.PI / 2).translate(s * 0.11, 0.045, back));
+    o2.chrome!.push(new THREE.CylinderGeometry(0.014, 0.014, 0.032, 12).rotateZ(Math.PI / 2).translate(s * 0.11, 0.045, back));
+  }
+  o2.rubber!.push(new THREE.SphereGeometry(0.018, 12, 8).translate(0, 0.018, R + 0.03));
+  o2.steel!.push(rod(0.006, V(0, 0.03, R + 0.006), V(0, 0.03, R + 0.03)));
+
+  // Cryo: a wider dewar, sky-blue lower body, stainless dome, plumbing head inside a protective collar
+  const D = 0.165;
+  const dome: number[][] = [];
+  for (let i = 1; i <= 12; i++) {
+    const t = (i / 12) * (Math.PI / 2);
+    dome.push([0.05 + (D - 0.05) * Math.cos(t), 0.86 + 0.15 * Math.sin(t)]);
+  }
+  const cryo: Bins = { cryo: [], cryoLabel: [], alu: [], chrome: [], steel: [], rubber: [], gauge: [], frost: [] };
+  cryo.cryo!.push(new THREE.LatheGeometry(v2([[0.0001, 0.045], [D - 0.018, 0.045], [D - 0.004, 0.055], [D, 0.072], [D, 0.86]]), 44));
+  cryo.alu!.push(new THREE.LatheGeometry(v2([[D, 0.86], ...dome, [0.05, 1.02], [0.045, 1.03], [0.045, 1.07], [0.0001, 1.072]]), 44));
+  // Seam band where blue paint meets steel, and a polished foot ring
+  cryo.chrome!.push(torus(D + 0.002, 0.004, 0.86, 48), torus(D - 0.004, 0.006, 0.052, 48));
+  cryo.cryoLabel!.push(new THREE.CylinderGeometry(D + 0.0015, D + 0.0015, 0.13, 44, 1, true, Math.PI).translate(0, 0.6, 0));
+  cryo.frost!.push(new THREE.CylinderGeometry(D + 0.004, D + 0.005, 0.3, 44, 1, true).translate(0, 0.2, 0));
+  // Head: valve block, two handwheels, relief stack and a gauge facing the room
+  cryo.chrome!.push(
+    new RoundedBoxGeometry(0.08, 0.05, 0.06, 2, 0.008).translate(0, 1.1, 0),
+    new THREE.CylinderGeometry(0.012, 0.012, 0.06, 12).translate(0.03, 1.15, -0.012),
+    new THREE.CylinderGeometry(0.016, 0.016, 0.014, 14).translate(0.03, 1.185, -0.012),
+    rod(0.006, V(-0.03, 1.1, 0), V(-0.07, 1.1, 0)),
+    rod(0.006, V(0.03, 1.1, 0), V(0.07, 1.1, 0)),
+  );
+  for (const s of [-1, 1]) {
+    cryo.rubber!.push(new THREE.TorusGeometry(0.022, 0.0055, 8, 24).rotateY(Math.PI / 2).translate(s * 0.075, 1.1, 0));
+    cryo.rubber!.push(rod(0.003, V(s * 0.075, 1.08, 0), V(s * 0.075, 1.12, 0)));
+  }
+  gauge(cryo, -0.02, 1.16, 0.034, 0.028);
+  cryo.frost!.push(new THREE.CylinderGeometry(0.052, 0.05, 0.05, 24, 1, true).translate(0, 1.045, 0));
+  // Protective collar on three posts, and a low dolly ring on casters
+  cryo.steel!.push(torus(0.13, 0.011, 1.2, 48));
+  for (let i = 0; i < 3; i++) {
+    const a = Math.PI / 2 + (i / 3) * Math.PI * 2;
+    cryo.steel!.push(rod(0.01, V(Math.cos(a) * 0.13, 0.975, Math.sin(a) * 0.13), V(Math.cos(a) * 0.13, 1.2, Math.sin(a) * 0.13)));
+  }
+  cryo.steel!.push(torus(D + 0.022, 0.013, 0.042, 48), new THREE.CylinderGeometry(D + 0.02, D + 0.02, 0.012, 44).translate(0, 0.036, 0));
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i / 4) * Math.PI * 2;
+    cryo.rubber!.push(new THREE.CylinderGeometry(0.02, 0.02, 0.016, 14).rotateZ(Math.PI / 2).rotateY(a).translate(Math.cos(a) * (D - 0.02), 0.02, Math.sin(a) * (D - 0.02)));
+  }
+  return { oxygen: finish(o2), cryo: finish(cryo) };
 }
 
 const lightUniforms = {
@@ -609,7 +918,6 @@ function propMaterials(t: Tex): Record<string, THREE.MeshStandardMaterial> {
     potted_plant_02_pot: std({ map: t.pot, roughness: 0.86 }),
     potted_plant_02_leaves: std({ map: t.leaves, roughness: 0.48, side: THREE.DoubleSide }),
     medical_box: std({ map: t['medical-box'], roughness: 0.4, metalness: 0.2 }),
-    wall_clock: std({ map: t.clock, roughness: 0.4 }),
   };
 }
 
@@ -661,8 +969,64 @@ function smudgeTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** Patient check-in tablet on the counter: a lit, friendly screen that faces the waiting room. */
+function checkInTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 320;
+  c.height = 224;
+  const g = c.getContext('2d')!;
+  const bg = g.createLinearGradient(0, 0, 0, 224);
+  bg.addColorStop(0, '#16444a');
+  bg.addColorStop(1, '#0c2a30');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 320, 224);
+  const sans = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+  g.fillStyle = '#d9f3ee';
+  g.font = `700 30px ${sans}`;
+  g.textAlign = 'center';
+  g.fillText('Welcome', 160, 58);
+  g.font = `400 18px ${sans}`;
+  g.fillStyle = '#9fd3ca';
+  g.fillText('Please check in for your visit', 160, 88);
+  g.fillStyle = '#3fb8a2';
+  g.beginPath();
+  g.roundRect(70, 116, 180, 46, 23);
+  g.fill();
+  g.fillStyle = '#062420';
+  g.font = `700 20px ${sans}`;
+  g.fillText('CHECK IN', 160, 146);
+  g.fillStyle = 'rgba(217,243,238,0.5)';
+  g.font = `400 13px ${sans}`;
+  g.fillText('Eugeneland Urgent Care', 160, 196);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function sanitizerSignTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#1f5c5b';
+  g.fillRect(0, 0, 256, 160);
+  g.fillStyle = '#eef3ef';
+  g.beginPath();
+  g.moveTo(128, 18);
+  g.bezierCurveTo(150, 52, 160, 66, 160, 80);
+  g.arc(128, 80, 32, 0, Math.PI);
+  g.bezierCurveTo(96, 66, 106, 52, 128, 18);
+  g.fill();
+  g.font = '700 26px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  g.textAlign = 'center';
+  g.fillText('HAND SANITIZER', 128, 146);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** Desk screens, guard glass, magazines and other small things no model covers. */
-function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
+function buildDressing(t: Tex, slots: WaitingRoomSlots, extFoot: number): THREE.Group {
   const group = new THREE.Group();
   const plastic = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.55 });
   const steel = new THREE.MeshStandardMaterial({ color: 0xb9bcbd, roughness: 0.34, metalness: 0.9 });
@@ -675,30 +1039,35 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
   };
   const TOP = 0.736;
   const dark: THREE.BufferGeometry[] = [];
+  const shells: THREE.BufferGeometry[] = [];
   const screens: THREE.BufferGeometry[] = [];
   const metal: THREE.BufferGeometry[] = [];
+  const polished: THREE.BufferGeometry[] = [];
   const panes: THREE.BufferGeometry[] = [];
   const rims: THREE.BufferGeometry[] = [];
   for (const [x, turn] of [[11.75, 0.16], [13.15, -0.12]] as const) {
     const put = (g: THREE.BufferGeometry, y: number, z: number): THREE.BufferGeometry => g.translate(0, y, z).rotateY(turn).translate(x, TOP, 21.58);
-    dark.push(
+    // Satin grey office monitors, so their backs read as equipment rather than holes in the picture
+    shells.push(
       put(new RoundedBoxGeometry(0.54, 0.33, 0.026, 2, 0.008), 0.31, 0),
       put(new RoundedBoxGeometry(0.3, 0.2, 0.03, 2, 0.012), 0.3, 0.024),
       put(new RoundedBoxGeometry(0.055, 0.2, 0.022, 1, 0.006), 0.11, 0.04),
       put(new THREE.CylinderGeometry(0.105, 0.115, 0.014, 24), 0.007, 0.03),
-      put(new RoundedBoxGeometry(0.43, 0.018, 0.13, 1, 0.006), 0.012, -0.26),
     );
+    dark.push(put(new RoundedBoxGeometry(0.43, 0.018, 0.13, 1, 0.006), 0.012, -0.26));
     screens.push(put(new THREE.PlaneGeometry(0.51, 0.3).rotateY(Math.PI), 0.31, -0.0145));
   }
   for (const x of [11.02, 12.4, 13.78]) {
-    panes.push(new THREE.PlaneGeometry(1.3, 0.62).translate(x, TOP + 0.35, 21.945));
-    // Float glass shows its thickness as a green line round the cut edge
+    // 10 mm toughened glass: a real slab, its polished edge catching the light as a frosted line
+    panes.push(new THREE.BoxGeometry(1.296, 0.616, 0.01).translate(x, TOP + 0.35, 21.945));
     for (const s of [-1, 1]) {
-      rims.push(new THREE.BoxGeometry(1.3, 0.006, 0.01).translate(x, TOP + 0.35 + s * 0.31, 21.94), new THREE.BoxGeometry(0.006, 0.62, 0.01).translate(x + s * 0.65, TOP + 0.35, 21.94));
+      rims.push(new THREE.BoxGeometry(1.3, 0.008, 0.013).translate(x, TOP + 0.35 + s * 0.31, 21.945), new THREE.BoxGeometry(0.008, 0.62, 0.013).translate(x + s * 0.65, TOP + 0.35, 21.945));
       // Two cheeks and a grub screw pinch the pane to the counter
       for (const c of [-1, 1]) metal.push(new RoundedBoxGeometry(0.044, 0.062, 0.012, 1, 0.003).translate(x + s * 0.48, TOP + 0.035, 21.94 + c * 0.0115));
       metal.push(new THREE.CylinderGeometry(0.03, 0.03, 0.008, 20).translate(x + s * 0.48, TOP + 0.004, 21.94), new THREE.CylinderGeometry(0.007, 0.007, 0.034, 10).rotateX(Math.PI / 2).translate(x + s * 0.48, TOP + 0.042, 21.94));
     }
+    // Polished cap along the top edge: a bright specular line that outlines the guard from across the room
+    polished.push(new RoundedBoxGeometry(1.3, 0.01, 0.018, 1, 0.004).translate(x, TOP + 0.665, 21.945));
   }
   // Counter front over the desks' bare metal backs: four veneer panels on a recessed plinth
   const front: THREE.BufferGeometry[] = [];
@@ -725,18 +1094,120 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
   for (const [x, z, r] of [[11.2, 21.45, 0.3], [11.24, 21.47, 0.12], [12.55, 21.5, -0.4]] as const) {
     sheets.push(new THREE.BoxGeometry(0.21, 0.004, 0.297).rotateY(r).translate(x, TOP + 0.004 + sheets.length * 0.002, z));
   }
+
+  // Counter clutter on the patients' side of the glass: sign-in clipboard and pen, a cup of pens, the desk phone
+  const hardboard: THREE.BufferGeometry[] = [new RoundedBoxGeometry(0.23, 0.006, 0.32, 1, 0.003).rotateY(0.12).translate(11.88, TOP + 0.003, 21.8)];
+  sheets.push(new THREE.BoxGeometry(0.205, 0.002, 0.27).rotateY(0.12).translate(11.885, TOP + 0.007, 21.81));
+  metal.push(new RoundedBoxGeometry(0.1, 0.014, 0.03, 1, 0.004).rotateY(0.12).translate(11.9, TOP + 0.011, 21.655));
+  const ink: THREE.BufferGeometry[] = [
+    new THREE.CylinderGeometry(0.0045, 0.0045, 0.14, 8).rotateZ(Math.PI / 2).rotateY(0.5).translate(11.84, TOP + 0.013, 21.86),
+  ];
+  dark.push(new THREE.CylinderGeometry(0.036, 0.032, 0.1, 20, 1, true).translate(12.95, TOP + 0.05, 21.82), new THREE.CylinderGeometry(0.032, 0.032, 0.004, 20).translate(12.95, TOP + 0.002, 21.82));
+  for (const [tx, tz, lean] of [[-0.01, 0.006, 0.12], [0.012, -0.008, -0.16], [0.004, 0.012, 0.05]] as const) {
+    ink.push(new THREE.CylinderGeometry(0.0045, 0.0045, 0.15, 8).translate(0, 0.075, 0).rotateZ(lean).rotateX(lean * 0.6).translate(12.95 + tx, TOP + 0.01, 21.82 + tz));
+  }
+  {
+    const phone = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY(Math.PI - 0.35).translate(13.62, TOP, 21.4);
+    dark.push(
+      phone(new RoundedBoxGeometry(0.19, 0.05, 0.17, 2, 0.012).rotateX(-0.18).translate(0, 0.03, 0)),
+      phone(new RoundedBoxGeometry(0.05, 0.032, 0.2, 2, 0.012).translate(-0.065, 0.068, 0)),
+    );
+    shells.push(phone(new THREE.BoxGeometry(0.08, 0.004, 0.08).rotateX(-0.18).translate(0.03, 0.057, 0.01)));
+  }
+  // Check-in tablet on a short stand, angled up at the waiting room
+  const tablet: THREE.BufferGeometry[] = [];
+  {
+    const lean = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateX(-0.42).translate(12.4, TOP + 0.13, 21.86);
+    dark.push(
+      lean(new RoundedBoxGeometry(0.25, 0.18, 0.014, 2, 0.006)),
+      new THREE.CylinderGeometry(0.012, 0.012, 0.1, 10).translate(12.4, TOP + 0.05, 21.83),
+      new RoundedBoxGeometry(0.14, 0.012, 0.1, 1, 0.005).translate(12.4, TOP + 0.006, 21.83),
+    );
+    tablet.push(lean(new THREE.PlaneGeometry(0.228, 0.16).translate(0, 0, 0.0075)));
+  }
+
+  // Receptionist's swivel chair, pushed back from the desk
+  const fabric: THREE.BufferGeometry[] = [];
+  {
+    const chair = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY(0.28).translate(12.2, 0, 20.62);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      metal.push(chair(new RoundedBoxGeometry(0.034, 0.026, 0.3, 1, 0.008).translate(0, 0.07, 0.15).rotateY(a)));
+      dark.push(chair(new THREE.SphereGeometry(0.026, 12, 8).translate(Math.sin(a) * 0.29, 0.026, Math.cos(a) * 0.29)));
+    }
+    metal.push(chair(new THREE.CylinderGeometry(0.024, 0.03, 0.34, 16).translate(0, 0.24, 0)));
+    dark.push(chair(new RoundedBoxGeometry(0.28, 0.03, 0.26, 1, 0.01).translate(0, 0.41, 0)));
+    fabric.push(
+      chair(new RoundedBoxGeometry(0.5, 0.08, 0.47, 3, 0.035).translate(0, 0.465, 0.01)),
+      chair(new RoundedBoxGeometry(0.44, 0.5, 0.07, 3, 0.03).rotateX(-0.12).translate(0, 0.84, -0.24)),
+    );
+    dark.push(chair(new RoundedBoxGeometry(0.05, 0.32, 0.025, 1, 0.01).rotateX(-0.12).translate(0, 0.6, -0.27)));
+    for (const s of [-1, 1]) {
+      dark.push(
+        chair(new RoundedBoxGeometry(0.03, 0.2, 0.05, 1, 0.01).translate(s * 0.255, 0.58, 0)),
+        chair(new RoundedBoxGeometry(0.06, 0.028, 0.25, 1, 0.012).translate(s * 0.255, 0.69, 0.01)),
+      );
+    }
+  }
+
+  // Clinic bin by the desk, and a floor-standing hand gel station on the way in
+  const bin: THREE.BufferGeometry[] = [
+    new THREE.LatheGeometry(v2([[0.0001, 0.004], [0.122, 0.004], [0.13, 0.016], [0.148, 0.4], [0.154, 0.412], [0.146, 0.418], [0.14, 0.406], [0.122, 0.03], [0.0001, 0.03]]), 36).translate(10.2, 0, 21.32),
+  ];
+  dark.push(new THREE.TorusGeometry(0.149, 0.006, 6, 36).rotateX(Math.PI / 2).translate(10.2, 0.405, 21.32));
+  const whitePlastic: THREE.BufferGeometry[] = [];
+  const signFace: THREE.BufferGeometry[] = [];
+  {
+    const [sx, sz] = [9.92, 22.62];
+    metal.push(
+      new THREE.CylinderGeometry(0.165, 0.175, 0.022, 32).translate(sx, 0.011, sz),
+      new THREE.CylinderGeometry(0.014, 0.014, 1.12, 12).translate(sx, 0.58, sz),
+    );
+    whitePlastic.push(
+      new RoundedBoxGeometry(0.125, 0.23, 0.1, 2, 0.02).translate(sx, 1.2, sz + 0.035),
+      new RoundedBoxGeometry(0.12, 0.012, 0.085, 1, 0.005).translate(sx, 0.95, sz + 0.04),
+      new RoundedBoxGeometry(0.17, 0.11, 0.008, 1, 0.003).translate(sx, 1.43, sz + 0.01),
+    );
+    dark.push(new RoundedBoxGeometry(0.06, 0.02, 0.03, 1, 0.006).translate(sx, 1.1, sz + 0.07), new THREE.BoxGeometry(0.06, 0.08, 0.004).translate(sx, 1.22, sz + 0.086));
+    signFace.push(new THREE.PlaneGeometry(0.156, 0.097).translate(sx, 1.43, sz + 0.0145));
+  }
+
+  // Extinguishers stand in low rubber boots now, not the scan's red box
+  const boot: THREE.BufferGeometry[] = [];
+  const top = Math.max(0.03, extFoot + 0.035);
+  for (const [x, , z, rot] of layout.props.korean_fire_extinguisher_01) {
+    const [cx, cz] = [x + 0.03 * Math.sin(rot), z + 0.03 * Math.cos(rot)];
+    boot.push(new THREE.LatheGeometry(v2([[0.0001, 0], [0.1, 0], [0.106, 0.006], [0.104, top - 0.016], [0.098, top - 0.002], [0.088, top], [0.0001, top]]), 32).translate(cx, 0, cz));
+  }
   add(dark, plastic);
+  add(shells, roomLit(new THREE.MeshStandardMaterial({ color: 0x5a6066, roughness: 0.4, metalness: 0.25 })));
   add(metal, steel);
+  add(polished, roomLit(new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: 0.06, metalness: 1 })));
   add(front, calmLiveLight(oak));
   add(casing, roomLit(new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.5 })));
   add(leaves, roomLit(new THREE.MeshStandardMaterial({ map: brushedDoorTexture(), roughness: 0.42, metalness: 0.7 })));
   add(sheets, paper);
-  add(panes, glass);
-  add(rims, roomLit(new THREE.MeshStandardMaterial({ color: 0x2c4a40, roughness: 0.15 })));
+  add(hardboard, roomLit(new THREE.MeshStandardMaterial({ color: 0x8a6a46, roughness: 0.7 })));
+  add(ink, roomLit(new THREE.MeshStandardMaterial({ color: 0x24479a, roughness: 0.35 })));
+  add(fabric, roomLit(new THREE.MeshStandardMaterial({ color: 0x272b30, roughness: 0.88 })));
+  add(bin, roomLit(new THREE.MeshStandardMaterial({ color: 0x6d7478, roughness: 0.58, side: THREE.DoubleSide })));
+  add(whitePlastic, roomLit(new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.4 })));
+  add(signFace, roomLit(new THREE.MeshStandardMaterial({ map: sanitizerSignTexture(), roughness: 0.5 })));
+  add(boot, roomLit(new THREE.MeshStandardMaterial({ color: 0x1b1c1d, roughness: 0.7 })));
+  add(tablet, new THREE.MeshStandardMaterial({ color: 0x050607, emissive: 0xffffff, emissiveMap: checkInTexture(), emissiveIntensity: 0.95, roughness: 0.12 }));
+  const paneMesh = new THREE.Mesh(merge(panes), glass);
+  paneMesh.renderOrder = 2;
+  group.add(paneMesh);
+  for (const g of panes) g.dispose();
+  add(rims, roomLit(new THREE.MeshStandardMaterial({ color: 0xd2e4dc, roughness: 0.28, transparent: true, opacity: 0.78, depthWrite: false })));
   group.add(new THREE.Mesh(merge(screens), slots.screenMat));
 
   slots.magazineMats.forEach((mat, i) => {
-    for (const [x, z, r, y] of [[[3.26, 22.86, 0.25, 0], [3.9, 22.97, -0.5, 0]], [[3.32, 22.93, -0.18, 1], [3.82, 22.86, 0.9, 1]]][i] ?? []) {
+    const spots = [
+      [[3.26, 22.86, 0.25, 0], [3.9, 22.97, -0.5, 0], [4.32, 18.02, 0.35, 0]],
+      [[3.32, 22.93, -0.18, 1], [3.82, 22.86, 0.9, 1], [4.42, 18.08, -0.2, 1]],
+    ][i] ?? [];
+    for (const [x, z, r, y] of spots) {
       const mag = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.007, 0.28), mat);
       mag.position.set(x, 0.55 * 0.88 + 0.004 + y * 0.007, z);
       mag.rotation.y = r;
@@ -752,6 +1223,7 @@ function buildTroffers(slots: WaitingRoomSlots): THREE.Group {
   const group = new THREE.Group();
   const frames: THREE.BufferGeometry[] = [];
   const panels: THREE.BufferGeometry[][] = [[], [], []];
+  const halos: THREE.BufferGeometry[] = [];
   const y = room.height;
   for (const [n, [x, z]] of troffers.at.entries()) {
     const level = troffers.level[n];
@@ -760,33 +1232,99 @@ function buildTroffers(slots: WaitingRoomSlots): THREE.Group {
       frames.push(new THREE.BoxGeometry(0.03, 0.02, troffers.d).translate(x + s * (troffers.w / 2 - 0.015), y - 0.012, z));
     }
     panels[level < 0.3 ? 2 : level < 0.7 ? 1 : 0].push(new THREE.PlaneGeometry(troffers.w - 0.05, troffers.d - 0.05).rotateX(Math.PI / 2).translate(x, y - 0.01, z));
+    // Bleed onto the tiles round each lamp, stronger the brighter its tubes
+    const halo = new THREE.PlaneGeometry(troffers.w + 1.1, troffers.d + 1.0).rotateX(Math.PI / 2).translate(x, y - 0.006, z);
+    const col = new Float32Array(halo.getAttribute('position').count * 3).fill(Math.min(1, level) * 0.95);
+    halo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    halos.push(halo);
   }
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 64;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#d9d4c8';
+  // Prismatic cover: darker toward the frame, so the bright tubes stand out against it
+  const edge = ctx.createLinearGradient(0, 0, 0, 64);
+  edge.addColorStop(0, '#8d8a82');
+  edge.addColorStop(0.18, '#c9c4b8');
+  edge.addColorStop(0.5, '#d9d4c8');
+  edge.addColorStop(0.82, '#c9c4b8');
+  edge.addColorStop(1, '#8d8a82');
+  ctx.fillStyle = edge;
   ctx.fillRect(0, 0, 128, 64);
-  // Two tubes glowing through the prismatic cover
+  // Two tubes glowing through the prismatic cover, hot in the core
   for (const ty of [20, 44]) {
     const g = ctx.createLinearGradient(0, ty - 15, 0, ty + 15);
     g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.38, 'rgba(255,255,255,0.85)');
     g.addColorStop(0.5, 'rgba(255,255,255,1)');
+    g.addColorStop(0.62, 'rgba(255,255,255,0.85)');
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, ty - 15, 128, 30);
+    ctx.fillRect(4, ty - 15, 120, 30);
   }
+  // Fine prism dots
+  ctx.fillStyle = 'rgba(120,116,108,0.18)';
+  for (let px = 2; px < 128; px += 4) for (let py = 2; py < 64; py += 4) ctx.fillRect(px, py, 1, 1);
   const cover = new THREE.CanvasTexture(c);
   cover.colorSpace = THREE.SRGBColorSpace;
   // Fresh tubes, one pair on its way out, one all but dead
   const lamps = [[1, 0.95, 0.86, 2.6], [1, 0.86, 0.68, 1.25], [1, 0.7, 0.45, 0.32]].map(([r, g, b, power]) => new THREE.MeshStandardMaterial({
-    color: 0x222222, roughness: 0.6, emissive: new THREE.Color(r, g, b).multiplyScalar(power), emissiveMap: cover, emissiveIntensity: 0.36,
+    color: 0x222222, roughness: 0.6, emissive: new THREE.Color(r, g, b).multiplyScalar(power), emissiveMap: cover, emissiveIntensity: 0.42,
   }));
   slots.rig.emissivePanels.push(...[...lamps].reverse());
+  const haloMat = new THREE.MeshBasicMaterial({
+    map: haloTexture(), color: 0xfff1d6, vertexColors: true, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const haloMesh = new THREE.Mesh(merge(halos), haloMat);
+  haloMesh.renderOrder = 1;
   group.add(
     new THREE.Mesh(merge(frames), new THREE.MeshStandardMaterial({ color: 0xdedbd2, roughness: 0.5 })),
     ...lamps.map((lamp, i) => new THREE.Mesh(merge(panels[i]), lamp)),
+    haloMesh,
   );
+  return group;
+}
+
+/**
+ * Soft contact shadows under everything that stands on the floor, so nothing floats. Round blobs for round feet,
+ * blurred slabs for boxy ones; alpha per shadow rides in the vertex colour.
+ */
+function buildContactShadows(): THREE.Group {
+  const round: THREE.BufferGeometry[] = [];
+  const slab: THREE.BufferGeometry[] = [];
+  const put = (into: THREE.BufferGeometry[], x: number, z: number, w: number, d: number, rot: number, alpha: number, y = 0.005): void => {
+    const g = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).rotateY(rot).translate(x, y, z);
+    const col = new Float32Array(g.getAttribute('position').count * 4);
+    for (let i = 0; i < col.length; i += 4) col.set([1, 1, 1, alpha], i);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    into.push(g);
+  };
+  const { props } = layout;
+  for (const [x, , z, rot, s] of props.modern_arm_chair_01) {
+    put(slab, x - 0.075 * s * Math.sin(rot), z - 0.075 * s * Math.cos(rot), 0.82 * s * 1.45, 0.97 * s * 1.4, rot, 0.5);
+  }
+  for (const [x, y, z, rot, s] of props.side_table_01) if (y === 0) put(slab, x, z, 0.55 * s * 1.5, 0.45 * s * 1.5, rot, 0.42);
+  for (const [x, y, z, , s] of props.potted_plant_02) if (y === 0) put(round, x, z, 0.47 * s * 1.7, 0.47 * s * 1.7, 0, 0.55);
+  for (const [x, , z, rot] of props.korean_fire_extinguisher_01) put(round, x + 0.03 * Math.sin(rot), z + 0.03 * Math.cos(rot), 0.42, 0.42, 0, 0.6);
+  // Reception counter, filing cabinets, the radio stand, the pedal bin
+  put(slab, 12.4, 21.62, 4.4, 1.5, 0, 0.42);
+  put(slab, 17.9, 17.9, 1.5, 0.7, 0, 0.5);
+  put(slab, 12.6, 25.39, 0.62, 0.58, 0, 0.45);
+  put(round, 0.86, 18.3, 0.46, 0.46, 0, 0.55);
+  // New dressing: swivel chair, desk bin, gel station
+  put(round, 12.2, 20.62, 0.8, 0.8, 0, 0.45);
+  put(round, 10.2, 21.32, 0.42, 0.42, 0, 0.6);
+  put(round, 9.92, 22.62, 0.46, 0.46, 0, 0.5);
+  const group = new THREE.Group();
+  for (const [geos, map] of [[round, blobTexture()], [slab, slabShadowTexture()]] as const) {
+    const mat = new THREE.MeshBasicMaterial({
+      map, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+    });
+    const mesh = new THREE.Mesh(merge(geos), mat);
+    for (const g of geos) g.dispose();
+    mesh.renderOrder = -1;
+    group.add(mesh);
+  }
   return group;
 }
 
@@ -851,14 +1389,15 @@ export async function installWaitingRoomArt(
   const [parts, t] = await Promise.all([loadParts(), loadTextures(anisotropy)]);
   if (cancelled()) return null;
 
+  const extFoot = stripExtinguisherStand(parts.get('korean_fire_extinguisher_01_body')!);
   const shell = buildShell(t, anisotropy);
   const mats = propMaterials(t);
   const props = buildProps(parts, mats);
-  const dressing = buildDressing(t, slots);
+  const dressing = buildDressing(t, slots, extFoot);
   const art = new THREE.Group();
   const fittings = buildFittings(slots, { oak: t.oak, night: t.night }, OAK_STAIN, anisotropy);
   for (const m of fittings.reflective) if (m instanceof THREE.MeshStandardMaterial) roomLit(m);
-  art.add(shell, props, dressing, fittings.group, buildTroffers(slots));
+  art.add(shell, props, dressing, fittings.group, buildTroffers(slots), buildContactShadows());
   for (const o of slots.standIns) o.visible = false;
   for (const m of slots.oakMats) {
     m.map = t.oak;
@@ -869,8 +1408,10 @@ export async function installWaitingRoomArt(
   slots.oakMats.forEach((m) => calmLiveLight(m));
   slots.probeMats.forEach((m) => roomLit(m));
   scene.add(art);
-  // The only new footprint: filing cabinets flush in the north-east corner, off every route
+  // The only new footprints: filing cabinets flush in the north-east corner, and the chair row along the
+  // north wall's west end, both off every route
   slots.addCollider('waiting_cabinet', 17.9, 17.94, 1.14, 0.5);
+  slots.addCollider('waiting_chairs_north', 3.15, room.north + 0.38, 3.3, 0.76);
 
   const baseLight = slots.rig.baseIntensity;
   const white = new THREE.Color(1, 1, 1);
@@ -892,22 +1433,17 @@ export async function installWaitingRoomArt(
   [...fittings.reflective, ...slots.oakMats, ...slots.probeMats, slots.radioPedestal.material as THREE.Material].forEach(reflectRoom);
   reflectInKeptMetal(slots.root, env);
 
-  const tankGeo = parts.get('propane_tank')!;
-  const tankMat = (map: THREE.Texture): THREE.MeshStandardMaterial =>
-    roomLit(new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.4, metalness: 0.15, envMap: env }));
-  const tankMats = { oxygen: tankMat(t['tank-oxygen']), cryo: tankMat(t['tank-cryo']) };
-  const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, toneMapped: false });
-  const blobGeo = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2);
+  const cylinders = buildMedicalCylinders(env);
+  const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false });
+  const blobGeo = { oxygen: new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2), cryo: new THREE.PlaneGeometry(0.78, 0.78).rotateX(-Math.PI / 2) };
   return {
     sprayer: { parts, map: t.sprayer, normalMap: t['sprayer-n'], ormMap: t['sprayer-orm'], envMap: env },
     dressCanister(group, kind) {
       for (const child of group.children) child.visible = false;
-      const tank = new THREE.Mesh(tankGeo, tankMats[kind]);
-      const [sx, sy, sz] = layout.canister.scale;
-      tank.scale.set(sx, sy, sz);
-      const blob = new THREE.Mesh(blobGeo, blobMat);
+      const blob = new THREE.Mesh(blobGeo[kind], blobMat);
       blob.position.y = 0.006;
-      group.add(tank, blob);
+      blob.renderOrder = -1;
+      group.add(cylinders[kind].clone(), blob);
     },
   };
 }

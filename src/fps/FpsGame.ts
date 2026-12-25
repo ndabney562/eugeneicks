@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { portraitAimShift, portraitHipOffset, startPitch } from './portraitView';
+import { portraitAimShift, portraitHipOffset, startPitch, titleShot } from './portraitView';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -332,6 +332,8 @@ export class FpsGame {
   private eeSwitchesFlipped = 0;
   private eeCompleted = false;
   private meleeCooldown = 0;
+  /** 1 at the start of a wipe, falling to 0: drives a short camera roll and pitch with the swing. */
+  private meleeCamKick = 0;
   private recoilPitchKick = 0;
   private fovPunch = 0;
   private isCrouching = false;
@@ -769,6 +771,7 @@ export class FpsGame {
     this.shockHitCounter = 0;
     this.modAudioCooldown = 0;
     this.meleeCooldown = 0;
+    this.meleeCamKick = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
     this.isCrouching = false;
@@ -1266,8 +1269,9 @@ export class FpsGame {
     if (this.mode !== 'playing' || this.meleeCooldown > 0) return;
     this.meleeCooldown = 0.52;
     this.viewModel.triggerMeleeSlash();
-    this.cameraShake = Math.max(this.cameraShake, 0.08);
-    this.fovPunch = Math.max(this.fovPunch, 2.2);
+    this.meleeCamKick = 1;
+    this.cameraShake = Math.max(this.cameraShake, 0.05);
+    this.fovPunch = Math.max(this.fovPunch, 1.6);
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).setY(0).normalize();
     const cosCone = Math.cos((55 * Math.PI) / 180);
@@ -1300,7 +1304,11 @@ export class FpsGame {
         this.elapsed,
         false,
       );
-      this.particles.spawnBurst(hitPos, 0x7fffd4, 10, 0.35);
+      this.particles.spawnBurst(hitPos, 0x7fffd4, 6, 0.3);
+      // A crisp sideways spatter of sanitiser off the swipe, toward the left as the arm sweeps
+      const sweep = new THREE.Vector3(-1, 0.25, 0).applyQuaternion(this.camera.quaternion);
+      this.particles.spawnMist(hitPos, sweep, 0xe6fffa, 0.9, 1.8);
+      this.cameraShake = Math.max(this.cameraShake, 0.11);
       this.onHitFeedback(res.killed, false, hitPos, res.dealt, res.blocked);
       if (res.killed) this.handleGermKilled(g, false, true);
     }
@@ -1819,7 +1827,7 @@ export class FpsGame {
     const rangeM = Math.max(10, def.range * PX_TO_M * 2.3);
     // Lobbed gel hits canisters where it lands (handleProjectileImpact), not instantly.
     if (w.id !== 'gelLauncher') this.shootCanister(forward, w.id === 'defib' ? 10 : rangeM);
-    const clipRayToWall = (maxR: number, impactCol: number): THREE.Vector3 => {
+    const clipRayToWall = (maxR: number, impactCol: number, softImpact = false): THREE.Vector3 => {
       const horizLen = Math.hypot(forward.x, forward.z);
       const hit = horizLen > 1e-4
         ? raycastCollidersXZ(this.camera.position.x, this.camera.position.z, forward.x, forward.z, maxR * horizLen, this.clinic.colliders)
@@ -1827,7 +1835,7 @@ export class FpsGame {
       const t3d = hit ? Math.min(maxR, hit.dist / horizLen) : maxR;
       const endPt = this.camera.position.clone().addScaledVector(forward, t3d);
       if (hit && endPt.y >= -0.2 && endPt.y <= 3.3 + this.clinic.getFloorHeightAt(endPt.x, endPt.z)) {
-        this.particles.spawnWallImpact(endPt, new THREE.Vector3(hit.nx, 0.15, hit.nz), impactCol);
+        this.particles.spawnWallImpact(endPt, new THREE.Vector3(hit.nx, 0.15, hit.nz), impactCol, softImpact);
       }
       return endPt;
     };
@@ -1985,15 +1993,19 @@ export class FpsGame {
     // Pressurized Sprayers (Squirt Bottle, Bleach Soaker, Lysol Fogger) — punchy visible tracer + mist!
     const spreadRad = ((def.spreadDeg * Math.PI) / 180) * computeEffectiveSpreadMult(this.isAds, this.isCrouching);
     const streamCol = w.tier >= 2 ? 0xe879f9 : w.ammoMod ? AMMO_MODS[w.ammoMod].color : w.tier === 1 ? 0x38bdf8 : def.color;
-    this.particles.spawnSpray(
-      muzzle,
-      forward,
-      streamCol,
-      Math.max(4, Math.min(10, def.mistPuffs)),
-      w.id === 'bleachSoaker' ? 24 : w.id === 'lysolFogger' ? 12 : 18,
-      spreadRad * 0.5,
-      w.id === 'lysolFogger' ? 0.34 : 0.18,
-    );
+    // The hand trigger sprayer throws a fine aerosol, not a pressurised stream of glowing puffs
+    const handMist = w.id === 'squirtBottle';
+    if (!handMist) {
+      this.particles.spawnSpray(
+        muzzle,
+        forward,
+        streamCol,
+        Math.max(4, Math.min(10, def.mistPuffs)),
+        w.id === 'bleachSoaker' ? 24 : w.id === 'lysolFogger' ? 12 : 18,
+        spreadRad * 0.5,
+        w.id === 'lysolFogger' ? 0.34 : 0.18,
+      );
+    }
 
     const coneRadius = w.id === 'lysolFogger' ? 1.45 : w.id === 'bleachSoaker' ? 0.52 : 0.64;
     const maxHits = w.id === 'lysolFogger' ? 5 : (def.pierce ?? 0) + 1;
@@ -2001,8 +2013,18 @@ export class FpsGame {
 
     const tracerEnd = hits.length > 0
       ? hits[0].point
-      : clipRayToWall(Math.min(rangeM, 14), streamCol);
-    this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
+      : clipRayToWall(Math.min(rangeM, 14), streamCol, handMist);
+    if (handMist) {
+      // Aim the mist from the nozzle at the point under the crosshair, so it converges where the shot lands
+      const aimDir = tracerEnd.clone().sub(muzzle);
+      const aimDist = aimDir.length();
+      if (aimDist > 0.05) aimDir.divideScalar(aimDist);
+      else aimDir.copy(forward);
+      this.particles.spawnMist(muzzle, aimDir, streamCol, 1, Math.min(3.6, Math.max(1.6, aimDist * 0.55)));
+      this.particles.spawnBeam(muzzle, tracerEnd, streamCol, 0.0045, 0.05, 0.16);
+    } else {
+      this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
+    }
 
     const starterBoost = getStarterWeaponBoost(w.id, this.round);
     for (const h of hits) {
@@ -2030,7 +2052,7 @@ export class FpsGame {
           this.hud.pushFeed('MANDATORY MEETING INTERRUPTED!', 'mint');
         }
       }
-      this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : 8, 0.28);
+      this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : handMist ? 4 : 8, handMist ? 0.2 : 0.28);
       if (!res.blocked && (w.ammoMod === 'shock' || (!res.killed && h.germ.alive))) {
         this.applyAmmoModOnHit(w.ammoMod, h.germ, h.point);
       }
@@ -3068,8 +3090,20 @@ export class FpsGame {
     this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y - this.crouchBlend - this.landDip + shakeY, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.playerYaw;
-    this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick, -1.25, 1.25);
-    this.camera.rotation.z = this.cameraRoll;
+    // The wipe leans the view into the swing: a quick roll right then a sweep left, with a small nod
+    this.meleeCamKick = Math.max(0, this.meleeCamKick - dt / 0.46);
+    let wipeRoll = 0;
+    let wipePitch = 0;
+    if (this.meleeCamKick > 0) {
+      const p = 1 - this.meleeCamKick;
+      const strength = reducedMotion ? 0.3 : 1;
+      const windUp = p < 0.18 ? Math.sin((p / 0.18) * Math.PI * 0.5) : Math.max(0, 1 - (p - 0.18) / 0.12);
+      const strike = p < 0.18 ? 0 : Math.sin(Math.min(1, (p - 0.18) / 0.5) * Math.PI);
+      wipeRoll = (-windUp * 0.02 + strike * 0.05 * (1 - p * 0.5)) * strength;
+      wipePitch = -strike * 0.028 * strength;
+    }
+    this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick + wipePitch, -1.25, 1.25);
+    this.camera.rotation.z = this.cameraRoll + wipeRoll;
 
     const reloadProg = this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0;
     this.viewModel.update(dt, inputLen, isSprinting, this.isAds, this.isReloading, reloadProg, this.slideViewBlend);
@@ -3592,14 +3626,14 @@ export class FpsGame {
     this.clinic.update(dt, this.elapsed, false);
     this.dustPoints.rotation.y = this.elapsed * 0.015;
     this.viewModel.root.visible = false;
-    const angle = this.elapsed * 0.12;
-    // Frame the Waiting Room hero shot cleanly below the upper EUGENEICKS wordmark with no prop/sign overlap
-    this.camera.position.set(
-      6.8 + Math.cos(angle) * 1.6,
-      2.02 + Math.sin(this.elapsed * 0.35) * 0.08,
-      24.9 + Math.sin(angle) * 0.9,
-    );
-    this.camera.lookAt(11.3, 1.88, 18.4);
+    // Landscape orbits in front of the desk; a portrait phone stands back on a wider lens to hold doors and sign
+    const shot = titleShot(window.innerWidth, window.innerHeight, this.elapsed);
+    if (Math.abs(this.camera.fov - shot.fov) > 0.01) {
+      this.camera.fov = shot.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.position.set(...shot.position);
+    this.camera.lookAt(...shot.target);
   }
 
   private readonly loop = (): void => {

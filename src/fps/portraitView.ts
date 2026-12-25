@@ -22,8 +22,11 @@ export interface HipOffset {
   z: number;
 }
 
-/** Where the held weapon moves on a tall screen so all of it shows; full strength from phone width down. */
-const PORTRAIT_HIP: HipOffset = { x: -0.097, y: 0.022, z: -0.28 };
+/**
+ * Where the held weapon moves on a tall screen so all of it shows; full strength from phone width down. Far enough
+ * in and down-range that the wrist and sleeve run off the bottom-right corner instead of being cut by the right edge.
+ */
+const PORTRAIT_HIP: HipOffset = { x: -0.118, y: 0.03, z: -0.3 };
 
 /** Hip-fire only: the caller fades it out while aiming, so the sights still line up. */
 export function portraitHipOffset(width: number, height: number): HipOffset {
@@ -34,4 +37,39 @@ export function portraitHipOffset(width: number, height: number): HipOffset {
 
 export function startPitch(width: number, height: number): number {
   return width < height ? PORTRAIT_START_PITCH : LANDSCAPE_START_PITCH;
+}
+
+export interface TitleShot {
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+}
+
+/** Landscape and desktop title: the slow orbit in front of the reception desk, at the game's own lens. */
+const LANDSCAPE_FOV = 74;
+/**
+ * Portrait title: a phone is too narrow for the orbit to hold both the hallway doors (x 6.4 to 9.6) and the
+ * Eugeneland sign (x 13.6 to 16.6) on the north wall, so the camera stands back in the south-west of the room
+ * on a wider lens, looking north-east across both, and only breathes a little.
+ */
+const PORTRAIT_FOV = 86;
+const PORTRAIT_AT: [number, number, number] = [4.9, 2.0, 27.2];
+const PORTRAIT_LOOK: [number, number, number] = [10.4, 1.85, 17.64];
+
+export function titleShot(width: number, height: number, elapsed: number): TitleShot {
+  if (width > 0 && height > 0 && width < height) {
+    const drift = Math.sin(elapsed * 0.18);
+    return {
+      position: [PORTRAIT_AT[0] + drift * 0.12, PORTRAIT_AT[1] + Math.sin(elapsed * 0.35) * 0.04, PORTRAIT_AT[2] - Math.abs(drift) * 0.06],
+      target: [PORTRAIT_LOOK[0] + drift * 0.1, PORTRAIT_LOOK[1], PORTRAIT_LOOK[2]],
+      fov: PORTRAIT_FOV,
+    };
+  }
+  const angle = elapsed * 0.12;
+  // Frame the Waiting Room hero shot cleanly below the upper EUGENEICKS wordmark with no prop/sign overlap
+  return {
+    position: [6.8 + Math.cos(angle) * 1.6, 2.02 + Math.sin(elapsed * 0.35) * 0.08, 24.9 + Math.sin(angle) * 0.9],
+    target: [11.3, 1.88, 18.4],
+    fov: LANDSCAPE_FOV,
+  };
 }

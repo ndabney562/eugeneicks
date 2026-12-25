@@ -70,23 +70,12 @@
     (entitlement `com.apple.developer.ubiquity-kvstore-identifier`), sends the cloud copy to the game on `ready` and on
     external change with a `gen` counter, and ignores posts older than the last `gen` it sent. Merge only on the title
     screen, never mid-shift; reload `progress.ts`/`achievements.ts` state after a merge.
-- **Next step (exact):** WR. [Moved to Antigravity 2026-12-24, Noah: "Yes, release all seven"] Start only after the handoff chat says
-  "released" to Noah. Branch `claude/waiting-room-polish` (pushed, no PR). Mac worktree `_worktrees/eugeneicks-waiting-room`.
-  - State: Waiting Room scene only. HUD toggles moved into Settings (same change as `4ec93cc` on main, expect the rebase
-    to drop it), real CC0 models, PBR surfaces, baked light, new sprayer/glove, signs and pickups.
-  - Tests on this commit (2026-12-24): build (with bundle size check), unit 340/340, smoke 207/0: all passed.
-  - Not done: no fresh-reviewer score for these files (the last scored set was 5.8 desktop, 6.2 phone; Noah scored the
-    first set 3/10). Bar is Noah's 9.5/10; nothing goes to him under 7. Icon, title and social-card images were made
-    smaller and not compared by eye: restore from main if any look worse. No PR or codex-review yet.
-  - Latest screenshots: side-session notes folder `eugeneicks-after3/` (Claude app support folder
-    `side-session-notes/local_933a1694-3166-469d-8555-54687c004a84`); helper run scripts in `waiting-room-scripts/` there.
-    Downloaded CC0 sources (90 MB) are only in the worktree's `assets-src/` (not in git); needed to re-bake.
-  - Commands: `git fetch origin && git rebase origin/main`, then `npm run build && npm run test:unit && npm run smoke`,
-    open a PR, `~/agent-rules/scripts/codex-review.sh --pr <n>`, merge only if rule 7 allows (the look is Noah's call).
-  TF. [Assigned: Claude Code; WAITING for Antigravity to merge the Waiting Room]
-  2026-12-24: after the Waiting Room polish (branch `claude/waiting-room-polish`) is merged, upload a TestFlight build
-  of the 3D app (Noah said yes 2026-12-23). Do NOT submit it for App Review. Skill: `testflight-release`. Then retake
-  store pictures: `node scripts/app-store-screenshots.mjs`. Signing limit in 3a below may still apply.
+- **Next step (exact):** WR. [Antigravity paused 2026-12-25, branch `antigravity/waiting-room-polish`, local commit, NO PR/push — held under 7/10]
+  - Worktree: `_worktrees/eugeneicks-waiting-room` (`assets-src/` 90 MB untracked, exists only here; never commit it or `node_modules`).
+  - Fresh blind reviews (GTA 6 / AAA clinic bar, 11 shots in brain scratch `eugeneicks-shots/`): R1 **4.8/10** (Desktop 5.2, Phone 3.8, HUD 5.1) -> R2 **4.6/10** -> R3 **4.8/10** (Desktop 5.1, Phone **4.2**, Viewmodel **3.8**, HUD **6.3**, Props 4.5, Materials 4.8, Lighting 4.5). All 5 compressed icons/title/social-card images match `origin/main`.
+  - Fixed & verified (`npm run build && npm run test:unit` -> 67/67 files, 342/342 tests; 0 console errors): melee wipe animation anchored off-screen, no shells/laser on stock `squirtBottle`, fine aerosol mist, tall medical O2/cryo cylinders, analog wall clock, glowing `EXIT`, grounded `BLEACH SOAKER` schematic, reception chair/bin/sanitizer/desk dressing, contact shadows, `ROUND` label, compass dot track, scrims, title pill cleanup, `TODAY'S SHIFT` distinction, `2D CLASSIC` naming, portrait framing, pause `&nbsp;` wrap. (`smoke` 2D ran once pre-edit: 206/207, `donald` spawn-distance timing flake.)
+  - Waiting on Opus 5.6 (after Sat Dec 26 4:00 AM reset; `agy` third-party Opus 5.5 hit 429 for 100h, Claude Max 97%): (1) directional/bounce lighting & realistic contact shadows (fix dark mat under extinguishers, floating trash can/chair/tank); (2) translucent bottle + trigger grip + denser nozzle-attached spray + cleaner melee arc VFX; (3) populate bare central waiting floor, move O2 tank out of walkway, wall-mount extinguishers; (4) higher-detail VCT/walls/sneeze glass/hallway/TV ticker; (5) mobile landscape touch-button spacing vs weapon card + portrait minimap/HP bar & title floor framing; (6) rebase onto `origin/main` & PR once ≥ 7/10.
+  - TF. [Assigned: Claude Code; WAITING for WR ≥ 7/10 & merge] TestFlight 3D upload (`testflight-release`, not App Review).
   0. [Assigned: Claude Code] 2026-11-04: still WAITING_FOR_REVIEW (submitted 2026-11-03 22:10 UTC). Check the review: `ASC_KEY=~/Downloads/AuthKey_8N39839RBM.p8 ASC_ISSUER=<Noah's issuer ID>`
   then `appStoreVersions` state (scripts in `~/Desktop/AI.Stuff/Apps.Games/Local.Stuff/eugeneicks/app-store-listing/`).
   If Apple rejects it, read the Resolution Center message (Noah pastes it) and fix.

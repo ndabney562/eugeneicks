@@ -57,6 +57,61 @@ export function getPackAPunchName(id: string, tier: number): string {
   return getEffectiveEquipment(id, tier).name.toUpperCase();
 }
 
+/** Length of the sanitizing wipe swing; the melee cooldown (0.52 s) is a touch longer. */
+const MELEE_SWING_SEC = 0.46;
+/** Wipe keyframes: progress, then x, y, z, pitch, yaw, roll added to the hip pose. */
+const MELEE_KEYS: readonly (readonly number[])[] = [
+  [0, 0, 0, 0, 0, 0, 0],
+  // Wind-up: cocked slightly right and down so the sleeve stays anchored off the right edge
+  [0.16, 0.05, -0.01, 0.04, 0.22, -0.28, -0.36],
+  // Strike: crisp wrist/forearm pivot sweep forward-left; keep x modest so the sleeve end stays off-screen
+  [0.42, -0.07, -0.06, -0.05, -0.3, 0.62, 0.56],
+  // Follow-through holds a beat low-right without exposing the open cuff
+  [0.6, -0.08, -0.09, -0.02, -0.36, 0.68, 0.62],
+  [1, 0, 0, 0, 0, 0, 0],
+];
+
+/** Pose offset for a wipe at progress t (0 to 1); zeros when idle. Smooth between keys, eased on the way back. */
+function meleePose(t: number): number[] {
+  if (t < 0 || t >= 1) return [0, 0, 0, 0, 0, 0];
+  let i = 0;
+  while (i < MELEE_KEYS.length - 2 && t > MELEE_KEYS[i + 1][0]) i++;
+  const a = MELEE_KEYS[i];
+  const b = MELEE_KEYS[i + 1];
+  const k = THREE.MathUtils.clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
+  // Snappy into the strike, a soft settle afterwards
+  const e = i === 1 ? 1 - Math.pow(1 - k, 3) : k * k * (3 - 2 * k);
+  const out: number[] = [];
+  for (let c = 1; c < 7; c++) out.push(a[c] + (b[c] - a[c]) * e);
+  return out;
+}
+
+/** A soft crescent streak, bright on its leading edge and fading behind, for the wipe's motion smear. */
+function createWipeSmearTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  // u runs along the arc (0 trailing, 1 leading), v across its width
+  const along = ctx.createLinearGradient(0, 0, 128, 0);
+  along.addColorStop(0, 'rgba(255,255,255,0)');
+  along.addColorStop(0.7, 'rgba(255,255,255,0.55)');
+  along.addColorStop(0.94, 'rgba(255,255,255,1)');
+  along.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = along;
+  ctx.fillRect(0, 0, 128, 32);
+  ctx.globalCompositeOperation = 'destination-in';
+  const across = ctx.createLinearGradient(0, 0, 0, 32);
+  across.addColorStop(0, 'rgba(0,0,0,0)');
+  across.addColorStop(0.5, 'rgba(0,0,0,1)');
+  across.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = across;
+  ctx.fillRect(0, 0, 128, 32);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /**
  * First-person 3D weapon viewmodel controller with sculpted LatheGeometry clinical
  * hardware, nitrile-gloved hands, lab-coat cuffs, animated triggers/pumps/drums/paddles,
@@ -106,6 +161,12 @@ export class WeaponViewModel {
   private pumpKick = 0;
   private paddleClap = 0;
   private meleeSlashTimer = 0;
+  /** How far through the wipe we are, 0 to 1; negative when idle. */
+  private meleeT = -1;
+  private readonly wipeArc: THREE.Mesh;
+  private readonly wipeArcMat: THREE.MeshBasicMaterial;
+  /** How bright the nozzle flash burns: a trigger sprayer barely glints. */
+  private flashStrength = 1;
   private inspectTimer = 0;
   private recoilZ = 0;
   private recoilPitch = 0;
@@ -175,6 +236,27 @@ export class WeaponViewModel {
     // Right-side cartridge/capsule ejection port anchor
     this.ejectionPortAnchor.position.set(0.055, 0.04, -0.22);
     this.swayGroup.add(this.ejectionPortAnchor);
+
+    // Motion smear left by the wipe: a thin crescent swept right to left in front of the hand
+    this.wipeArcMat = new THREE.MeshBasicMaterial({
+      map: createWipeSmearTexture(),
+      color: 0xd9fff6,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const arcGeo = new THREE.RingGeometry(0.2, 0.32, 32, 1, 0, Math.PI * 0.62);
+    // Run the texture along the arc (u) and across it (v), instead of the default planar mapping
+    const arcUv = arcGeo.getAttribute('uv') as THREE.BufferAttribute;
+    for (let j = 0; j <= 1; j++) for (let i = 0; i <= 32; i++) arcUv.setXY(j * 33 + i, i / 32, j);
+    this.wipeArc = new THREE.Mesh(arcGeo, this.wipeArcMat);
+    this.wipeArc.position.set(0.0, -0.26, -0.42);
+    this.wipeArc.visible = false;
+    this.wipeArc.renderOrder = 5;
+    this.root.add(this.wipeArc);
 
     this.setWeapon('squirtBottle', 0);
   }
@@ -253,6 +335,7 @@ export class WeaponViewModel {
     const fxCol = tier >= 2 ? 0xe879f9 : def.color;
     this.muzzleLight.color.setHex(fxCol);
     this.muzzleSpriteMat.color.setHex(fxCol);
+    this.flashStrength = id === 'squirtBottle' ? 0.22 : 1;
 
     // Position muzzle flash sprite accurately per weapon barrel length
     const modelled = id === 'squirtBottle' && this.sprayerArt !== null;
@@ -291,6 +374,7 @@ export class WeaponViewModel {
 
   public triggerMeleeSlash(): void {
     this.meleeSlashTimer = 1.0;
+    this.meleeT = 0;
   }
 
   public triggerInspect(): void {
@@ -323,9 +407,9 @@ export class WeaponViewModel {
     if (this.muzzleFlash > 0) {
       this.muzzleFlash = Math.max(0, this.muzzleFlash - dt * 16);
     }
-    this.muzzleLight.intensity = this.muzzleFlash * 6.2;
-    this.muzzleSpriteMat.opacity = this.muzzleFlash * 0.88;
-    const flashScale = 0.16 + this.muzzleFlash * 0.24;
+    this.muzzleLight.intensity = this.muzzleFlash * 6.2 * this.flashStrength;
+    this.muzzleSpriteMat.opacity = this.muzzleFlash * 0.88 * this.flashStrength;
+    const flashScale = (0.16 + this.muzzleFlash * 0.24) * (0.5 + this.flashStrength * 0.5);
     this.muzzleSprite.scale.set(flashScale, flashScale, 1);
 
     // Per-weapon mechanical animations
@@ -365,9 +449,11 @@ export class WeaponViewModel {
         this.activePlasmaCoils[i].rotation.z += dt * spinSpeed * (i % 2 === 0 ? 1 : -1.25);
       }
     }
-    if (this.meleeSlashTimer > 0) {
-      this.meleeSlashTimer = Math.max(0, this.meleeSlashTimer - dt * 4.2);
+    if (this.meleeT >= 0) {
+      this.meleeT += dt / MELEE_SWING_SEC;
+      if (this.meleeT >= 1) this.meleeT = -1;
     }
+    this.meleeSlashTimer = this.meleeT >= 0 ? 1 - this.meleeT : 0;
     if (this.inspectTimer > 0) {
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       if (isAds || isReloading || this.muzzleFlash > 0.2) this.inspectTimer = 0;
@@ -434,13 +520,22 @@ export class WeaponViewModel {
       reloadRoll *= this.reloadBlend;
     }
 
-    const slashWave = this.meleeSlashTimer > 0 ? Math.sin(this.meleeSlashTimer * Math.PI) : 0;
-    const slashX = -slashWave * 0.32;
-    const slashY = slashWave * 0.07;
-    const slashZ = -slashWave * 0.14;
-    const slashPitch = -slashWave * 0.46;
-    const slashYaw = slashWave * 0.92;
-    const slashRoll = slashWave * 0.68;
+    const slash = meleePose(this.meleeT);
+    const slashX = slash[0];
+    const slashY = slash[1];
+    const slashZ = slash[2];
+    const slashPitch = slash[3];
+    const slashYaw = slash[4];
+    const slashRoll = slash[5];
+    // The smear shows only while the arm is moving fastest, sweeping right to left
+    const strikeT = this.meleeT >= 0 ? THREE.MathUtils.clamp((this.meleeT - 0.14) / 0.38, 0, 1) : 0;
+    const smear = this.meleeT >= 0 ? Math.sin(strikeT * Math.PI) : 0;
+    this.wipeArc.visible = smear > 0.02;
+    if (this.wipeArc.visible) {
+      this.wipeArcMat.opacity = smear * 0.34;
+      this.wipeArc.rotation.set(0, 0, -0.55 + strikeT * 1.25);
+      this.wipeArc.scale.setScalar(0.92 + strikeT * 0.14);
+    }
 
     const inspectWave = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.4) * Math.PI) : 0;
     const inspX = -inspectWave * 0.14;

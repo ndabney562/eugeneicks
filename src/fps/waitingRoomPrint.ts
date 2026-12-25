@@ -257,12 +257,22 @@ const CELLS: Record<string, Cell> = {
   exit: {
     size: [320, 190],
     draw(c, w, h) {
+      // LED sign: a smoked face, so only the letters and their bleed glow through the emissive map
       const g = c.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#f2f4ea');
-      g.addColorStop(1, '#d4dacd');
+      g.addColorStop(0, '#0d1c15');
+      g.addColorStop(1, '#07110c');
       c.fillStyle = g;
       c.fillRect(0, 0, w, h);
-      text(c, 'EXIT', w / 2, 142, 132, { w: 700, fill: '#0d6a3f', align: 'center', fit: w * 0.86 });
+      c.save();
+      c.shadowColor = 'rgba(70,255,150,0.95)';
+      c.shadowBlur = 26;
+      text(c, 'EXIT', w / 2, 142, 132, { w: 700, fill: '#3dff93', align: 'center', fit: w * 0.86 });
+      c.shadowBlur = 8;
+      text(c, 'EXIT', w / 2, 142, 132, { w: 700, fill: '#c8ffe0', align: 'center', fit: w * 0.86 });
+      c.restore();
+      c.strokeStyle = 'rgba(80,255,160,0.35)';
+      c.lineWidth = 4;
+      c.strokeRect(8, 8, w - 16, h - 16);
     },
   },
   hands: {
@@ -593,7 +603,10 @@ export class PrintSheet {
   }
 }
 
-/** Sign over the wall dispenser: a shaded picture of the sprayer on laminate. The margin stays clear, as the panel is smaller than its plane. */
+/**
+ * Sign over the wall dispenser: a plain equipment schematic on laminate, line work and callouts in two greys, so
+ * it reads as a clinic notice rather than an advert. The margin stays clear, as the panel is smaller than its plane.
+ */
 export function soakerSign(cost: number, anisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1050;
@@ -601,58 +614,117 @@ export function soakerSign(cost: number, anisotropy: number): THREE.CanvasTextur
   const c = canvas.getContext('2d')!;
   c.translate(75, 75);
   const [w, h] = [900, 504];
-  c.fillStyle = '#d9d5c9';
+  const LINE = '#3a4341';
+  const FAINT = 'rgba(58,67,65,0.35)';
+  c.fillStyle = '#d6d3ca';
   c.fillRect(0, 0, w, h);
-  c.fillStyle = TEAL;
-  c.fillRect(0, 0, w, 74);
-  text(c, 'WALL DISPENSER', 36, 50, 34, { w: 700, fill: '#ece8dc', track: 0.06 });
-  text(c, 'Staff use only', w - 36, 49, 28, { fill: '#ece8dc', align: 'right' });
-  const part = (x: number, y: number, pw: number, ph: number, r: number, tones: [string, string, string]): void => {
-    const g = c.createLinearGradient(0, y, 0, y + ph);
-    g.addColorStop(0, tones[1]);
-    g.addColorStop(0.22, tones[0]);
-    g.addColorStop(0.6, tones[1]);
-    g.addColorStop(1, tones[2]);
-    c.fillStyle = g;
+  // Drafting grid
+  c.strokeStyle = 'rgba(70,80,78,0.08)';
+  c.lineWidth = 1;
+  for (let x = 24; x < w; x += 24) {
+    c.beginPath();
+    c.moveTo(x, 70);
+    c.lineTo(x, 372);
+    c.stroke();
+  }
+  for (let y = 70; y < 372; y += 24) {
+    c.beginPath();
+    c.moveTo(0, y);
+    c.lineTo(w, y);
+    c.stroke();
+  }
+  c.fillStyle = '#56615e';
+  c.fillRect(0, 0, w, 62);
+  text(c, 'EQUIPMENT NOTICE  ·  WALL DISPENSER', 32, 42, 28, { w: 700, fill: '#e4e1d8', track: 0.05 });
+  text(c, 'Staff use only', w - 32, 42, 24, { fill: '#d4d1c7', align: 'right' });
+
+  // The sprayer in outline: pale fills, one line weight, the odd hatched section
+  const outline = (x: number, y: number, pw: number, ph: number, r: number, fill = '#e7e4dc'): void => {
     c.beginPath();
     c.roundRect(x, y, pw, ph, r);
+    c.fillStyle = fill;
     c.fill();
+    c.strokeStyle = LINE;
+    c.lineWidth = 3;
+    c.stroke();
   };
-  const white: [string, string, string] = ['#f7f5ee', '#cfcdc4', '#85857f'];
-  const black: [string, string, string] = ['#6a6f70', '#2b2f30', '#101213'];
-  const teal: [string, string, string] = ['#6fa39b', '#2d6f69', '#123f3c'];
-  const bleach: [string, string, string] = ['#f3efc9', '#d3cf9c', '#8f8a55'];
   c.save();
-  c.filter = 'blur(9px)';
-  c.fillStyle = 'rgba(40,36,26,0.34)';
-  c.fillRect(150, 322, 590, 16);
-  c.filter = 'none';
-  // Stock and grip, raked back
   c.transform(1, 0, -0.28, 1, 66, 0);
-  part(262, 236, 48, 98, 12, black);
+  outline(262, 236, 48, 98, 12, '#cfccc3');
   c.restore();
-  part(128, 204, 128, 52, 20, black);
-  part(236, 190, 268, 58, 14, teal);
-  part(300, 116, 178, 78, 34, bleach);
-  part(476, 138, 26, 34, 6, black);
-  part(498, 203, 240, 24, 10, white);
-  part(520, 226, 132, 34, 14, black);
-  for (let i = 0; i < 8; i++) {
-    c.fillStyle = 'rgba(255,255,255,0.13)';
-    c.fillRect(532 + i * 14, 230, 4, 26);
+  outline(128, 204, 128, 52, 20, '#cfccc3');
+  outline(236, 190, 268, 58, 14);
+  outline(300, 116, 178, 78, 34, '#e9e6dc');
+  outline(476, 138, 26, 34, 6, '#cfccc3');
+  outline(498, 203, 240, 24, 10);
+  outline(520, 226, 132, 34, 14, '#cfccc3');
+  outline(730, 196, 40, 38, 6, '#cfccc3');
+  c.save();
+  c.beginPath();
+  c.roundRect(300, 116, 178, 78, 34);
+  c.clip();
+  c.strokeStyle = FAINT;
+  c.lineWidth = 2;
+  for (let x = 260; x < 520; x += 12) {
+    c.beginPath();
+    c.moveTo(x, 200);
+    c.lineTo(x + 90, 110);
+    c.stroke();
   }
-  part(730, 196, 40, 38, 6, black);
-  c.strokeStyle = '#1b1f20';
-  c.lineWidth = 7;
+  c.restore();
+  c.strokeStyle = LINE;
+  c.lineWidth = 3;
   c.beginPath();
   c.arc(338, 252, 24, 0, Math.PI);
   c.stroke();
-  text(c, 'BLEACH', 389, 164, 26, { w: 700, fill: '#4d4a2b', align: 'center' });
-  text(c, 'BLEACH SOAKER', 36, 420, 62, { w: 700, fill: INK });
-  text(c, 'Pump-action surface disinfection', 38, 464, 28, { fill: '#566260' });
-  text(c, `$${cost}`, w - 36, 428, 74, { w: 700, fill: '#7d241c', align: 'right' });
-  text(c, 'COPAYS', w - 36, 464, 28, { w: 700, fill: '#7d241c', align: 'right', track: 0.06 });
-  age(c, w, h, 1.4);
+  // Centre line and an overall length dimension
+  c.setLineDash([18, 6, 4, 6]);
+  c.strokeStyle = FAINT;
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(110, 218);
+  c.lineTo(790, 218);
+  c.stroke();
+  c.setLineDash([]);
+  c.strokeStyle = LINE;
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(128, 352);
+  c.lineTo(770, 352);
+  for (const x of [128, 770]) {
+    c.moveTo(x, 342);
+    c.lineTo(x, 362);
+  }
+  c.stroke();
+  text(c, '760 mm', 449, 346, 18, { fill: LINE, align: 'center' });
+  // Numbered callouts
+  const callouts: [number, number, number, number, string][] = [
+    [389, 120, 420, 92, '1'], [600, 214, 640, 160, '2'], [586, 262, 640, 300, '3'], [180, 230, 140, 160, '4'],
+  ];
+  for (const [x, y, lx, ly, n] of callouts) {
+    c.strokeStyle = LINE;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(lx, ly);
+    c.stroke();
+    c.fillStyle = '#d6d3ca';
+    c.beginPath();
+    c.arc(lx, ly, 13, 0, 7);
+    c.fill();
+    c.stroke();
+    text(c, n, lx, ly + 6, 17, { w: 700, fill: LINE, align: 'center' });
+  }
+  const parts = ['1  Reservoir, 2.5 L', '2  Pump barrel', '3  Fore grip', '4  Stock'];
+  parts.forEach((p, i) => text(c, p, 812, 104 + i * 30, 17, { fill: '#4b5553', align: 'right' }));
+
+  c.fillStyle = 'rgba(58,67,65,0.5)';
+  c.fillRect(32, 378, w - 64, 2);
+  text(c, 'BLEACH SOAKER', 32, 432, 50, { w: 700, fill: '#2f3836' });
+  text(c, 'Pump-action surface disinfection unit', 34, 470, 24, { fill: '#5a6462' });
+  text(c, `$${cost}`, w - 32, 434, 56, { w: 700, fill: '#6a3a33', align: 'right' });
+  text(c, 'COPAYS', w - 32, 470, 22, { w: 700, fill: '#6a3a33', align: 'right', track: 0.06 });
+  age(c, w, h, 1.6);
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = anisotropy;
