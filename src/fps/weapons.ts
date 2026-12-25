@@ -11,6 +11,7 @@ import type { AmmoModId } from './ammoMods';
 import { getPapCamoSpec } from './aaaMaterials';
 import { getTacticalLaserSpec } from './tacticalFx';
 import type { HipOffset } from './portraitView';
+import { buildSprayer, SPRAYER_MUZZLE_Z, type SprayerArt } from './sprayerArt';
 import { computeAdsLaserBoost, computeAdsViewmodelPose } from './wave17Combat';
 
 export interface WeaponState {
@@ -87,6 +88,10 @@ export class WeaponViewModel {
   private laserBaseRadiusScale = 1;
 
   private activeTrigger: THREE.Object3D | null = null;
+  /** Trigger angle at rest and how far a shot turns it. */
+  private triggerRest = 0.28;
+  private triggerPull = 0.36;
+  private sprayerArt: SprayerArt | null = null;
   private activeDrum: THREE.Object3D | null = null;
   private activePump: THREE.Object3D | null = null;
   private activePumpBaseZ = -0.34;
@@ -193,6 +198,16 @@ export class WeaponViewModel {
     this.laserBeam.scale.set(this.laserBaseRadiusScale, this.laserBaseRadiusScale, 1);
   }
 
+  /** Swaps the code-made sprayer for the modelled one, now and whenever it is picked up again. */
+  public setSprayerArt(art: SprayerArt): void {
+    this.sprayerArt = art;
+    if (this.currentId !== 'squirtBottle') return;
+    const { currentTier, currentAmmoMod, equipBlend } = this;
+    this.currentId = '';
+    this.setWeapon('squirtBottle', currentTier, currentAmmoMod);
+    this.equipBlend = equipBlend;
+  }
+
   public setWeapon(id: string, tier: number, ammoMod?: AmmoModId): void {
     if (this.currentId === id && this.currentTier === tier) {
       if (ammoMod !== this.currentAmmoMod) {
@@ -205,6 +220,8 @@ export class WeaponViewModel {
     this.currentAmmoMod = ammoMod;
     this.equipBlend = 1.0; // smooth raise-from-hip animation
     this.activeTrigger = null;
+    this.triggerRest = 0.28;
+    this.triggerPull = 0.36;
     this.activeDrum = null;
     this.activePump = null;
     this.activePaddleLeft = null;
@@ -238,7 +255,8 @@ export class WeaponViewModel {
     this.muzzleSpriteMat.color.setHex(fxCol);
 
     // Position muzzle flash sprite accurately per weapon barrel length
-    const muzzleZ = id === 'bleachSoaker' || id === 'uvWand' ? -0.66
+    const modelled = id === 'squirtBottle' && this.sprayerArt !== null;
+    const muzzleZ = modelled ? SPRAYER_MUZZLE_Z : id === 'bleachSoaker' || id === 'uvWand' ? -0.66
       : id === 'ionizer9000' ? -0.64
         : id === 'arcRailgun' ? -0.74
         : id === 'lysolFogger' || id === 'gelLauncher' || id === 'peroxideFoamer' ? -0.56
@@ -246,7 +264,9 @@ export class WeaponViewModel {
             : -0.39;
     this.muzzleSprite.position.set(0, 0.05, muzzleZ);
     this.muzzleLight.position.set(0, 0.05, muzzleZ - 0.12);
-    this.laserGroup.position.set(0.044, 0.046, muzzleZ + 0.14);
+    this.laserGroup.position.set(modelled ? 0 : 0.044, 0.046, modelled ? muzzleZ - 0.02 : muzzleZ + 0.14);
+    // A spray bottle has no rail, so the modelled one shows the beam without the sight module
+    for (const part of this.laserGroup.children) part.visible = part === this.laserBeam || !modelled;
     this.ejectionPortAnchor.position.set(0.055, 0.042, muzzleZ + 0.2);
     this.applyTacticalLaserSpec();
   }
@@ -310,7 +330,7 @@ export class WeaponViewModel {
 
     // Per-weapon mechanical animations
     if (this.activeTrigger) {
-      this.activeTrigger.rotation.x = 0.28 + this.muzzleFlash * 0.36;
+      this.activeTrigger.rotation.x = this.triggerRest + this.muzzleFlash * this.triggerPull;
     }
     if (this.activeDrum) {
       this.activeDrum.rotation.z = THREE.MathUtils.lerp(
@@ -460,7 +480,7 @@ export class WeaponViewModel {
     this.laserBeam.visible = laserActive;
     if (laserActive) {
       const laserBoost = computeAdsLaserBoost(this.laserBaseOpacity, this.adsBlend);
-      this.laserBeamMat.opacity = laserBoost.opacity;
+      this.laserBeamMat.opacity = laserBoost.opacity * (this.currentId === 'squirtBottle' && this.sprayerArt ? 0.4 : 1);
       const rs = this.laserBaseRadiusScale * laserBoost.radiusScale;
       this.laserBeam.scale.set(rs, rs, 1);
       this.laserLensMat.emissiveIntensity = laserBoost.lensEmissive;
@@ -582,6 +602,14 @@ export class WeaponViewModel {
     const g = new THREE.Group();
 
     const pap = getPapCamoSpec(tier);
+    if (id === 'squirtBottle' && this.sprayerArt) {
+      const glow = tier > 0 ? { color: getEffectiveEquipment(id, tier).color, emissive: pap.emissiveHex, intensity: pap.emissiveIntensity } : null;
+      const sprayer = buildSprayer(this.sprayerArt, glow);
+      this.activeTrigger = sprayer.trigger;
+      this.triggerRest = 0;
+      this.triggerPull = -0.14;
+      return sprayer.group;
+    }
     const papEmissive = pap.emissiveHex;
     const papIntensity = pap.emissiveIntensity;
 

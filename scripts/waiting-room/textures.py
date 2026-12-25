@@ -1,5 +1,6 @@
 """Texture step for the Waiting Room art. Run:
   python3 -I scripts/waiting-room/textures.py <polyhaven dir> <work dir>
+ONLY=light,night rewrites just those two, when only the bake or the view outside changed.
 Resizes and grades the CC0 maps the room uses, and tone-encodes the lightmap, as WebP in public/."""
 import array, colorsys, os, sys
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
@@ -8,6 +9,7 @@ SRC, WORK = sys.argv[1:3]
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/assets/waiting-room')
 os.makedirs(OUT, exist_ok=True)
 total = 0
+ONLY = os.environ.get('ONLY', '').split(',') if os.environ.get('ONLY') else None
 
 
 def model(name, tex):
@@ -23,6 +25,8 @@ def tile(name, tex):
 
 def save(im, name, size, q):
     global total
+    if ONLY and name not in ONLY:
+        return
     im = im.resize((size, size) if isinstance(size, int) else size, Image.LANCZOS)
     im.save(f'{OUT}/{name}.webp', quality=q, method=6)
     n = os.path.getsize(f'{OUT}/{name}.webp')
@@ -41,10 +45,7 @@ save(grade(model('modern_arm_chair_01', 'modern_arm_chair_01_pillow_diff'), 1, 1
 save(model('modern_arm_chair_01', 'modern_arm_chair_01_pillow_nor_gl'), 'chair-leather-n', 512, 62)
 save(model('metal_office_desk', 'metal_office_desk_diff'), 'desk', 512, 66)
 save(model('metal_office_desk', 'metal_office_desk_nor_gl'), 'desk-n', 512, 55)
-save(model('drawer_cabinet', 'drawer_cabinet_diff'), 'cabinet', 512, 62)
 save(model('side_table_01', 'side_table_01_diff'), 'side-table', 512, 60)
-save(model('metal_trash_can', 'metal_trash_can_diff'), 'trash-can', 512, 60)
-save(model('metal_trash_can', 'metal_trash_can_nor_gl'), 'trash-can-n', 512, 34)
 save(model('potted_plant_02', 'potted_plant_02_pot_diff'), 'pot', 256, 66)
 save(model('wall_clock', 'wall_clock_diff'), 'clock', 512, 62)
 save(model('medical_box', 'medical_box_diff'), 'medical-box', 256, 66)
@@ -81,28 +82,51 @@ save(recolour(tank, 104, 0.82, 0.8), 'tank-oxygen', 512, 60)
 save(recolour(tank, 146, 0.72, 1.0), 'tank-cryo', 256, 60)
 
 # Room surfaces
-floor = tile('old_linoleum', 'Diffuse')
-# Decades of waxing: the two-tone pattern stays readable but quiet, so shadows on it show
-floor = grade(floor, 0.22, 1.2, (0.98, 1.0, 1.0))
-floor = Image.blend(floor, Image.new('RGB', floor.size, (182, 176, 164)), 0.42)
-save(floor, 'floor', 1024, 56)
-save(tile('old_linoleum', 'nor_gl'), 'floor-n', 512, 86)
-save(tile('old_linoleum', 'arm').split()[1].convert('RGB'), 'floor-r', 512, 40)
 plaster = tile('painted_plaster', 'Diffuse').convert('L')
 save(ImageOps.autocontrast(plaster, 1).point(lambda v: 222 + v * 33 // 255).convert('RGB'), 'plaster', 512, 45)
 save(tile('painted_plaster', 'nor_gl'), 'plaster-n', 512, 80)
-ceil = tile('ceiling_interior', 'Diffuse').convert('L')
-save(ImageOps.autocontrast(ceil, 1).point(lambda v: 176 + v * 79 // 255).convert('RGB'), 'ceiling', 512, 42)
 save(tile('oak_veneer', 'Diffuse'), 'oak', 512, 62)
 
+# What the windows look out on: night.py's render
+if not ONLY or 'night' in ONLY:
+    save(Image.open(f'{WORK}/night.png').convert('RGB'), 'night', (512, 704), 84)
+
+# Held sprayer: sprayer.py's atlas. The normals are in the model's own space, so they need every channel
+def raw(name, encode):
+    a = array.array('f')
+    a.frombytes(open(f'{WORK}/sprayer-{name}.raw', 'rb').read())
+    side = round((len(a) / 3) ** 0.5)
+    return Image.frombytes('RGB', (side, side), bytes(encode(v) for v in a))
+
+
+def byte(v):
+    return min(255, max(0, round(v * 255)))
+
+
+def srgb(v):
+    return byte(1.055 * max(v, 0) ** (1 / 2.4) - 0.055)
+
+
+if not ONLY:
+    colour = raw('col', srgb)
+    # Turn the label's print round the bottle until its front panel meets the player's eye
+    S = colour.width
+    sheet = (0, round(S * 0.757), round(S * 0.696), S)
+    print_ = colour.crop(sheet)
+    colour.paste(ImageChops.offset(print_, round(S * 0.04), 0), sheet)
+    save(colour, 'sprayer', 1024, 80)
+    save(raw('normal', byte), 'sprayer-n', 1024, 84)
+    shade, orm = raw('ao', byte).split()[0], raw('orm', byte).split()
+    save(Image.merge('RGB', (shade, orm[1], orm[2])), 'sprayer-orm', 512, 72)
+
 # Lightmap: linear light / PEAK, gamma 2 so the shadows keep their steps
-AW, AH, PEAK = 1024, 1200, float(os.environ.get('PEAK', 0))
+AW, AH, PEAK = 1536, 1800, float(os.environ.get('PEAK', 0))
 a = array.array('f')
 a.frombytes(open(f'{WORK}/lightmap.f32', 'rb').read())
 if not PEAK:
     PEAK = sorted(a[::61])[int(len(a) / 61 * 0.995)]
 im = Image.frombytes('RGB', (AW, AH), bytes(min(255, round(255 * (max(0.0, v) / PEAK) ** 0.5)) for v in a))
-im = im.filter(ImageFilter.GaussianBlur(0.8))
+im = im.filter(ImageFilter.GaussianBlur(0.9))
 im.save(f'{OUT}/light.webp', quality=78, method=6)
 n = os.path.getsize(f'{OUT}/light.webp')
 print(f'light.webp {n / 1024:.1f} KB, peak {PEAK:.3f}; textures total {(total + n) / 1024:.0f} KB')

@@ -23,7 +23,7 @@ export interface HipOffset {
 }
 
 /** Where the held weapon moves on a tall screen so all of it shows; full strength from phone width down. */
-const PORTRAIT_HIP: HipOffset = { x: -0.165, y: -0.01, z: -0.14 };
+const PORTRAIT_HIP: HipOffset = { x: -0.097, y: 0.022, z: -0.28 };
 
 /** Hip-fire only: the caller fades it out while aiming, so the sights still line up. */
 export function portraitHipOffset(width: number, height: number): HipOffset {

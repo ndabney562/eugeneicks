@@ -2,6 +2,10 @@
 
 ## Unreleased: EUGENEICKS
 
+- **Realistic Waiting Room.** The held sprayer, glove and coat sleeve are now modelled and baked instead of drawn in
+  code; signs, prints, the TV and door headers are real objects with frames and thickness; the floor, ceiling, room
+  light, door windows and night car park are redone. Pickups in every room are real objects (jug, syringe, banknotes,
+  hammer and so on) instead of glowing shapes. The title, icon and social pictures are the same, saved smaller to make room.
 - **Warmer Waiting Room.** Cream and teal walls, oak doors with a view through their glass, a dusk street behind the
   boarded windows, orange chairs and a warm tiled ceiling. No new lights.
 - **Better portrait phone view.** The aim point sits higher, so less ceiling and more room shows; kill messages moved to

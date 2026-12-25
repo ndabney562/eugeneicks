@@ -11,13 +11,16 @@ const TRIANGLES = {
   modern_arm_chair_01_legs: 1300,
   modern_arm_chair_01_pillow: 1500,
   metal_office_desk: 2400,
-  drawer_cabinet: 1500,
   korean_fire_extinguisher_01_body: 1900,
   medical_box: 700,
-  metal_trash_can: 2100,
   potted_plant_02_leaves: 3900,
   potted_plant_02_pot: 1300,
   propane_tank: 1700,
+  // Already light: sprayer.py makes these, with a baked atlas over them
+  sprayer_hand: 6000,
+  sprayer_body: 6000,
+  sprayer_sleeve: 6000,
+  sprayer_trigger: 6000,
   side_table_01: 500,
   wall_clock: 900,
 };

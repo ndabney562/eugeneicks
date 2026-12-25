@@ -70,7 +70,24 @@
     (entitlement `com.apple.developer.ubiquity-kvstore-identifier`), sends the cloud copy to the game on `ready` and on
     external change with a `gen` counter, and ignores posts older than the last `gen` it sent. Merge only on the title
     screen, never mid-shift; reload `progress.ts`/`achievements.ts` state after a merge.
-- **Next step (exact):** 0. [Assigned: Claude Code] 2026-11-04: still WAITING_FOR_REVIEW (submitted 2026-11-03 22:10 UTC). Check the review: `ASC_KEY=~/Downloads/AuthKey_8N39839RBM.p8 ASC_ISSUER=<Noah's issuer ID>`
+- **Next step (exact):** WR. [Moved to Antigravity 2026-12-24, Noah: "Yes, release all seven"] Start only after the handoff chat says
+  "released" to Noah. Branch `claude/waiting-room-polish` (pushed, no PR). Mac worktree `_worktrees/eugeneicks-waiting-room`.
+  - State: Waiting Room scene only. HUD toggles moved into Settings (same change as `4ec93cc` on main, expect the rebase
+    to drop it), real CC0 models, PBR surfaces, baked light, new sprayer/glove, signs and pickups.
+  - Tests on this commit (2026-12-24): build (with bundle size check), unit 340/340, smoke 207/0: all passed.
+  - Not done: no fresh-reviewer score for these files (the last scored set was 5.8 desktop, 6.2 phone; Noah scored the
+    first set 3/10). Bar is Noah's 9.5/10; nothing goes to him under 7. Icon, title and social-card images were made
+    smaller and not compared by eye: restore from main if any look worse. No PR or codex-review yet.
+  - Latest screenshots: side-session notes folder `eugeneicks-after3/` (Claude app support folder
+    `side-session-notes/local_933a1694-3166-469d-8555-54687c004a84`); helper run scripts in `waiting-room-scripts/` there.
+    Downloaded CC0 sources (90 MB) are only in the worktree's `assets-src/` (not in git); needed to re-bake.
+  - Commands: `git fetch origin && git rebase origin/main`, then `npm run build && npm run test:unit && npm run smoke`,
+    open a PR, `~/agent-rules/scripts/codex-review.sh --pr <n>`, merge only if rule 7 allows (the look is Noah's call).
+  TF. [Assigned: Claude Code; WAITING for Antigravity to merge the Waiting Room]
+  2026-12-24: after the Waiting Room polish (branch `claude/waiting-room-polish`) is merged, upload a TestFlight build
+  of the 3D app (Noah said yes 2026-12-23). Do NOT submit it for App Review. Skill: `testflight-release`. Then retake
+  store pictures: `node scripts/app-store-screenshots.mjs`. Signing limit in 3a below may still apply.
+  0. [Assigned: Claude Code] 2026-11-04: still WAITING_FOR_REVIEW (submitted 2026-11-03 22:10 UTC). Check the review: `ASC_KEY=~/Downloads/AuthKey_8N39839RBM.p8 ASC_ISSUER=<Noah's issuer ID>`
   then `appStoreVersions` state (scripts in `~/Desktop/AI.Stuff/Apps.Games/Local.Stuff/eugeneicks/app-store-listing/`).
   If Apple rejects it, read the Resolution Center message (Noah pastes it) and fix.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
@@ -107,6 +124,6 @@
 
 <!-- hivemind:auto -->
 - **Last test result:** `Local (Noah's Mac): typecheck, build, unit 206/206, smoke 207/0, regression 162 passed, \`swift test\` 29/29, \`xcodebui` → result unknown (2026-11-02T09:32:04-0500)
-- **Last commit hash:** c256ed3
-- **Model + timestamp:** claude / 2026-12-22T03:44:23-0500
+- **Last commit hash:** 3ffd2a5
+- **Model + timestamp:** claude / 2026-12-24T11:47:55-0500
 <!-- /hivemind:auto -->

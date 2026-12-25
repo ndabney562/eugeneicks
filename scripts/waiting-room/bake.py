@@ -1,8 +1,9 @@
 """Bake step for the Waiting Room art. Run:
   blender -b --factory-startup -P scripts/waiting-room/bake.py -- <polyhaven dir> <work dir>
 Reads the CC0 Poly Haven glTF files, bakes occlusion into each model's vertices and one lightmap for the
-room shell (placement comes from src/fps/waitingRoomLayout.json), and writes raw arrays for pack.mjs."""
-import bpy, json, math, os, sys
+room shell (placement comes from src/fps/waitingRoomLayout.json), and writes raw arrays for pack.mjs.
+Each lightmap surface is saved as it finishes; a rerun with the same layout and script picks up from there."""
+import bpy, hashlib, json, math, os, shutil, sys
 import numpy as np
 
 SRC, OUT = sys.argv[sys.argv.index('--') + 1:][:2]
@@ -18,6 +19,8 @@ S.render.engine = 'CYCLES'
 S.cycles.samples = 256
 prefs = bpy.context.preferences.addons['cycles'].preferences
 try:
+    if os.environ.get('CPU'):
+        raise RuntimeError('asked for')
     prefs.compute_device_type = 'METAL'
     prefs.get_devices()
     for d in prefs.devices:
@@ -76,8 +79,7 @@ def load(name):
     ob.data.vertices.foreach_get('co', co)
     co = co.reshape(-1, 3)
     if name != 'wall_clock':
-        mid = (co.min(0) + co.max(0)) / 2
-        shift = np.array([mid[0] if name == 'metal_trash_can' else 0, 0, co[:, 2].min()])
+        shift = np.array([0, 0, co[:, 2].min()])
         ob.data.vertices.foreach_set('co', (co - shift).ravel())
     return ob
 
@@ -87,7 +89,8 @@ bpy.ops.mesh.primitive_plane_add(size=6)
 ground = bpy.context.object
 ground.data.materials.append(diffuse('ground', (0.6, 0.6, 0.6)))
 
-for n, ob in obs.items():
+# ROOM_ONLY=1 redoes just the lightmap, for a change of lamps or layout
+for n, ob in ({} if os.environ.get('ROOM_ONLY') else obs).items():
     for o in obs.values():
         o.hide_render = o is not ob
     ground.hide_render = n == 'wall_clock'
@@ -126,7 +129,9 @@ bpy.data.objects.remove(ground)
 # ---- Lightmap for the shell ----
 R = L['room']
 H = R['height']
-AW, AH = L['atlas']['size']
+# Baked finer than the layout's own units so chair legs keep their contact shadows
+FINE = 1.5
+AW, AH = (int(v * FINE) for v in L['atlas']['size'])
 img = bpy.data.images.new('lm', AW, AH, float_buffer=True, alpha=False)
 img.colorspace_settings.name = 'Non-Color'
 
@@ -148,7 +153,7 @@ shell = []
 
 def quad(rect, mat, corners):
     """corners: game-space (x, y, z) for uv (0,0) (1,0) (1,1) (0,1), v pointing up in the texture"""
-    x, y, w, h = L['atlas'][rect]
+    x, y, w, h = (v * FINE for v in L['atlas'][rect])
     me = bpy.data.meshes.new(rect)
     me.from_pydata([(a, -c, b) for a, b, c in corners], [], [(0, 1, 2, 3)])
     layer = me.uv_layers.new()
@@ -184,17 +189,17 @@ for (x, y, z, w, h, d) in L['occluders']:
     bpy.ops.mesh.primitive_cube_add(size=1, location=(x, -z, y), scale=(w, d, h))
     bpy.context.object.data.materials.append(box)
 T = L['troffers']
-for (x, z) in T['at']:
+for (x, z), level in zip(T['at'], T['level']):
     ld = bpy.data.lights.new('t', 'AREA')
     ld.shape = 'RECTANGLE'
     ld.size, ld.size_y = T['w'], T['d']
-    ld.energy = 62
+    ld.energy = 62 * level
     ld.color = (1.0, 0.95, 0.87)
     lo = bpy.data.objects.new('t', ld)
     lo.location = (x, -z, H - 0.02)
     S.collection.objects.link(lo)
 
-S.cycles.samples = 1024
+S.cycles.samples = 256
 S.cycles.max_bounces = 6
 S.cycles.diffuse_bounces = 5
 S.render.bake.target = 'IMAGE_TEXTURES'
@@ -202,12 +207,26 @@ S.render.bake.margin = 3
 S.render.bake.use_pass_direct = True
 S.render.bake.use_pass_indirect = True
 S.render.bake.use_pass_color = False
-for i, ob in enumerate(shell):
+S.render.bake.use_clear = True
+key = hashlib.sha1(json.dumps(L, sort_keys=True).encode() + open(os.path.abspath(__file__), 'rb').read()).hexdigest()[:10]
+px = np.zeros((AH, AW, 3), np.float32)
+for ob in shell:
+    x, y, w, h = (int(v * FINE) for v in L['atlas'][ob.name])
+    spot = (slice(max(0, y - 3), y + h + 4), slice(max(0, x - 3), x + w + 4))
+    done = f'{OUT}/lm-{key}-{ob.name}.npy'
+    if os.path.exists(done):
+        px[spot] = np.load(done)
+        print('KEPT', ob.name, flush=True)
+        continue
+    if shutil.disk_usage(OUT).free < 10e9:
+        raise SystemExit('less than 10 GB free: stopped, finished surfaces are saved')
     select(ob)
-    S.render.bake.use_clear = i == 0
     bpy.ops.object.bake(type='DIFFUSE')
-px = np.empty(AW * AH * 4, np.float32)
-img.pixels.foreach_get(px)
-px = px.reshape(AH, AW, 4)[::-1, :, :3]
+    full = np.empty(AW * AH * 4, np.float32)
+    img.pixels.foreach_get(full)
+    px[spot] = full.reshape(AH, AW, 4)[::-1, :, :3][spot]
+    np.save(done[:-4] + '.tmp.npy', px[spot])
+    os.replace(done[:-4] + '.tmp.npy', done)
+    print('BAKED', ob.name, flush=True)
 np.ascontiguousarray(px).tofile(f'{OUT}/lightmap.f32')
 print('LM', px.max(), px.mean(), np.percentile(px, 99))

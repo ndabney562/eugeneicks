@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { WaitingRoomSlots } from './clinicBuilder';
+import type { SprayerArt } from './sprayerArt';
+import { buildFittings } from './waitingRoomFittings';
 import layout from './waitingRoomLayout.json';
 
 /**
@@ -39,15 +41,17 @@ interface PartHeader {
 }
 
 const TEXTURES = [
-  'chair-wood', 'chair-leather', 'chair-leather-n', 'desk', 'desk-n', 'cabinet', 'side-table', 'trash-can',
-  'trash-can-n', 'pot', 'clock', 'medical-box', 'leaves', 'extinguisher', 'tank-oxygen', 'tank-cryo', 'floor',
-  'floor-n', 'floor-r', 'plaster', 'plaster-n', 'ceiling', 'oak', 'light',
+  'chair-wood', 'chair-leather', 'chair-leather-n', 'desk', 'desk-n', 'side-table', 'pot', 'clock', 'medical-box', 'leaves', 'extinguisher', 'tank-oxygen', 'tank-cryo', 'night',
+  'plaster', 'plaster-n', 'oak', 'light',
+  'sprayer', 'sprayer-n', 'sprayer-orm',
 ] as const;
-const DATA_TEXTURES = new Set<string>(['chair-leather-n', 'desk-n', 'trash-can-n', 'floor-n', 'floor-r', 'plaster-n', 'light']);
+const DATA_TEXTURES = new Set<string>(['chair-leather-n', 'desk-n', 'plaster-n', 'light', 'sprayer-n', 'sprayer-orm']);
 
 export interface WaitingRoomArt {
   /** Dress a gas canister group; its own meshes are hidden, not removed. */
   dressCanister(group: THREE.Group, kind: 'oxygen' | 'cryo'): void;
+  /** The held sprayer, hand and sleeve. */
+  sprayer: SprayerArt;
 }
 
 /** One buffer from many; rounded boxes come without an index, so all go without. */
@@ -116,13 +120,39 @@ async function loadTextures(anisotropy: number): Promise<Tex> {
 }
 
 /** Acoustic tiles in a T-bar grid, drawn once so the thin bars mip cleanly in the distance. */
-function ceilingTile(source: THREE.Texture, anisotropy: number): THREE.CanvasTexture {
+function ceilingTile(anisotropy: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.drawImage(source.image as CanvasImageSource, 0, 0, 512, 512);
-  ctx.drawImage(source.image as CanvasImageSource, 512, 0, 512, 512);
+  ctx.fillStyle = '#dddcd6';
+  ctx.fillRect(0, 0, 1024, 512);
+  let seed = 41;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // Mineral fibre: a soft mottle, pinholes, then short worm-eaten fissures that mostly run one way
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,252' : '170,167,158'},${0.05 + rnd() * 0.09})`;
+    ctx.beginPath();
+    ctx.arc(rnd() * 1024, rnd() * 512, 2 + rnd() * 9, 0, 7);
+    ctx.fill();
+  }
+  for (let i = 0; i < 6400; i++) {
+    ctx.fillStyle = `rgba(96,92,84,${0.18 + rnd() * 0.32})`;
+    ctx.beginPath();
+    ctx.arc(rnd() * 1024, rnd() * 512, 0.4 + rnd() * rnd() * 0.9, 0, 7);
+    ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 520; i++) {
+    let [x, y] = [rnd() * 1024, rnd() * 512];
+    const a = (rnd() - 0.5) * 0.9;
+    ctx.strokeStyle = `rgba(98,94,86,${0.2 + rnd() * 0.28})`;
+    ctx.lineWidth = 0.6 + rnd() * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 4; k++) ctx.lineTo((x += Math.cos(a) * (1.5 + rnd() * 3.5)), (y += Math.sin(a) * 3 + (rnd() - 0.5) * 3));
+    ctx.stroke();
+  }
   const bar = 11;
   for (const [inset, style] of [[bar + 5, 'rgba(60,56,50,0.30)'], [bar + 2, 'rgba(40,38,34,0.42)']] as const) {
     ctx.strokeStyle = style;
@@ -174,8 +204,171 @@ vec3 boxRadiance(const in vec3 viewDir, const in vec3 normal, const in float rou
 #endif
 `;
 
+/** One vinyl composition tile's worth of chips: many small flecks pressed into a base colour, tiling. */
+function chipTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#c3bba9';
+  ctx.fillRect(0, 0, 512, 512);
+  let seed = 11;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const inks = ['#b3aa96', '#d3ccbc', '#a89f8c', '#ddd7ca', '#988f7e', '#bdb49f'];
+  for (let i = 0; i < 5200; i++) {
+    const [x, y, a] = [rnd() * 512, rnd() * 512, rnd() * 6.3];
+    const [long, thin] = [1.5 + rnd() * rnd() * 11, 0.8 + rnd() * 2.6];
+    ctx.fillStyle = inks[Math.floor(rnd() * inks.length)];
+    ctx.globalAlpha = 0.25 + rnd() * 0.5;
+    for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) {
+      if (Math.abs(x + ox - 256) > 270 || Math.abs(y + oy - 256) > 270) continue;
+      ctx.beginPath();
+      ctx.ellipse(x + ox, y + oy, long, thin, a, 0, 7);
+      ctx.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Years of use over the whole floor. Red: dirt and heel marks. Green: where the wax has gone dull. */
+function floorWearTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 556;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 1024, 556);
+  let seed = 5;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const PX = 1024 / (room.east - room.west);
+  const at = (x: number, z: number): [number, number] => [(x - room.west) * PX, (z - room.north) * PX];
+  ctx.globalCompositeOperation = 'lighter';
+  const blotch = (x: number, y: number, r: number, colour: string): void => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, colour);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  };
+  for (let i = 0; i < 260; i++) blotch(rnd() * 1024, rnd() * 556, 12 + rnd() * 80, `rgba(${rnd() < 0.5 ? 255 : 0},255,0,${0.02 + rnd() * 0.05})`);
+  // Walked lanes between the doors and the desk
+  const lanes: [number, number][][] = [
+    [[8, 17.8], [8.2, 20.5], [7.4, 23], [4, 27.4]], [[8, 17.8], [8.6, 21], [9.3, 24], [8.3, 27.4]],
+    [[0.6, 22.8], [5.6, 23], [9.6, 23], [15, 23.8], [18.6, 24.8]], [[9.4, 21], [9.8, 19.4], [13, 19.2], [17, 20]],
+  ];
+  for (const lane of lanes) {
+    for (const [wide, alpha] of [[70, 0.05], [44, 0.06], [22, 0.07]]) {
+      ctx.strokeStyle = `rgba(120,255,0,${alpha})`;
+      ctx.lineWidth = wide;
+      ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.beginPath();
+      lane.forEach(([x, z], i) => (i ? ctx.lineTo(...at(x, z)) : ctx.moveTo(...at(x, z))));
+      ctx.stroke();
+    }
+  }
+  // Heel and trolley marks
+  for (let i = 0; i < 280; i++) {
+    const lane = lanes[Math.floor(rnd() * lanes.length)];
+    const s = Math.floor(rnd() * (lane.length - 1));
+    const k = rnd();
+    const [x, y] = at(lane[s][0] + (lane[s + 1][0] - lane[s][0]) * k + (rnd() - 0.5) * 2, lane[s][1] + (lane[s + 1][1] - lane[s][1]) * k + (rnd() - 0.5) * 2);
+    ctx.strokeStyle = `rgba(255,120,0,${0.12 + rnd() * 0.3})`;
+    ctx.lineWidth = 0.7 + rnd() * 0.9;
+    const a = rnd() * 6.3;
+    ctx.beginPath();
+    ctx.arc(x, y, 5 + rnd() * 26, a, a + 0.15 + rnd() * 0.4);
+    ctx.stroke();
+  }
+  // Last mopping, dried in overlapping swipes
+  for (let i = 0; i < 70; i++) {
+    const [x, y, turn] = [rnd() * 1024, rnd() * 556, rnd() * 6.3];
+    ctx.strokeStyle = `rgba(${18 + rnd() * 30},${50 + rnd() * 70},0,0.16)`;
+    ctx.lineWidth = 9 + rnd() * 10;
+    ctx.beginPath();
+    ctx.arc(x, y, 26 + rnd() * 34, turn, turn + 1 + rnd() * 1.6);
+    ctx.stroke();
+  }
+  // Old drips and rings: by the seats, the bin and the desk
+  for (const [x, z, n, spread] of [[3.6, 22.9, 26, 1.5], [1.3, 18.8, 16, 0.6], [12, 22.8, 14, 1.4], [8.2, 26.8, 12, 0.9], [15.6, 25.6, 10, 0.8]] as const) {
+    for (let i = 0; i < n; i++) {
+      const [px, py] = at(x + (rnd() - 0.5) * 2 * spread, z + (rnd() - 0.5) * 2 * spread);
+      const size = 0.7 + rnd() * rnd() * 7;
+      ctx.beginPath();
+      ctx.ellipse(px, py, size, size * (0.7 + rnd() * 0.3), rnd() * 3, 0, 7);
+      ctx.fillStyle = `rgba(${90 + rnd() * 90},90,0,${0.16 + rnd() * 0.2})`;
+      ctx.fill();
+      ctx.lineWidth = 0.6;
+      ctx.strokeStyle = 'rgba(200,60,0,0.3)';
+      ctx.stroke();
+    }
+  }
+  // Dirt gathers along the walls
+  for (const reach of [5, 10, 18, 30]) {
+    ctx.strokeStyle = 'rgba(46,60,0,0.42)';
+    ctx.lineWidth = reach * 2;
+    ctx.strokeRect(0, 0, 1024, 556);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.flipY = false;
+  t.anisotropy = 4;
+  return t;
+}
+
+const TILE = '0.3048';
+/** Foot-square vinyl tiles: each is cut from a different part of the sheet, turned, and laid a hair out of level. */
+function layTiles(shader: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }, wear: THREE.Texture): void {
+  shader.uniforms.uWear = { value: wear };
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', /* glsl */ `#include <common>
+      uniform sampler2D uWear;
+      vec3 gWear;
+      vec4 gTile;
+      float gJoint;
+      vec4 tileHash(vec2 p) {
+        vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
+        q += dot(q, q.wzxy + 33.33);
+        return fract((q.xxyz + q.yzzw) * q.zywx);
+      }`)
+    .replace('#include <map_fragment>', /* glsl */ `
+      vec2 tp = vRoomPos.xz / ${TILE};
+      vec2 cell = floor(tp);
+      gTile = tileHash(cell + 7.0);
+      vec2 inTile = tp - cell;
+      vec2 chip = gTile.x > 0.5 ? tp : vec2(tp.y, -tp.x);
+      vec2 gx = dFdx(chip) * 0.62, gy = dFdy(chip) * 0.62;
+      vec3 vinyl = textureGrad(map, chip * 0.62 + gTile.yz * 7.0, gx, gy).rgb;
+      // A darker course two tiles in from the walls, as these floors are laid
+      vec2 edge = min(floor(uBoxMax.xz / ${TILE}) - cell, cell - floor(uBoxMin.xz / ${TILE}));
+      float course = min(edge.x, edge.y) == 2.0 ? 1.0 : 0.0;
+      vinyl = mix(vinyl, vinyl * vec3(0.36, 0.43, 0.40), course);
+      // Boxes of tile from different batches, and the odd replacement
+      vinyl *= 0.9 + 0.13 * gTile.w * gTile.w + 0.05 * gTile.y;
+      vinyl *= mix(vec3(1.0), vec3(1.02, 0.99, 0.93), gTile.z);
+      vinyl *= gTile.x * gTile.y > 0.88 ? 0.9 : 1.0;
+      vec2 gap = min(inTile, 1.0 - inTile) * ${TILE};
+      vec2 px = fwidth(tp) * ${TILE};
+      vec2 line = (1.0 - smoothstep(vec2(0.0006), vec2(0.0012) + px, gap)) * min(vec2(1.0), 0.0026 / (px + 0.0012));
+      gJoint = max(line.x, line.y);
+      vec2 wuv = (vRoomPos.xz - uBoxMin.xz) / (uBoxMax.xz - uBoxMin.xz);
+      gWear = texture2D(uWear, wuv).rgb;
+      vinyl *= 1.0 - vec3(0.5, 0.54, 0.6) * gWear.r;
+      vinyl = mix(vinyl, vinyl * 0.42, gJoint * 0.8);
+      diffuseColor.rgb *= vinyl;`)
+    .replace('#include <roughnessmap_fragment>', /* glsl */ `
+      float roughnessFactor = clamp(roughness + 0.42 * gWear.g + 0.05 * (gTile.z - 0.5) + 0.3 * gJoint, 0.05, 1.0);`)
+    .replace('#include <normal_fragment_maps>', /* glsl */ `
+      {
+        vec2 lean = (gTile.xw - 0.5) * 0.011;
+        // Mop-on wax is never quite flat
+        lean += 0.0035 * vec2(sin(vRoomPos.x * 9.1 + 3.0 * sin(vRoomPos.z * 5.3)), sin(vRoomPos.z * 8.3 + 3.0 * sin(vRoomPos.x * 6.1)));
+        normal = normalize(normal + (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xyz);
+      }`);
+}
+
 /** Shell surfaces take the bake instead of the flat ambient fill, and only a little of the live lights. */
-function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture): void {
+function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture, wear?: THREE.Texture): void {
   mat.lightMap = light;
   mat.lightMapIntensity = LIGHT_PEAK * Math.PI * LIGHT_EXPOSURE;
   mat.onBeforeCompile = (shader) => {
@@ -189,8 +382,8 @@ function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture): void {
       .replace('#include <lights_fragment_maps>', /* glsl */ `
         vec3 bakedRoot = texture2D(lightMap, vLightMapUv).rgb;
         vec3 baked = bakedRoot * bakedRoot;
-        // Deepen the contact shadows and ease off right beside a lamp
-        baked = 1.75 * pow(baked, vec3(1.65)) / (1.0 + 0.72 * baked);
+        // Deepen the falloff between lamps and the contact shadows, and ease off right beside a lamp
+        baked = 2.15 * pow(baked, vec3(2.3)) / (1.0 + 0.85 * baked + 0.5 * baked * baked * baked);
         irradiance = irradiance * 0.05 + baked * lightMapIntensity * uTint;
         #ifdef USE_ENVMAP
           radiance += boxRadiance(geometryViewDir, geometryNormal, material.roughness) * uTint
@@ -201,18 +394,65 @@ function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture): void {
         vec3 live = reflectedLight.directDiffuse * ${SHELL_LIVE_LIGHT.toFixed(2)};
         reflectedLight.directDiffuse = live / (1.0 + 9.0 * max(live.r, max(live.g, live.b)));
         reflectedLight.directSpecular *= 0.12;`);
+    if (wear) layTiles(shader, wear);
   };
-  mat.customProgramCacheKey = () => 'waiting-shell';
+  mat.customProgramCacheKey = () => (wear ? 'waiting-floor' : 'waiting-shell');
 }
 
 /** Props take their fill from the room's own probe; the clinic-wide fill is cold and would tint them blue. */
 function roomLit<T extends THREE.MeshStandardMaterial>(mat: T): T {
   mat.envMapIntensity = 1.25;
+  return calmLiveLight(mat, 'irradiance *= 0.25;');
+}
+
+/** The live lights ignore walls, so next door's sirens and lamps reach in here: take out most of their colour and cap them. */
+function calmLiveLight<T extends THREE.MeshStandardMaterial>(mat: T, fill = ''): T {
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', 'irradiance *= 0.25;\n#include <lights_fragment_maps>');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        vec3 calm(vec3 c, float knee) {
+          c = mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))) * vec3(1.03, 1.0, 0.94), c, 0.2);
+          return c / (1.0 + max(c.r, max(c.g, c.b)) / knee);
+        }`)
+      .replace('#include <lights_fragment_maps>', `${fill}\n#include <lights_fragment_maps>`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse = calm(reflectedLight.directDiffuse, 1.2);
+        reflectedLight.directSpecular = calm(reflectedLight.directSpecular, 0.35);`);
   };
-  mat.customProgramCacheKey = () => 'waiting-prop';
+  mat.customProgramCacheKey = () => `waiting-prop${fill}`;
   return mat;
+}
+
+/** Lift doors: a vertical grain, hand smears at push height and trolley scuffs low down. */
+function brushedDoorTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 768;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#b4b6b6';
+  ctx.fillRect(0, 0, 256, 768);
+  let seed = 23;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle = `rgba(${rnd() < 0.5 ? '70,72,74' : '236,236,232'},${0.015 + rnd() * 0.03})`;
+    ctx.fillRect(rnd() * 256, rnd() * 768 - 200, 0.4 + rnd() * 0.7, 120 + rnd() * 500);
+  }
+  for (let i = 0; i < 46; i++) {
+    const low = i > 16;
+    const [x, y, r] = [rnd() * 256, low ? 600 + rnd() * 160 : 330 + rnd() * 130, 10 + rnd() * 34];
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(62,60,56,${0.03 + rnd() * 0.07})`);
+    g.addColorStop(1, 'rgba(62,60,56,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    if (!low) continue;
+    ctx.fillStyle = `rgba(40,40,40,${0.06 + rnd() * 0.14})`;
+    ctx.fillRect(x, y, 6 + rnd() * 34, 0.6 + rnd() * 0.7);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 /** Lightmap uv for a point on one of the shell's faces, held inside that face's patch of the atlas. */
@@ -260,9 +500,9 @@ function mapToShell(geo: THREE.BufferGeometry, rect: Rect, metres?: [number, num
 
 function buildShell(t: Tex, anisotropy: number): THREE.Group {
   const group = new THREE.Group();
-  const add = (geos: THREE.BufferGeometry[], params: THREE.MeshStandardMaterialParameters): THREE.Mesh => {
+  const add = (geos: THREE.BufferGeometry[], params: THREE.MeshStandardMaterialParameters, wear?: THREE.Texture): THREE.Mesh => {
     const mat = new THREE.MeshStandardMaterial(params);
-    bakeLit(mat, t.light);
+    bakeLit(mat, t.light, wear);
     const mesh = new THREE.Mesh(merge(geos), mat);
     for (const g of geos) g.dispose();
     mesh.receiveShadow = true;
@@ -282,10 +522,11 @@ function buildShell(t: Tex, anisotropy: number): THREE.Group {
       floorGeos.push(mapToShell(g, 'floor', [1.8, 1.8]));
     }
   }
+  const chips = chipTexture();
+  chips.anisotropy = anisotropy;
   add(floorGeos, {
-    map: t.floor, normalMap: t['floor-n'], roughnessMap: t['floor-r'], normalScale: new THREE.Vector2(0.7, 0.7),
-    roughness: 0.33, metalness: 0, envMapIntensity: 1.8,
-  });
+    map: chips, color: 0xd9d4ca, roughness: 0.15, metalness: 0, envMapIntensity: 2.1,
+  }, floorWearTexture());
 
   const paint = new THREE.Color(0xdedacf);
   const dado = new THREE.Color(0x5f7a72);
@@ -348,7 +589,7 @@ function buildShell(t: Tex, anisotropy: number): THREE.Group {
   const uv = ceil.getAttribute('uv') as THREE.BufferAttribute;
   // Grid lines pass along the lamp edges: x = 2.0 + 1.2n, z = 19.6 + 0.6n
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) - 2 / 1.2, uv.getY(i) - 19.6 / 0.6);
-  add([ceil], { map: ceilingTile(t.ceiling, anisotropy), roughness: 0.95, metalness: 0, envMapIntensity: 0.3 });
+  add([ceil], { map: ceilingTile(anisotropy), color: new THREE.Color(1.3, 1.44, 1.7), roughness: 0.95, metalness: 0, envMapIntensity: 0.3 });
   return group;
 }
 
@@ -363,10 +604,8 @@ function propMaterials(t: Tex): Record<string, THREE.MeshStandardMaterial> {
     modern_arm_chair_01_legs: std({ map: t['chair-wood'], roughness: 0.5 }),
     modern_arm_chair_01_pillow: std({ map: t['chair-leather'], normalMap: t['chair-leather-n'], roughness: 0.46 }),
     metal_office_desk: std({ map: t.desk, normalMap: t['desk-n'], roughness: 0.42, metalness: 0.25 }),
-    drawer_cabinet: std({ map: t.cabinet, roughness: 0.52 }),
     side_table_01: std({ map: t['side-table'], roughness: 0.5 }),
-    metal_trash_can: std({ map: t['trash-can'], normalMap: t['trash-can-n'], roughness: 0.42, metalness: 0.75 }),
-    korean_fire_extinguisher_01_body: std({ map: t.extinguisher, roughness: 0.34, metalness: 0.1 }),
+    korean_fire_extinguisher_01_body: std({ map: t.extinguisher, roughness: 0.5 }),
     potted_plant_02_pot: std({ map: t.pot, roughness: 0.86 }),
     potted_plant_02_leaves: std({ map: t.leaves, roughness: 0.48, side: THREE.DoubleSide }),
     medical_box: std({ map: t['medical-box'], roughness: 0.4, metalness: 0.2 }),
@@ -393,6 +632,35 @@ function buildProps(parts: Map<string, THREE.BufferGeometry>, mats: Record<strin
   return group;
 }
 
+/** Barely there glass: a breath of tint, wiped streaks and a few hand prints. */
+function smudgeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(0, 0, 512, 256);
+  let seed = 77;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 46; i++) {
+    ctx.strokeStyle = `rgba(255,255,255,${0.008 + rnd() * 0.02})`;
+    ctx.lineWidth = 3 + rnd() * 16;
+    ctx.beginPath();
+    ctx.arc(rnd() * 512, 260 + rnd() * 120, 90 + rnd() * 200, 3.6 + rnd() * 0.6, 4.6 + rnd() * 1.2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${0.02 + rnd() * 0.035})`;
+    ctx.beginPath();
+    ctx.ellipse(rnd() * 512, 90 + rnd() * 150, 3 + rnd() * 3, 5 + rnd() * 5, rnd() - 0.5, 0, 7);
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** Desk screens, guard glass, magazines and other small things no model covers. */
 function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
   const group = new THREE.Group();
@@ -400,7 +668,7 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
   const steel = new THREE.MeshStandardMaterial({ color: 0xb9bcbd, roughness: 0.34, metalness: 0.9 });
   const oak = new THREE.MeshStandardMaterial({ map: t.oak, color: OAK_STAIN, roughness: 0.45 });
   const paper = new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.92 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0xd8ece6, roughness: 0.04, transparent: true, opacity: 0.13, depthWrite: false });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x8fb0a6, map: smudgeTexture(), roughness: 0.03, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const add = (geos: THREE.BufferGeometry[], mat: THREE.Material): void => {
     group.add(new THREE.Mesh(merge(geos), mat));
     for (const g of geos) g.dispose();
@@ -410,6 +678,7 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
   const screens: THREE.BufferGeometry[] = [];
   const metal: THREE.BufferGeometry[] = [];
   const panes: THREE.BufferGeometry[] = [];
+  const rims: THREE.BufferGeometry[] = [];
   for (const [x, turn] of [[11.75, 0.16], [13.15, -0.12]] as const) {
     const put = (g: THREE.BufferGeometry, y: number, z: number): THREE.BufferGeometry => g.translate(0, y, z).rotateY(turn).translate(x, TOP, 21.58);
     dark.push(
@@ -422,15 +691,35 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
     screens.push(put(new THREE.PlaneGeometry(0.51, 0.3).rotateY(Math.PI), 0.31, -0.0145));
   }
   for (const x of [11.02, 12.4, 13.78]) {
-    panes.push(new THREE.BoxGeometry(1.3, 0.62, 0.008).translate(x, TOP + 0.38, 21.94));
-    for (const s of [-0.5, 0.5]) metal.push(new RoundedBoxGeometry(0.05, 0.1, 0.05, 1, 0.006).translate(x + s, TOP + 0.05, 21.94));
+    panes.push(new THREE.PlaneGeometry(1.3, 0.62).translate(x, TOP + 0.35, 21.945));
+    // Float glass shows its thickness as a green line round the cut edge
+    for (const s of [-1, 1]) {
+      rims.push(new THREE.BoxGeometry(1.3, 0.006, 0.01).translate(x, TOP + 0.35 + s * 0.31, 21.94), new THREE.BoxGeometry(0.006, 0.62, 0.01).translate(x + s * 0.65, TOP + 0.35, 21.94));
+      // Two cheeks and a grub screw pinch the pane to the counter
+      for (const c of [-1, 1]) metal.push(new RoundedBoxGeometry(0.044, 0.062, 0.012, 1, 0.003).translate(x + s * 0.48, TOP + 0.035, 21.94 + c * 0.0115));
+      metal.push(new THREE.CylinderGeometry(0.03, 0.03, 0.008, 20).translate(x + s * 0.48, TOP + 0.004, 21.94), new THREE.CylinderGeometry(0.007, 0.007, 0.034, 10).rotateX(Math.PI / 2).translate(x + s * 0.48, TOP + 0.042, 21.94));
+    }
   }
+  // Counter front over the desks' bare metal backs: four veneer panels on a recessed plinth
+  const front: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const g = new RoundedBoxGeometry(0.928, 0.6, 0.022, 1, 0.004).translate(10.996 + i * 0.936, 0.4, 22.058);
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+    for (let v = 0; v < uv.count; v++) uv.setXY(v, uv.getX(v) * 0.85 + i * 0.37, uv.getY(v) * 0.55 + i * 0.21);
+    front.push(g);
+  }
+  for (const x of [10.522, 14.278]) front.push(new RoundedBoxGeometry(0.022, 0.7, 0.9, 1, 0.004).translate(x, 0.35, 21.61));
+  // Casing where the stairs door sits back behind the plaster
+  const casing: THREE.BufferGeometry[] = [new RoundedBoxGeometry(0.3, 0.1, 2.52, 1, 0.006).translate(0.155, room.height - 0.045, 22.8)];
+  for (const z of [21.585, 24.015]) casing.push(new RoundedBoxGeometry(0.3, room.height, 0.09, 1, 0.006).translate(0.155, room.height / 2, z));
+  dark.push(new THREE.BoxGeometry(3.7, 0.1, 0.02).translate(12.4, 0.05, 22.03), new THREE.BoxGeometry(3.72, 0.6, 0.006).translate(12.4, 0.4, 22.046));
   // Lift doors in a folded steel frame
+  const leaves: THREE.BufferGeometry[] = [];
   const doorX = elevator.x0;
-  for (const z of [26.035, 26.765]) metal.push(new THREE.BoxGeometry(0.03, 2.1, 0.722).translate(doorX + 0.07, 1.05, z));
+  for (const z of [26.035, 26.765]) leaves.push(new THREE.BoxGeometry(0.03, 2.1, 0.714).translate(doorX + 0.07, 1.05, z));
   for (const z of [25.66, 27.14]) metal.push(new RoundedBoxGeometry(0.16, 2.2, 0.08, 1, 0.006).translate(doorX + 0.03, 1.1, z));
   metal.push(new RoundedBoxGeometry(0.16, 0.08, 1.56, 1, 0.006).translate(doorX + 0.03, 2.16, 26.4));
-  dark.push(new THREE.BoxGeometry(0.02, 2.1, 1.44).translate(doorX + 0.1, 1.05, 26.4));
+  dark.push(new THREE.BoxGeometry(0.02, 2.16, 1.5).translate(doorX + 0.1, 1.08, 26.4));
 
   const sheets: THREE.BufferGeometry[] = [];
   for (const [x, z, r] of [[11.2, 21.45, 0.3], [11.24, 21.47, 0.12], [12.55, 21.5, -0.4]] as const) {
@@ -438,8 +727,12 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
   }
   add(dark, plastic);
   add(metal, steel);
+  add(front, calmLiveLight(oak));
+  add(casing, roomLit(new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.5 })));
+  add(leaves, roomLit(new THREE.MeshStandardMaterial({ map: brushedDoorTexture(), roughness: 0.42, metalness: 0.7 })));
   add(sheets, paper);
   add(panes, glass);
+  add(rims, roomLit(new THREE.MeshStandardMaterial({ color: 0x2c4a40, roughness: 0.15 })));
   group.add(new THREE.Mesh(merge(screens), slots.screenMat));
 
   slots.magazineMats.forEach((mat, i) => {
@@ -458,14 +751,15 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots): THREE.Group {
 function buildTroffers(slots: WaitingRoomSlots): THREE.Group {
   const group = new THREE.Group();
   const frames: THREE.BufferGeometry[] = [];
-  const panels: THREE.BufferGeometry[] = [];
+  const panels: THREE.BufferGeometry[][] = [[], [], []];
   const y = room.height;
-  for (const [x, z] of troffers.at) {
+  for (const [n, [x, z]] of troffers.at.entries()) {
+    const level = troffers.level[n];
     for (const s of [-1, 1]) {
       frames.push(new THREE.BoxGeometry(troffers.w, 0.02, 0.03).translate(x, y - 0.012, z + s * (troffers.d / 2 - 0.015)));
       frames.push(new THREE.BoxGeometry(0.03, 0.02, troffers.d).translate(x + s * (troffers.w / 2 - 0.015), y - 0.012, z));
     }
-    panels.push(new THREE.PlaneGeometry(troffers.w - 0.05, troffers.d - 0.05).rotateX(Math.PI / 2).translate(x, y - 0.01, z));
+    panels[level < 0.3 ? 2 : level < 0.7 ? 1 : 0].push(new THREE.PlaneGeometry(troffers.w - 0.05, troffers.d - 0.05).rotateX(Math.PI / 2).translate(x, y - 0.01, z));
   }
   const c = document.createElement('canvas');
   c.width = 128;
@@ -484,13 +778,14 @@ function buildTroffers(slots: WaitingRoomSlots): THREE.Group {
   }
   const cover = new THREE.CanvasTexture(c);
   cover.colorSpace = THREE.SRGBColorSpace;
-  const lamp = new THREE.MeshStandardMaterial({
-    color: 0x222222, roughness: 0.6, emissive: new THREE.Color(1, 0.95, 0.86).multiplyScalar(2.6), emissiveMap: cover, emissiveIntensity: 0.36,
-  });
-  slots.rig.emissivePanels.push(lamp);
+  // Fresh tubes, one pair on its way out, one all but dead
+  const lamps = [[1, 0.95, 0.86, 2.6], [1, 0.86, 0.68, 1.25], [1, 0.7, 0.45, 0.32]].map(([r, g, b, power]) => new THREE.MeshStandardMaterial({
+    color: 0x222222, roughness: 0.6, emissive: new THREE.Color(r, g, b).multiplyScalar(power), emissiveMap: cover, emissiveIntensity: 0.36,
+  }));
+  slots.rig.emissivePanels.push(...[...lamps].reverse());
   group.add(
     new THREE.Mesh(merge(frames), new THREE.MeshStandardMaterial({ color: 0xdedbd2, roughness: 0.5 })),
-    new THREE.Mesh(merge(panels), lamp),
+    ...lamps.map((lamp, i) => new THREE.Mesh(merge(panels[i]), lamp)),
   );
   return group;
 }
@@ -534,7 +829,7 @@ function reflectInKeptMetal(root: THREE.Object3D, env: THREE.Texture): void {
     if (at.x < 0 || at.x > 19.1 || at.z < 17.4 || at.z > 28.1) return;
     let copy = copies.get(mat);
     if (!copy) {
-      copy = mat.clone();
+      copy = calmLiveLight(mat.clone());
       copy.envMap = env;
       // Brushed steel, not the blue-grey the other rooms' cold light asks for
       const l = (copy.color.r + copy.color.g + copy.color.b) / 3;
@@ -561,7 +856,9 @@ export async function installWaitingRoomArt(
   const props = buildProps(parts, mats);
   const dressing = buildDressing(t, slots);
   const art = new THREE.Group();
-  art.add(shell, props, dressing, buildTroffers(slots));
+  const fittings = buildFittings(slots, { oak: t.oak, night: t.night }, OAK_STAIN, anisotropy);
+  for (const m of fittings.reflective) if (m instanceof THREE.MeshStandardMaterial) roomLit(m);
+  art.add(shell, props, dressing, fittings.group, buildTroffers(slots));
   for (const o of slots.standIns) o.visible = false;
   for (const m of slots.oakMats) {
     m.map = t.oak;
@@ -569,10 +866,11 @@ export async function installWaitingRoomArt(
     m.roughness = 0.46;
     m.needsUpdate = true;
   }
+  slots.oakMats.forEach((m) => calmLiveLight(m));
+  slots.probeMats.forEach((m) => roomLit(m));
   scene.add(art);
-  // The only new footprint: a tall cabinet flush in the north-east corner, off every route
-  const [cabinetX, , cabinetZ] = layout.props.drawer_cabinet[0];
-  slots.addCollider('waiting_cabinet', cabinetX, cabinetZ, 1.14, 0.5);
+  // The only new footprint: filing cabinets flush in the north-east corner, off every route
+  slots.addCollider('waiting_cabinet', 17.9, 17.94, 1.14, 0.5);
 
   const baseLight = slots.rig.baseIntensity;
   const white = new THREE.Color(1, 1, 1);
@@ -591,7 +889,7 @@ export async function installWaitingRoomArt(
   art.traverse((o) => {
     if (o instanceof THREE.Mesh) [o.material].flat().forEach(reflectRoom);
   });
-  [...slots.oakMats, ...slots.probeMats, slots.radioPedestal.material as THREE.Material].forEach(reflectRoom);
+  [...fittings.reflective, ...slots.oakMats, ...slots.probeMats, slots.radioPedestal.material as THREE.Material].forEach(reflectRoom);
   reflectInKeptMetal(slots.root, env);
 
   const tankGeo = parts.get('propane_tank')!;
@@ -601,6 +899,7 @@ export async function installWaitingRoomArt(
   const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, toneMapped: false });
   const blobGeo = new THREE.PlaneGeometry(0.86, 0.86).rotateX(-Math.PI / 2);
   return {
+    sprayer: { parts, map: t.sprayer, normalMap: t['sprayer-n'], ormMap: t['sprayer-orm'], envMap: env },
     dressCanister(group, kind) {
       for (const child of group.children) child.visible = false;
       const tank = new THREE.Mesh(tankGeo, tankMats[kind]);

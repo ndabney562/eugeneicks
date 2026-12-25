@@ -31,15 +31,16 @@ All from [Poly Haven](https://polyhaven.com), CC0 (public domain, no credit requ
 | Oxygen and cryo tanks (recoloured, brand painted out) | [propane_tank](https://polyhaven.com/a/propane_tank) | CC0 |
 | Fire extinguishers (lettering painted out) | [korean_fire_extinguisher_01](https://polyhaven.com/a/korean_fire_extinguisher_01) | CC0 |
 | Plants | [potted_plant_02](https://polyhaven.com/a/potted_plant_02) | CC0 |
-| Trash can | [metal_trash_can](https://polyhaven.com/a/metal_trash_can) | CC0 |
 | Clock | [wall_clock](https://polyhaven.com/a/wall_clock) | CC0 |
 | First-aid boxes | [medical_box](https://polyhaven.com/a/medical_box) | CC0 |
 | Side tables | [side_table_01](https://polyhaven.com/a/side_table_01) | CC0 |
-| Cabinet | [drawer_cabinet](https://polyhaven.com/a/drawer_cabinet) | CC0 |
-| Floor | [old_linoleum_flooring_01](https://polyhaven.com/a/old_linoleum_flooring_01) | CC0 |
 | Walls | [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) | CC0 |
-| Ceiling tiles | [ceiling_interior](https://polyhaven.com/a/ceiling_interior) | CC0 |
 | Doors, chair rail, radio stand | [oak_veneer_01](https://polyhaven.com/a/oak_veneer_01) | CC0 |
+
+Made for this game, no outside source: the held sprayer, glove and sleeve (`sprayer.py`, `sprayer_shapes.py`,
+`sprayer_sleeve.py`, `sprayer_bake.py`, `label.py`) and the car park outside the windows (`night.py`), modelled and
+rendered in Blender by the scripts in `scripts/waiting-room/`. Floor and ceiling tiles, signs, posters, the wall
+fittings and the pickups are drawn and built in code.
 
 ## Recorded sound effects
 

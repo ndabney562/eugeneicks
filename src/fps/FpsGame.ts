@@ -451,6 +451,11 @@ export class FpsGame {
     this.camera.add(this.viewModel.root);
 
     this.composer = new EffectComposer(this.renderer);
+    // Drawing into the composer skips the canvas's own antialiasing; dense phone screens do not need it back
+    if (this.renderer.getPixelRatio() < 1.5) {
+      this.composer.renderTarget1.samples = 4;
+      this.composer.renderTarget2.samples = 4;
+    }
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
@@ -3636,6 +3641,7 @@ export class FpsGame {
       const art = await installWaitingRoomArt(this.renderer, this.scene, this.clinic.waitingSlots, [this.camera, this.dustPoints], () => this.disposed);
       if (!art) return;
       this.canisterField?.dress('canister_waiting', (group, kind) => art.dressCanister(group, kind));
+      this.viewModel.setSprayerArt(art.sprayer);
     } catch (err) {
       console.warn('Waiting Room art did not load; keeping the built-in room', err);
     }

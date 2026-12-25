@@ -160,9 +160,29 @@ export interface WaitingRoomSlots {
   screenMat: THREE.MeshStandardMaterial;
   magazineMats: THREE.MeshStandardMaterial[];
   radioPedestal: THREE.Mesh;
+  /** Doors off this room: signs and lock lamps hang on them, so they open with the leaves. */
+  doors: WaitingDoor[];
+  /** Boarded windows whose view is replaced; `lights` are the green lamps behind and in front of the boards. */
+  windows: { root: THREE.Group; seesStreet: boolean; lights: THREE.PointLight[] }[];
+  /** Lens of the alarm by the hall door; the clinic flashes it. */
+  alarmLens: THREE.MeshStandardMaterial;
+  chalkMat: THREE.MeshStandardMaterial;
   addCollider: (id: string, cx: number, cz: number, w: number, d: number) => void;
   /** Called each frame after the room's lights have moved. */
   onLight?: () => void;
+}
+
+export interface WaitingDoor {
+  leaf: THREE.Group;
+  frame: THREE.Group;
+  /** Which way the room lies along the door's own z. */
+  roomSide: 1 | -1;
+  leafWidth: number;
+  leafDepth: number;
+  frameDepth: number;
+  label: string;
+  cost: number;
+  lockLamp: THREE.MeshStandardMaterial;
 }
 
 export interface BuiltClinic {
@@ -294,6 +314,10 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   const unlockedRooms = new Set<string>(['waiting']);
   let powerOn = false;
   const waitingStandIns: THREE.Object3D[] = [];
+  const waitingDoors: WaitingDoor[] = [];
+  const waitingWindows: WaitingRoomSlots['windows'] = [];
+  let waitingAlarmLens!: THREE.MeshStandardMaterial;
+  let waitingChalkMat!: THREE.MeshStandardMaterial;
   /** Marks everything `build` adds to the clinic as a stand-in for the scanned waiting-room art. */
   const asStandIn = (build: () => void): void => {
     const from = group.children.length;
@@ -677,6 +701,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     const led = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), ledMat);
     led.position.y = WALL_HEIGHT - 0.46;
     doorRoot.add(led);
+    if (view) {
+      waitingStandIns.push(plaque, led, thresh);
+      waitingDoors.push({
+        leaf: leafGroup, frame: doorFrameGroup, roomSide: horizontal ? (cz < 20 ? 1 : -1) : cx < 5 ? 1 : -1,
+        leafWidth: singleLeafW, leafDepth, frameDepth, label, cost, lockLamp: ledMat,
+      });
+    }
 
     group.add(doorRoot);
 
@@ -753,9 +784,11 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       alcWallR.position.set(0.9, 1.25, -1.65);
       root.add(alcBack, alcFloor, alcCeil, alcWallL, alcWallR);
       if (isWaiting) {
+        waitingStandIns.push(alcBack, alcFloor, alcCeil, alcWallL, alcWallR);
         const street = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.34), nightStreetMat);
         street.position.set(0, 1.24, -3.08);
         root.add(street);
+        waitingStandIns.push(street);
       }
     }
 
@@ -783,6 +816,10 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     shaftPlane.position.set(0, 1.28, 0.78);
     shaftPlane.rotation.x = -0.46;
     root.add(shaftPlane);
+    if (isWaiting) {
+      waitingStandIns.push(backing, shaftPlane);
+      waitingWindows.push({ root, seesStreet: !isCourtyardWin, lights: [rimLight, breachLight] });
+    }
 
     // Steel window jambs & sill seated flush in the carved wall cutout
     const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.14, 0.14, 0.3), darkMetalMat);
@@ -829,6 +866,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       floorSlime.rotation.x = -Math.PI / 2;
       floorSlime.position.set(0, 0.013, 0.78);
       root.add(floorSlime);
+      waitingStandIns.push(floorSlime);
     }
 
     group.add(root);
@@ -907,6 +945,10 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
       polygonOffsetFactor: -2,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.09), mat);
+    if (weaponId === 'bleachSoaker') {
+      waitingChalkMat = mat;
+      mat.userData.cost = cost;
+    }
     mesh.position.set(x, baseY + 1.66, z);
     mesh.rotation.y = rotY;
     group.add(mesh);
@@ -1269,6 +1311,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     emergencyBulbMats.push(bulbMat);
 
     if (bx === 10.2) {
+      waitingAlarmLens = bulbMat;
+      waitingStandIns.push(conduit, cap, bulb, cageRing1, cageRing2, strobeCone);
       waitingStrobeLight = new THREE.PointLight(0xef4444, 1.2, 6.2, 2.0);
       waitingStrobeLight.position.set(bx, WALL_HEIGHT - 0.72, bz + 0.18);
       group.add(waitingStrobeLight);
@@ -1364,6 +1408,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   elevSign.position.set(16.25, 2.38, 26.4);
   elevSign.rotation.y = -Math.PI / 2;
   group.add(elevSign);
+  waitingStandIns.push(elevSign);
 
   // Waiting Room Chair Rows (grounded chrome legs + armrests + cushions + contact shadows)
   asStandIn(() => buildChairRow(group, 3.6, 21.4, 3.2, 0.78, { chairFabricMat, steelMat, darkMetalMat, contactShadowTex }));
@@ -1457,6 +1502,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   );
   tvScreen.position.set(5.1, 2.05, 17.77);
   group.add(tvBezel, tvScreen);
+  waitingStandIns.push(tvBezel, tvScreen);
 
   // Corner Water Cooler + Upgraded Red Biohazard Waste Bin (trefoil symbol, flip lid, foot pedal & contact shadow)
   const coolerBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.96, 0.42), steelMat);
@@ -1496,6 +1542,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   );
   welcomeSign.position.set(15.1, 2.42, 17.7);
   group.add(welcomeSign);
+  waitingStandIns.push(welcomeSign);
 
   // Glowing Crimson EXIT Sign above Front Entrance Window
   const exitTex = createSignTexture('EXIT', 'BARRICADE & HOLD', '#2a0505', '#ff4d4d', '#ef4444');
@@ -1505,6 +1552,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   );
   exitSign.position.set(8.2, 2.68, WORLD_H - 0.34);
   group.add(exitSign);
+  waitingStandIns.push(exitSign);
 
   // Exam Tables in Exam Rooms 1-4 & 5-7
   for (const [ex, ez] of [[2.8, 2.4], [14.5, 2.4], [20.4, 2.4], [31.2, 2.8], [31.2, 8.8], [31.2, 14.8]]) {
@@ -1907,10 +1955,12 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     }
     group.add(signGroup);
   };
-  addExitSign(8.0, 18.1, 0);
-  addExitSign(3.6, 27.65, 0);
-  addExitSign(18.65, 24.8, Math.PI / 2);
-  addExitSign(0.35, 22.8, Math.PI / 2);
+  asStandIn(() => {
+    addExitSign(8.0, 18.1, 0);
+    addExitSign(3.6, 27.65, 0);
+    addExitSign(18.65, 24.8, Math.PI / 2);
+    addExitSign(0.35, 22.8, Math.PI / 2);
+  });
 
   const extTankMat = new THREE.MeshPhysicalMaterial({
     color: 0xdc2626,
@@ -1985,7 +2035,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     cab.add(box, door, led);
     group.add(cab);
   };
-  addAedCabinet(10.4, 17.74, 0);
+  asStandIn(() => addAedCabinet(10.4, 17.74, 0));
   addAedCabinet(12.2, 15.26, 0);
 
   for (const [gx, gz] of [
@@ -2136,6 +2186,8 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   // Wave 16: Rotating Industrial Ceiling Ventilation Fans (Waiting Room, Central Lab, Central Hall)
   const ceilingFanRotors: THREE.Group[] = [];
   const fanBladeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.55 });
+  // The Waiting Room fan has worn, pale laminate blades: dark metal read as flat black there.
+  const paleBladeMat = new THREE.MeshStandardMaterial({ color: 0xa9a69c, roughness: 0.62, metalness: 0 });
   for (const [fx, fz] of [[8.8, 22.8], [16.4, 12.4], [14.0, 8.2]] as const) {
     const fanMount = new THREE.Group();
     fanMount.position.set(fx, WALL_HEIGHT - 0.04, fz);
@@ -2153,7 +2205,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     for (let b = 0; b < 4; b++) {
       const arm = new THREE.Group();
       arm.rotation.y = (b * Math.PI) / 2;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.016, 0.16), fanBladeMat);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.016, 0.16), fz === 22.8 ? paleBladeMat : fanBladeMat);
       blade.position.set(0.52, 0, 0);
       blade.rotation.x = 0.18;
       arm.add(blade);
@@ -2282,10 +2334,11 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     );
     wfGroup.add(panel);
     group.add(wfGroup);
+    if (wf.z === 18.4) waitingStandIns.push(wfGroup);
   }
 
   // Framed Clinic Posters + X-Ray Lightbox
-  addClinicPosters(group, darkMetalMat);
+  waitingStandIns.push(...addClinicPosters(group, darkMetalMat));
 
   // 4 Perk-a-Cola Machines spread across the clinic wings
   addClinicPerkMachines(group, colliders, interactables, steelMat, darkMetalMat, contactShadowTex);
@@ -2323,6 +2376,7 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   );
   radioSign.position.set(0, 0.32, 0);
   exfilRadioGroup.add(radioPedestal, radioBody, radioGrille, radioAnt, radioLed, radioSign);
+  waitingStandIns.push(radioBody, radioGrille, radioAnt, radioLed, radioSign);
   group.add(exfilRadioGroup);
   interactables.push({
     id: 'exfil_radio',
@@ -2533,10 +2587,14 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
     standIns: waitingStandIns,
     rig: roomLights.find((r) => r.roomId === 'waiting')!,
     oakMats: [oakDoorMat, warmPlankMat],
-    probeMats: [bronzeFrameMat],
+    probeMats: [bronzeFrameMat, paleBladeMat],
     screenMat: new THREE.MeshStandardMaterial({ map: ehrScreenTex, emissive: 0xffffff, emissiveMap: ehrScreenTex, emissiveIntensity: 0.75 }),
     magazineMats: [magUrgentTex, magVirologyTex].map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.45 })),
     radioPedestal,
+    doors: waitingDoors,
+    windows: waitingWindows,
+    alarmLens: waitingAlarmLens,
+    chalkMat: waitingChalkMat,
     addCollider: addBoxCollider,
   };
 
@@ -3296,7 +3354,9 @@ function buildCompoundingStation(
   return g;
 }
 
-function addClinicPosters(parent: THREE.Group, darkMetalMat: THREE.MeshStandardMaterial): void {
+/** Returns the ones that hang in the Waiting Room. */
+function addClinicPosters(parent: THREE.Group, darkMetalMat: THREE.MeshStandardMaterial): THREE.Object3D[] {
+  const waiting: THREE.Object3D[] = [];
   const posters: Array<{ variant: 'hands' | 'pain' | 'copay' | 'xray'; x: number; z: number; rotY: number; emissive: number }> = [
     { variant: 'hands', x: 1.6, z: 17.68, rotY: 0, emissive: 0.12 },
     { variant: 'copay', x: 3.0, z: 17.68, rotY: 0, emissive: 0.12 },
@@ -3321,6 +3381,7 @@ function addClinicPosters(parent: THREE.Group, darkMetalMat: THREE.MeshStandardM
     art.position.z = 0.03;
     g.add(art);
     parent.add(g);
+    if (spec.x < 19) waiting.push(g);
   }
 
   const roomSigns: Array<{ title: string; sub: string; x: number; z: number; rotY: number; border: string; glow: number }> = [
@@ -3346,6 +3407,7 @@ function addClinicPosters(parent: THREE.Group, darkMetalMat: THREE.MeshStandardM
     sign.rotation.y = s.rotY;
     parent.add(sign);
   }
+  return waiting;
 }
 
 function addClinicPerkMachines(
