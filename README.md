@@ -23,9 +23,9 @@
 
 <table>
 <tr>
-<td width="33%"><img src="docs/media/shot-1.jpg" width="100%" alt="A giant germ walking into the waiting room"></td>
-<td width="33%"><img src="docs/media/shot-2.jpg" width="100%" alt="A germ breaking through the exit window"></td>
-<td width="33%"><img src="docs/media/shot-3.jpg" width="100%" alt="Spraying germs with a triple clean streak"></td>
+<td width="33%"><img src="docs/media/shot-1.jpg" width="100%" alt="Two giant germs in the waiting room"></td>
+<td width="33%"><img src="docs/media/shot-2.jpg" width="100%" alt="Purple germs charging past the benches"></td>
+<td width="33%"><img src="docs/media/shot-3.jpg" width="100%" alt="A germ breaking in through the exit door"></td>
 </tr>
 </table>
 
