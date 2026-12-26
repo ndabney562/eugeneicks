@@ -185,3 +185,8 @@ PR numbers and commit hashes below belong to the old repo, which was deleted whe
   Trash; SHAs in `~/Desktop/AI.Stuff/Apps & Games/Local.Stuff/eugeneicks-branch-backup-2026-11-01.txt`.
   Remote deletes were blocked by the auto-mode classifier; Noah runs
   `git push origin --delete ...` himself.
+
+## Archived 2026-12-26 (moved from HANDOFF.md to stay under 20 KB)
+- 2026-12-20, PRs #28–#44 merged on `main` (`d673a55`): Wave 17 Active Reload (`gemini/fps-wave17-perfect-pour`), Wave 18 Mystery Med-Crate (`claude/fps-wave18-med-crate`), Wave 34 Combat Feel (`claude/fps-wave34-combat`), 2026-12-20 Visual Overhaul (teardown fixes), PRs #28–#34, #39, #41 (Wave 14 CoD×GTA6 graphics), #42 (Wave 15 sculpted ambulance & emergency props), Wave 16 (tactical laser sight, shells, ceiling fans, night storm lightning).
+- 2026-11-02..11-04: repo moved to `ndabney562/eugeneicks`, bundle ID `com.ndabney562.eugeneicks`, Game Center (34 achievements, 3 leaderboards), D1 worker `eugeneicks-leaderboard`, PR #3 walking feet, PR #4 tab pills, PR #6 iCloud saves, PR #7 title wrap, PR #12 LARGE TEXT, PR #14 Jaykwellen rename, PR #20 controller keys, PR #23 PWA sound check, EUGENEICKS 1.0 (53) submitted (App Store state WAITING_FOR_REVIEW on 2026-11-04).
+- Older 2026-12-25 R1–R3 notes: R1 4.8/10 -> R2 4.6/10 -> R3 4.8/10 (Desktop 5.1, Phone 4.2, Viewmodel 3.8, HUD 6.3, Props 4.5, Materials 4.8, Lighting 4.5).

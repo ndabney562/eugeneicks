@@ -82,7 +82,7 @@ function sheenTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function materials(print: THREE.Texture, oak: THREE.Texture, oakStain: number, anisotropy: number) {
+function materials(print: THREE.Texture, broadcast: THREE.Texture, oak: THREE.Texture, oakStain: number, anisotropy: number) {
   const std = (p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ metalness: 0, ...p });
   const letters = letterTexture(anisotropy, false);
   return {
@@ -104,7 +104,7 @@ function materials(print: THREE.Texture, oak: THREE.Texture, oakStain: number, a
     exitGlow: new THREE.MeshBasicMaterial({
       map: haloTexture(), color: 0x2cff8a, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
     }),
-    screen: std({ color: 0x050607, emissive: 0xffffff, emissiveMap: print, emissiveIntensity: 0.55, roughness: 0.12 }),
+    screen: std({ color: 0x050607, emissive: 0xffffff, emissiveMap: broadcast, emissiveIntensity: 0.68, roughness: 0.08 }),
     pilot: std({ color: 0x0c3a1e, emissive: 0x39c26a, emissiveIntensity: 0.8, roughness: 0.3 }),
     letterEdge: std({ color: 0x9a9c9a, map: letters, alphaTest: 0.5, roughness: 0.34, metalness: 0.85, side: THREE.DoubleSide }),
     // Blended, so the front keeps a smooth outline
@@ -207,7 +207,7 @@ function framed(k: Kit, sheet: PrintSheet, cell: string, w: number, h: number, w
 
 /** What stands behind a door's panes: half width, height, depth, and how strongly its lamps burn. */
 const BEYOND = {
-  hall: { size: [1.5, 2.75, 13], lamp: [0.95, 0.98, 0.9], power: 0.5, stairs: 0 },
+  hall: { size: [1.5, 2.75, 13], lamp: [0.82, 0.95, 1], power: 0.64, stairs: 0 },
   stairs: { size: [1.15, 4.6, 4.6], lamp: [1, 0.82, 0.56], power: 0.34, stairs: 1 },
   xray: { size: [2.4, 2.75, 6], lamp: [0.62, 0.82, 1], power: 0.2, stairs: 0 },
   bay: { size: [3.2, 3.4, 9], lamp: [1, 0.62, 0.32], power: 0.16, stairs: 0 },
@@ -244,12 +244,13 @@ function beyondMaterial(kind: keyof typeof BEYOND, floorY: number): THREE.Shader
         return inside(p.x, -0.3, 0.3, soft) * inside(at * GAP, -0.6, 0.6, soft) * (n == 1.0 ? 0.03 : 1.0);
       }
       float lightOn(vec3 p) {
-        float sum = 0.05;
+        float sum = 0.022;
         for (int i = 0; i < 5; i++) {
           float z = (float(i) + 0.5) * GAP;
           if (i == 1 || z > uSize.z + 0.5) continue;
           vec3 to = vec3(0.0, uSize.y, z) - p;
-          sum += 1.5 / (1.0 + 1.1 * dot(to, to));
+          float d2 = dot(to, to);
+          sum += 2.1 / (1.0 + 1.1 * d2 + 0.22 * d2 * d2);
         }
         return sum;
       }
@@ -279,7 +280,7 @@ function beyondMaterial(kind: keyof typeof BEYOND, floorY: number): THREE.Shader
           } else {
             vec2 grid = abs(fract(p.xz / vec2(0.6, 0.6)) - 0.5);
             c = vec3(0.6, 0.59, 0.54) * (1.0 - 0.3 * smoothstep(0.47 - soft, 0.49, max(grid.x, grid.y)) / (1.0 + 0.25 * t));
-            c *= (0.35 + 0.4 * lightOn(p)) * uLamp;
+            c *= (0.16 + 0.5 * lightOn(p)) * uLamp;
             c = mix(c, uLamp * 5.0, uStairs > 0.5 ? 0.0 : lampAt(p, soft));
           }
         } else if (t == far.x) {
@@ -388,9 +389,18 @@ function buildWalls(k: Kit, sheet: PrintSheet): void {
 
   // Television on a wall arm
   k.wall(NORTH, 5.1, 2.05).shade(1.26, 0.73, 0.1).box('black', 0.42, 0.3, 0.05, 0, 0, 0);
-  k.box('black', 1.268, 0.734, 0.036, 0, 0, 0.045, 0.008);
-  k.add('screen', sheet.face('tv', 1.24, 0.6975), 0, 0.007, 0.0818);
-  k.box('pilot', 0.006, 0.003, 0.002, 0.58, -0.353, 0.0805, 0.001);
+  k.box('black', 1.29, 0.756, 0.034, 0, 0, 0.045, 0.008);
+  k.add('screen', new THREE.PlaneGeometry(1.24, 0.6975), 0, 0.009, 0.0802);
+  // Raised bezel round a sunk screen, a bright metal trim inside it, and a chin with a badge plate
+  for (const s of [-1, 1]) {
+    k.box('black', 0.024, 0.756, 0.014, s * 0.633, 0, 0.077, 0.004).box('steel', 0.0035, 0.7, 0.003, s * 0.6195, 0.009, 0.0805, 0.001);
+    k.box('steel', 1.24, 0.0035, 0.003, 0, 0.009 + s * 0.349, 0.0805, 0.001);
+  }
+  k.box('black', 1.29, 0.019, 0.014, 0, 0.3685, 0.077, 0.004).box('black', 1.29, 0.036, 0.014, 0, -0.36, 0.077, 0.004);
+  k.box('steel', 0.07, 0.009, 0.002, 0, -0.36, 0.0905, 0.001);
+  k.box('pilot', 0.006, 0.003, 0.002, 0.58, -0.36, 0.0905, 0.001);
+  // Extinguishers on their brackets (waitingRoomArt.ts hangs them): the shade they throw on the plaster
+  for (const [x, y, z, rot] of layout.props.korean_fire_extinguisher_01) k.wall(rot, rot === NORTH ? x : z, y + 0.33).shade(0.2, 0.62, 0.05);
 
   framed(k.wall(NORTH, 1.6, 1.72), sheet, 'hands', 0.63, 0.84, 'black');
   framed(k.wall(NORTH, 3.0, 1.72), sheet, 'copay', 0.63, 0.84, 'black');
@@ -724,7 +734,7 @@ export function buildFittings(
 ): { group: THREE.Group; reflective: THREE.Material[] } {
   const footage = tex.night.image as HTMLImageElement;
   const sheet = new PrintSheet(anisotropy, footage, [footage.width, footage.height], slots.doors);
-  const mats = materials(sheet.texture, tex.oak, oakStain, anisotropy);
+  const mats = materials(sheet.texture, sheet.broadcast, tex.oak, oakStain, anisotropy);
   const group = new THREE.Group();
   const kit = new Kit();
   buildWalls(kit, sheet);

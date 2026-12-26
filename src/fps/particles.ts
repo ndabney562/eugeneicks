@@ -413,7 +413,7 @@ export class FpsParticles {
       });
       const sprite = new THREE.Sprite(mat);
       sprite.position.copy(origin);
-      const size = 0.012 + Math.random() * 0.02;
+      const size = 0.006 + Math.random() * Math.random() * 0.014;
       sprite.scale.setScalar(size);
       this.scene.add(sprite);
       // A tight cone: most droplets stay near the axis, a few stray wide
@@ -429,13 +429,14 @@ export class FpsParticles {
         life: 0,
         maxLife: 0.24 + Math.random() * 0.22,
         startScale: size,
-        endScale: size * 1.5,
+        endScale: size * 1.8,
         gravity: 5.5,
         peakOpacity: 0.55 + Math.random() * 0.2,
       });
     }
-    // The haze itself: a few wide, faint puffs strung along the cone, growing as they slow
-    const puffs = Math.max(1, Math.round(4 * strength));
+    // The haze itself: every puff leaves the nozzle as a pinpoint and widens with the distance it has covered. The
+    // slow ones stay near the mouth while the quick ones run ahead, so the cone is unbroken from the tip outward
+    const puffs = Math.max(2, Math.round(7 * strength));
     for (let i = 0; i < puffs; i++) {
       this.makeRoom();
       const mat = new THREE.SpriteMaterial({
@@ -446,20 +447,22 @@ export class FpsParticles {
         depthWrite: false,
       });
       const sprite = new THREE.Sprite(mat);
-      const startAt = 0.06 + i * 0.07;
-      sprite.position.copy(origin).addScaledVector(along, startAt);
-      const size = 0.04 + i * 0.025;
+      sprite.position.copy(origin);
+      const far = i / Math.max(1, puffs - 1);
+      const size = 0.012;
       sprite.scale.setScalar(size);
       this.scene.add(sprite);
+      const speed = reach * (0.12 + far * 1.5);
+      const maxLife = 0.2 + far * 0.18;
       this.particles.push({
         mesh: sprite,
-        vel: along.clone().multiplyScalar(reach * (0.7 + i * 0.28)),
+        vel: along.clone().multiplyScalar(speed),
         life: 0,
-        maxLife: 0.32 + i * 0.06,
+        maxLife,
         startScale: size,
-        endScale: size * (3.2 + i * 0.6),
-        gravity: 0.6,
-        peakOpacity: 0.13 - i * 0.018,
+        endScale: size + speed * maxLife * 0.34,
+        gravity: 0.35,
+        peakOpacity: 0.2 - far * 0.1,
       });
     }
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import layout from '../../src/fps/waitingRoomLayout.json';
+import { CLINIC_CANISTER_SPECS } from '../../src/fps/wave17Combat';
 
 const { room, atlas, props } = layout;
 
@@ -26,5 +27,24 @@ describe('waiting room art layout', () => {
         expect(x < x2 + w2 && x2 < x + w && y < y2 + h2 && y2 < y + h).toBe(false);
       }
     });
+  });
+
+  it('hangs both extinguishers on a wall, clear of the hallway doors', () => {
+    for (const [x, y, z] of props.korean_fire_extinguisher_01) {
+      expect(y).toBeGreaterThan(0.3);
+      expect(Math.min(z - room.north, room.east - x)).toBeLessThan(0.15);
+      expect(x > 6.4 && x < 9.6).toBe(false);
+    }
+  });
+
+  it('stands the oxygen cylinder against the north wall, out of the doorway', () => {
+    const tank = CLINIC_CANISTER_SPECS.find((b) => b.id === 'canister_waiting_o2')!;
+    expect(tank.x).toBeGreaterThan(9.6 + 0.5);
+    expect(tank.z - room.north).toBeLessThan(0.5);
+  });
+
+  it('leaves a clear lane from the hallway doors to the south side of the room', () => {
+    const floorProps = Object.values(props).flat().filter(([, y]) => y < 0.1);
+    for (const [x, , z] of floorProps) expect(x > 6.4 && x < 9.6 && z > room.north && z < room.south, `${x}, ${z}`).toBe(false);
   });
 });

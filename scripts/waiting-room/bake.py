@@ -3,7 +3,7 @@
 Reads the CC0 Poly Haven glTF files, bakes occlusion into each model's vertices and one lightmap for the
 room shell (placement comes from src/fps/waitingRoomLayout.json), and writes raw arrays for pack.mjs.
 Each lightmap surface is saved as it finishes; a rerun with the same layout and script picks up from there."""
-import bpy, hashlib, json, math, os, shutil, sys
+import bpy, bmesh, hashlib, json, math, os, shutil, sys
 import numpy as np
 
 SRC, OUT = sys.argv[sys.argv.index('--') + 1:][:2]
@@ -85,6 +85,17 @@ def load(name):
 
 
 obs = {n: load(n) for n in MODELS}
+# The room hangs its extinguishers on wall brackets, so the scan's floor stand must not shade the lightmap
+# (waitingRoomArt.ts strips the same faces). Vertex AO is still baked with it when the models are redone.
+if os.environ.get('ROOM_ONLY'):
+    me = obs['korean_fire_extinguisher_01'].data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    stand = [f for f in bm.faces if all(v.co.z < 0.16 for v in f.verts) and max(math.hypot(v.co.x, -v.co.y - 0.03) for v in f.verts) > 0.11]
+    print('stand faces', len(stand), 'of', len(bm.faces))
+    bmesh.ops.delete(bm, geom=stand, context='FACES')
+    bm.to_mesh(me)
+    bm.free()
 bpy.ops.mesh.primitive_plane_add(size=6)
 ground = bpy.context.object
 ground.data.materials.append(diffuse('ground', (0.6, 0.6, 0.6)))
@@ -197,6 +208,19 @@ for (x, z), level in zip(T['at'], T['level']):
     ld.color = (1.0, 0.95, 0.87)
     lo = bpy.data.objects.new('t', ld)
     lo.location = (x, -z, H - 0.02)
+    S.collection.objects.link(lo)
+
+# Cool light spilling in from the hallway and the street, against the warm ceiling panels
+for spill in L['spill']:
+    ld = bpy.data.lights.new('spill', 'AREA')
+    ld.shape = 'RECTANGLE'
+    ld.size, ld.size_y = spill['size']
+    ld.energy = spill['energy']
+    ld.color = spill['color']
+    lo = bpy.data.objects.new('spill', ld)
+    x, y, z = spill['at']
+    lo.location = (x, -z, y)
+    lo.rotation_euler = (-math.pi / 2 if spill['toward'] == 'south' else math.pi / 2, 0, 0)
     S.collection.objects.link(lo)
 
 S.cycles.samples = 256

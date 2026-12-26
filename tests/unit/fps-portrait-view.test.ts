@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { portraitAimShift, portraitHipOffset, startPitch } from '../../src/fps/portraitView';
+import { portraitAimShift, portraitHipOffset, startPitch, titleShot } from '../../src/fps/portraitView';
 
 describe('portrait phone view', () => {
   it('leaves landscape, desktop and square screens centred', () => {
@@ -42,5 +42,31 @@ describe('portrait phone view', () => {
     const ndc = new THREE.Vector3(0, 0, -8).project(camera);
     expect(-ndc.y * 0.5 + 0.5).toBeCloseTo(0.5 - shift, 5);
     expect(ndc.x).toBeCloseTo(0, 5);
+  });
+
+  it('frames the hallway doors, the Eugeneland sign and the near chairs in the phone title', () => {
+    const [w, h] = [390, 844];
+    for (const elapsed of [0, 9, 26]) {
+      const shot = titleShot(w, h, elapsed);
+      const camera = new THREE.PerspectiveCamera(shot.fov, w / h, 0.08, 110);
+      camera.setViewOffset(w, h, 0, h * portraitAimShift(w, h), w, h);
+      camera.position.set(...shot.position);
+      camera.lookAt(...shot.target);
+      camera.updateMatrixWorld();
+      const screen = (x: number, y: number, z: number): { x: number; y: number } => {
+        const p = new THREE.Vector3(x, y, z).project(camera);
+        return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 };
+      };
+      const [doors, sign, chair] = [screen(6.4, 2.3, 17.64), screen(16.6, 2.2, 17.7), screen(4.86, 0.45, 21.44)];
+      expect(doors.x).toBeGreaterThan(0.04);
+      expect(sign.x).toBeLessThan(0.98);
+      // Below the wordmark (it ends about a fifth of the way down)
+      expect(Math.min(doors.y, sign.y)).toBeGreaterThan(0.22);
+      // A chair in the lower half, above the START button, where there used to be only floor
+      expect(chair.x).toBeGreaterThan(0.2);
+      expect(chair.x).toBeLessThan(0.8);
+      expect(chair.y).toBeGreaterThan(0.5);
+      expect(chair.y).toBeLessThan(0.8);
+    }
   });
 });

@@ -49,18 +49,18 @@ export interface TitleShot {
 const LANDSCAPE_FOV = 74;
 /**
  * Portrait title: a phone is too narrow for the orbit to hold both the hallway doors (x 6.4 to 9.6) and the
- * Eugeneland sign (x 13.6 to 16.6) on the north wall, so the camera stands back in the south-west of the room
- * on a wider lens, looking north-east across both, and only breathes a little.
+ * Eugeneland sign (x 13.6 to 16.6) on the north wall. The camera stands in the seating area at standing height,
+ * looking north-east past the near chairs, so furniture fills the lower half instead of bare floor.
  */
-const PORTRAIT_FOV = 86;
-const PORTRAIT_AT: [number, number, number] = [4.9, 2.0, 27.2];
-const PORTRAIT_LOOK: [number, number, number] = [10.4, 1.85, 17.64];
+const PORTRAIT_FOV = 80;
+const PORTRAIT_AT: [number, number, number] = [2.6, 1.7, 23.4];
+const PORTRAIT_LOOK: [number, number, number] = [9.2, 1.2, 17.64];
 
 export function titleShot(width: number, height: number, elapsed: number): TitleShot {
   if (width > 0 && height > 0 && width < height) {
     const drift = Math.sin(elapsed * 0.18);
     return {
-      position: [PORTRAIT_AT[0] + drift * 0.12, PORTRAIT_AT[1] + Math.sin(elapsed * 0.35) * 0.04, PORTRAIT_AT[2] - Math.abs(drift) * 0.06],
+      position: [PORTRAIT_AT[0] + drift * 0.08, PORTRAIT_AT[1] + Math.sin(elapsed * 0.35) * 0.04, PORTRAIT_AT[2] - Math.abs(drift) * 0.05],
       target: [PORTRAIT_LOOK[0] + drift * 0.1, PORTRAIT_LOOK[1], PORTRAIT_LOOK[2]],
       fov: PORTRAIT_FOV,
     };

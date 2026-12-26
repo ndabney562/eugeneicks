@@ -2,6 +2,15 @@
 
 ## Unreleased: EUGENEICKS
 
+- **Waiting Room look pass.** Warm lamps against a cooler hallway, with new baked light and tight contact shadows under
+  every prop. A reading corner, a wet-floor sign and trolley tracks fill the bare floor. Fire extinguishers hang on wall
+  brackets, and the tall oxygen cylinder stands against the north wall, out of the doorway (same damage and blast size).
+  Walls, baseboards, floor tiles, the desk's glass and the TV carry finer wear and detail.
+- **Sprayer you can see into.** The held bottle is translucent, with a liquid line and dip tube; the fingers move with the
+  trigger, mist starts at the nozzle, and the wipe is one smooth arc that keeps the sleeve's end out of view.
+- **Roomier phone controls.** Landscape: the tool readout moved to the bottom centre and the thumb buttons into the corner,
+  spaced so none touch (switch tools with SWAP). Portrait: the health bar has its own line, the map is smaller and clear
+  of the room name, and the title looks across the chairs instead of an empty floor.
 - **Realistic Waiting Room.** The held sprayer, glove and coat sleeve are now modelled and baked instead of drawn in
   code; signs, prints, the TV and door headers are real objects with frames and thickness; the floor, ceiling, room
   light, door windows and night car park are redone. Pickups in every room are real objects (jug, syringe, banknotes,

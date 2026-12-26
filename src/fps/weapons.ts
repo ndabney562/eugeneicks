@@ -59,15 +59,18 @@ export function getPackAPunchName(id: string, tier: number): string {
 
 /** Length of the sanitizing wipe swing; the melee cooldown (0.52 s) is a touch longer. */
 const MELEE_SWING_SEC = 0.46;
+/** The wipe's mist trail: how far from the eye the nozzle swings, and how much of the arc behind it stays wet (radians). */
+const WIPE_RADIUS = 0.28;
+const WIPE_ARC = 0.7;
 /** Wipe keyframes: progress, then x, y, z, pitch, yaw, roll added to the hip pose. */
 const MELEE_KEYS: readonly (readonly number[])[] = [
   [0, 0, 0, 0, 0, 0, 0],
   // Wind-up: cocked slightly right and down so the sleeve stays anchored off the right edge
-  [0.16, 0.05, -0.01, 0.04, 0.22, -0.28, -0.36],
-  // Strike: crisp wrist/forearm pivot sweep forward-left; keep x modest so the sleeve end stays off-screen
-  [0.42, -0.07, -0.06, -0.05, -0.3, 0.62, 0.56],
-  // Follow-through holds a beat low-right without exposing the open cuff
-  [0.6, -0.08, -0.09, -0.02, -0.36, 0.68, 0.62],
+  [0.16, 0.05, 0.005, 0.03, 0.12, -0.24, -0.2],
+  // Strike: the forearm sweeps across level. Yaw stays under 0.4 so the coat sleeve's open end never swings into view
+  [0.42, -0.08, -0.015, -0.06, -0.1, 0.36, 0.26],
+  // Follow-through sinks a little and settles, arm still running off the right edge
+  [0.6, -0.085, -0.045, -0.03, -0.17, 0.39, 0.29],
   [1, 0, 0, 0, 0, 0, 0],
 ];
 
@@ -107,6 +110,14 @@ function createWipeSmearTexture(): THREE.CanvasTexture {
   across.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = across;
   ctx.fillRect(0, 0, 128, 32);
+  // Broken into fine strands, so it reads as wiped spray and not a solid band
+  ctx.globalCompositeOperation = 'destination-out';
+  let seed = 19;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 60; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${0.15 + rnd() * 0.4})`;
+    ctx.fillRect(rnd() * 100 - 20, rnd() * 32, 20 + rnd() * 60, 0.5 + rnd() * 1.4);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -237,26 +248,23 @@ export class WeaponViewModel {
     this.ejectionPortAnchor.position.set(0.055, 0.04, -0.22);
     this.swayGroup.add(this.ejectionPortAnchor);
 
-    // Motion smear left by the wipe: a thin crescent swept right to left in front of the hand
+    // Mist trailed by the wipe: a curved ribbon whose leading edge is the nozzle itself, so it moves with the hand
     this.wipeArcMat = new THREE.MeshBasicMaterial({
       map: createWipeSmearTexture(),
       color: 0xd9fff6,
       transparent: true,
       opacity: 0,
       depthWrite: false,
-      depthTest: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
-    const arcGeo = new THREE.RingGeometry(0.2, 0.32, 32, 1, 0, Math.PI * 0.62);
-    // Run the texture along the arc (u) and across it (v), instead of the default planar mapping
-    const arcUv = arcGeo.getAttribute('uv') as THREE.BufferAttribute;
-    for (let j = 0; j <= 1; j++) for (let i = 0; i <= 32; i++) arcUv.setXY(j * 33 + i, i / 32, j);
+    // The arm swings about the eye, so the trail lies on a cylinder round it, from the nozzle (-z) back to the right
+    const arcGeo = new THREE.CylinderGeometry(WIPE_RADIUS, WIPE_RADIUS, 0.075, 28, 1, true, Math.PI - WIPE_ARC, WIPE_ARC);
     this.wipeArc = new THREE.Mesh(arcGeo, this.wipeArcMat);
-    this.wipeArc.position.set(0.0, -0.26, -0.42);
+    this.wipeArc.position.set(0, 0.035, 0);
     this.wipeArc.visible = false;
     this.wipeArc.renderOrder = 5;
-    this.root.add(this.wipeArc);
+    this.swayGroup.add(this.wipeArc);
 
     this.setWeapon('squirtBottle', 0);
   }
@@ -356,8 +364,10 @@ export class WeaponViewModel {
 
   public triggerRecoil(id: string): void {
     const heavy = id === 'bleachSoaker' || id === 'gelLauncher' || id === 'defib' || id === 'arcRailgun';
-    this.recoilZ = Math.min(0.14, this.recoilZ + (heavy ? 0.085 : 0.038));
-    this.recoilPitch = Math.min(0.22, this.recoilPitch + (heavy ? 0.12 : 0.05));
+    // Squeezing a hand sprayer barely moves it; a kick would pull the nozzle back out of its own mist
+    const light = id === 'squirtBottle' && this.sprayerArt !== null;
+    this.recoilZ = Math.min(0.14, this.recoilZ + (heavy ? 0.085 : light ? 0.01 : 0.038));
+    this.recoilPitch = Math.min(0.22, this.recoilPitch + (heavy ? 0.12 : light ? 0.022 : 0.05));
     this.muzzleFlash = 1.0;
     if (this.ventMat) this.ventHeat = 1;
 
@@ -532,9 +542,9 @@ export class WeaponViewModel {
     const smear = this.meleeT >= 0 ? Math.sin(strikeT * Math.PI) : 0;
     this.wipeArc.visible = smear > 0.02;
     if (this.wipeArc.visible) {
-      this.wipeArcMat.opacity = smear * 0.34;
-      this.wipeArc.rotation.set(0, 0, -0.55 + strikeT * 1.25);
-      this.wipeArc.scale.setScalar(0.92 + strikeT * 0.14);
+      this.wipeArcMat.opacity = smear * 0.26;
+      // Thins as it hangs in the air
+      this.wipeArc.scale.y = 0.7 + strikeT * 0.6;
     }
 
     const inspectWave = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.4) * Math.PI) : 0;
@@ -702,7 +712,7 @@ export class WeaponViewModel {
       const sprayer = buildSprayer(this.sprayerArt, glow);
       this.activeTrigger = sprayer.trigger;
       this.triggerRest = 0;
-      this.triggerPull = -0.14;
+      this.triggerPull = -0.2;
       return sprayer.group;
     }
     const papEmissive = pap.emissiveHex;

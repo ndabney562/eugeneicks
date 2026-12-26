@@ -2816,7 +2816,10 @@ const HUD_CSS = `
   .hud-hp-track { height: 11px; }
   .hud-purge-track { height: 13px; }
   .hud-purge-label { font-size: 8px; }
-  .hud-bottom-right { gap: 2px; padding: 5px 9px 5px 12px; }
+  /* Weapon readout sits bottom-centre, left of the held bottle, so the corner belongs to the thumb buttons alone */
+  .hud-bottom-right { left: 50%; right: auto; transform: translateX(-54%); align-items: center; gap: 2px; padding: 4px 12px; border-radius: 10px; }
+  .hud-bottom-right .hud-tier-pill, .hud-bottom-right .hud-slots { display: none; }
+  .hud-powerups-row, .hud-captions { bottom: calc(var(--safe-b) + 58px); }
   .hud-tier-pill { font-size: 7.5px; padding: 1px 4px; }
   .hud-weapon-name { font-size: 9.5px; letter-spacing: 0.7px; color: #f1f5f9; }
   .hud-ammo-mag { font-size: 24px; }
@@ -2827,15 +2830,17 @@ const HUD_CSS = `
   .hud-banner-wrap { top: calc(var(--safe-t) + 52px); padding: 3px 12px; }
   .hud-banner-title { font-size: 18px; letter-spacing: 2.5px; }
   .hud-banner-sub { font-size: 9px; letter-spacing: 1.8px; }
-  .touch-arc { bottom: calc(var(--safe-b) + 86px); width: 164px; height: 164px; transform: scale(0.88); transform-origin: bottom right; }
-  .tc-fire { width: 62px; height: 62px; font-size: 10px; }
-  .tc-ads { right: 8px; bottom: 72px; width: 42px; height: 42px; }
-  .tc-reload { right: 70px; bottom: 54px; width: 40px; height: 40px; font-size: 8px; }
-  .tc-purge { right: 72px; bottom: 4px; width: 42px; height: 42px; }
-  .tc-swap { right: 120px; bottom: 38px; width: 38px; height: 38px; font-size: 8px; }
-  .tc-decoy { right: 120px; bottom: 0px; width: 36px; height: 36px; font-size: 7.5px; }
-  .tc-melee { right: 68px; bottom: 100px; width: 38px; height: 38px; font-size: 7.5px; }
-  .tc-crouch { right: 10px; bottom: 122px; width: 38px; height: 38px; font-size: 7.5px; }
+  /* Two rings around SPRAY, centre to centre 64px and 115px, so no two buttons touch */
+  .touch-arc { bottom: var(--safe-b); width: 170px; height: 176px; }
+  .tc-fire { width: 68px; height: 68px; }
+  .tc-purge { right: 76px; bottom: 4px; width: 42px; height: 42px; font-size: 8px; }
+  .tc-reload { right: 59px; bottom: 59px; width: 40px; height: 40px; font-size: 8px; }
+  .tc-ads { right: 4px; bottom: 76px; width: 42px; height: 42px; }
+  .tc-decoy { right: 128px; bottom: 3px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-swap { right: 114px; bottom: 53px; width: 38px; height: 38px; font-size: 8px; }
+  .tc-melee { right: 98px; bottom: 100px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-crouch { right: 50px; bottom: 109px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-use { right: 0; bottom: 128px; width: 46px; height: 46px; }
   .hud-laststand { bottom: 92px; width: 216px; padding: 5px 8px; }
   .hud-exfil { font-size: 9px; padding: 2px 8px; }
   .hud-medal { top: 76px; transform-origin: top center; transform: translateX(-50%) scale(0.84); }
@@ -2848,7 +2853,7 @@ const HUD_CSS = `
   .hud-compass { width: 100%; height: 28px; }
   .hud-room-strip { flex-direction: column; gap: 1px; padding: 2px 8px; font-size: 8.5px; letter-spacing: 0.4px; white-space: nowrap; }
   .hud-room-strip .hud-dot { display: none; }
-  .hud-banner-wrap { top: calc(var(--safe-t) + 74px); padding: 4px 12px; }
+  .hud-banner-wrap { top: calc(var(--safe-t) + 74px); left: calc(50% - 28px); padding: 4px 10px; }
   .hud-banner-title { font-size: 18px; }
   .hud-banner-sub { font-size: 9.5px; }
   .hud-boss { width: 100%; }
@@ -2856,8 +2861,12 @@ const HUD_CSS = `
   .hud-kills { position: fixed; top: calc(var(--safe-t) + 128px); left: var(--safe-l); }
   .kill-row b { display: none; }
   .hud-medal { top: calc(var(--safe-t) + 158px); }
-  .hud-streak { position: fixed; top: calc(var(--safe-t) + 150px); right: var(--safe-r); }
-  .hud-bottom-left { width: 158px; }
+  .hud-streak { position: fixed; top: calc(var(--safe-t) + 154px); right: var(--safe-r); }
+  .hud-minimap { top: calc(var(--safe-t) + 68px); width: 92px; height: 76px; }
+  .hud-bottom-left { width: 172px; }
+  /* Health gets a line of its own under the name tags */
+  .hud-vital-row { flex-wrap: wrap; gap: 5px 8px; }
+  .hud-hp-track { flex: 1 0 100%; }
   .hud-purge-label { font-size: 7.5px; letter-spacing: 0.3px; }
   .hud-tier-pill, .hud-slots { display: none; }
   .hud-weapon-name { font-size: 8.5px; letter-spacing: 0.3px; }
@@ -2865,7 +2874,7 @@ const HUD_CSS = `
   .hud-ammo-res { font-size: 10.5px; white-space: nowrap; }
   .hud-ammo-cluster { gap: 6px; }
   .hud-bottle-meter { height: 22px; width: 10px; }
-  .hud-bottom-right { max-width: 168px; padding: 5px 8px 5px 10px; }
+  .hud-bottom-right { max-width: 160px; padding: 5px 8px 5px 10px; }
   .touch-arc { bottom: calc(var(--safe-b) + 106px); transform: scale(0.92); transform-origin: bottom right; }
   .hud-interact { bottom: calc(var(--safe-b) + 282px); max-width: 92vw; font-size: 12px; }
   .hud-laststand { bottom: calc(var(--safe-b) + 324px); }

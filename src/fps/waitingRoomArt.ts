@@ -15,7 +15,7 @@ import layout from './waitingRoomLayout.json';
 
 const DIR = `${import.meta.env.BASE_URL}assets/waiting-room/`;
 /** Brightest value in the lightmap file; textures.py prints it when it writes one. */
-const LIGHT_PEAK = 1.203;
+const LIGHT_PEAK = 1.259;
 const LIGHT_EXPOSURE = 1.55;
 /** How much of the live lights the shell still takes, on top of its baked light. */
 const SHELL_LIVE_LIGHT = 0.14;
@@ -169,17 +169,24 @@ function ceilingTile(anisotropy: number): THREE.CanvasTexture {
   return t;
 }
 
+/**
+ * Round contact shadow. The caster's edge falls at half the radius, so a plane twice as wide as the foot puts
+ * the dark line just outside it, where it can be seen, and a soft penumbra beyond.
+ */
 function blobTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = c.height = 64;
+  c.width = c.height = 128;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(12,10,8,0.95)');
-  g.addColorStop(0.5, 'rgba(12,10,8,0.8)');
-  g.addColorStop(0.68, 'rgba(12,10,8,0.3)');
-  g.addColorStop(1, 'rgba(12,10,8,0)');
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(10,9,9,1)');
+  g.addColorStop(0.48, 'rgba(10,9,9,0.98)');
+  g.addColorStop(0.53, 'rgba(10,9,9,0.74)');
+  g.addColorStop(0.62, 'rgba(10,9,9,0.4)');
+  g.addColorStop(0.76, 'rgba(10,9,9,0.15)');
+  g.addColorStop(0.9, 'rgba(10,9,9,0.04)');
+  g.addColorStop(1, 'rgba(10,9,9,0)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(c);
 }
 
@@ -188,13 +195,16 @@ function slabShadowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const ctx = c.getContext('2d')!;
-  ctx.shadowColor = 'rgba(12,10,8,1)';
-  ctx.shadowBlur = 22;
   ctx.shadowOffsetX = 300;
   ctx.fillStyle = '#000';
-  ctx.beginPath();
-  ctx.roundRect(-300 + 26, 26, 76, 76, 12);
-  ctx.fill();
+  // A wide penumbra, then a tight dark line hugging the foot
+  for (const [blur, alpha] of [[24, 0.62], [7, 0.6]] as const) {
+    ctx.shadowColor = `rgba(10,9,9,${alpha})`;
+    ctx.shadowBlur = blur;
+    ctx.beginPath();
+    ctx.roundRect(-300 + 26, 26, 76, 76, 8);
+    ctx.fill();
+  }
   return new THREE.CanvasTexture(c);
 }
 
@@ -541,12 +551,14 @@ function chipTexture(): THREE.CanvasTexture {
   return t;
 }
 
-/** Years of use over the whole floor. Red: dirt and heel marks. Green: where the wax has gone dull. */
+/** Years of use over the whole floor. Red: dirt and heel marks. Green: where the wax has gone dull. Blue: still wet. */
 function floorWearTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 556;
+  c.width = 1536;
+  c.height = 834;
   const ctx = c.getContext('2d')!;
+  // Drawn in 1024-wide units, kept half as fine again so scuffs stay crisp underfoot
+  ctx.scale(1.5, 1.5);
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, 1024, 556);
   let seed = 5;
@@ -590,6 +602,28 @@ function floorWearTexture(): THREE.CanvasTexture {
     ctx.arc(x, y, 5 + rnd() * 26, a, a + 0.15 + rnd() * 0.4);
     ctx.stroke();
   }
+  // The gurney's usual run from the hall doors to the ambulance doors, and the cart's to the desk: paired wheel lines
+  for (const [run, gauge] of [[[[8.4, 17.8], [8.0, 20.2], [6.9, 23.2], [4.4, 25.6], [3.6, 27.6]], 0.56], [[[9.2, 17.8], [9.5, 19.6], [9.3, 21.8], [9.6, 24.4]], 0.42]] as [number[][], number][]) {
+    for (const side of [-0.5, 0.5]) {
+      for (const [wide, colour] of [[5, 'rgba(26,70,0,0.3)'], [1.5, 'rgba(120,40,0,0.34)']] as const) {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = wide;
+        ctx.lineJoin = ctx.lineCap = 'round';
+        ctx.setLineDash(wide < 2 ? [46, 9, 90, 22] : []);
+        ctx.beginPath();
+        run.forEach(([x, z], i) => {
+          const [px, py] = at(x + side * gauge, z);
+          if (i === 0) return ctx.moveTo(px, py);
+          const [qx, qy] = at(run[i - 1][0] + side * gauge, run[i - 1][1]);
+          ctx.bezierCurveTo(qx, (qy + py) / 2, px, (qy + py) / 2, px, py);
+        });
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.setLineDash([]);
+  // The spill the wet-floor sign is standing guard over
+  for (const [x, z, r] of [[8.55, 20.55, 17], [8.95, 20.8, 12], [8.25, 20.85, 10], [8.75, 21.1, 9]]) blotch(...at(x, z), r, 'rgba(0,0,255,0.9)');
   // Last mopping, dried in overlapping swipes
   for (let i = 0; i < 70; i++) {
     const [x, y, turn] = [rnd() * 1024, rnd() * 556, rnd() * 6.3];
@@ -635,6 +669,7 @@ function layTiles(shader: { uniforms: Record<string, THREE.IUniform>; fragmentSh
       vec3 gWear;
       vec4 gTile;
       float gJoint;
+      float gWet;
       vec4 tileHash(vec2 p) {
         vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
         q += dot(q, q.wzxy + 33.33);
@@ -653,31 +688,69 @@ function layTiles(shader: { uniforms: Record<string, THREE.IUniform>; fragmentSh
       float course = min(edge.x, edge.y) == 2.0 ? 1.0 : 0.0;
       vinyl = mix(vinyl, vinyl * vec3(0.36, 0.43, 0.40), course);
       // Boxes of tile from different batches, and the odd replacement
-      vinyl *= 0.9 + 0.13 * gTile.w * gTile.w + 0.05 * gTile.y;
+      vinyl *= 0.86 + 0.18 * gTile.w * gTile.w + 0.06 * gTile.y;
       vinyl *= mix(vec3(1.0), vec3(1.02, 0.99, 0.93), gTile.z);
       vinyl *= gTile.x * gTile.y > 0.88 ? 0.9 : 1.0;
       vec2 gap = min(inTile, 1.0 - inTile) * ${TILE};
       vec2 px = fwidth(tp) * ${TILE};
-      vec2 line = (1.0 - smoothstep(vec2(0.0006), vec2(0.0012) + px, gap)) * min(vec2(1.0), 0.0026 / (px + 0.0012));
+      vec2 line = (1.0 - smoothstep(vec2(0.0009), vec2(0.0018) + px, gap)) * min(vec2(1.0), 0.0036 / (px + 0.0018));
       gJoint = max(line.x, line.y);
       vec2 wuv = (vRoomPos.xz - uBoxMin.xz) / (uBoxMax.xz - uBoxMin.xz);
       gWear = texture2D(uWear, wuv).rgb;
       vinyl *= 1.0 - vec3(0.5, 0.54, 0.6) * gWear.r;
-      vinyl = mix(vinyl, vinyl * 0.42, gJoint * 0.8);
+      vinyl = mix(vinyl, vinyl * 0.34, gJoint * 0.85);
+      gWet = smoothstep(0.3, 0.5, gWear.b);
+      vinyl *= 1.0 - 0.26 * gWet;
       diffuseColor.rgb *= vinyl;`)
     .replace('#include <roughnessmap_fragment>', /* glsl */ `
-      float roughnessFactor = clamp(roughness + 0.42 * gWear.g + 0.05 * (gTile.z - 0.5) + 0.3 * gJoint, 0.05, 1.0);`)
+      // Buffed lanes, thin coats and bare tiles: the wax never shines the same way twice
+      float coat = 0.5 + 0.5 * sin(vRoomPos.x * 1.7 + 2.2 * sin(vRoomPos.z * 0.9)) * sin(vRoomPos.z * 2.3 + 1.6 * sin(vRoomPos.x * 1.1));
+      float roughnessFactor = roughness + 0.46 * gWear.g + 0.22 * gWear.r + 0.11 * (gTile.z - 0.5) + 0.09 * coat + 0.34 * gJoint;
+      roughnessFactor = clamp(mix(roughnessFactor, 0.04, gWet), 0.04, 1.0);`)
     .replace('#include <normal_fragment_maps>', /* glsl */ `
       {
-        vec2 lean = (gTile.xw - 0.5) * 0.011;
+        vec2 lean = (gTile.xw - 0.5) * 0.014 * (1.0 - gWet);
         // Mop-on wax is never quite flat
         lean += 0.0035 * vec2(sin(vRoomPos.x * 9.1 + 3.0 * sin(vRoomPos.z * 5.3)), sin(vRoomPos.z * 8.3 + 3.0 * sin(vRoomPos.x * 6.1)));
         normal = normalize(normal + (viewMatrix * vec4(lean.x, 0.0, lean.y, 0.0)).xyz);
       }`);
 }
 
+/** What the shell's upright faces have been through: walls get roller texture and trolley scuffs, the cove gets mop dirt. */
+type Wear = 'wall' | 'cove';
+function wearShell(shader: { fragmentShader: string }, kind: Wear): void {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', /* glsl */ `#include <common>
+      float gScuff;
+      float wearHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float wearNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(wearHash(i), wearHash(i + vec2(1.0, 0.0)), f.x), mix(wearHash(i + vec2(0.0, 1.0)), wearHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }`)
+    .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+      // Every face runs along x or z, so the sum moves along the wall
+      vec2 onWall = vec2(vRoomPos.x + vRoomPos.z, vRoomPos.y);
+      float mottle = wearNoise(onWall * vec2(1.6, 1.3));
+      ${kind === 'wall' ? /* glsl */ `
+      diffuseColor.rgb *= 0.95 + 0.07 * mottle;
+      // Splashed and kicked darker toward the floor
+      float low = 1.0 - smoothstep(0.1, 0.62, onWall.y);
+      diffuseColor.rgb *= 1.0 - low * low * (0.1 + 0.26 * wearNoise(onWall * vec2(4.0, 7.0)));
+      // Chair backs, wheel hubs and gurney bumpers leave long level rubs
+      float fine = 1.0 - smoothstep(0.25, 0.8, fwidth(onWall.y) * 64.0);
+      float band = smoothstep(0.1, 0.16, onWall.y) * (1.0 - smoothstep(0.62, 0.86, onWall.y));
+      gScuff = smoothstep(0.66, 0.86, wearNoise(onWall * vec2(2.6, 64.0))) * smoothstep(0.5, 0.72, wearNoise(onWall * vec2(0.8, 3.4) + 17.0)) * band * fine;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5 + 0.045, gScuff * 0.62);` : /* glsl */ `
+      gScuff = smoothstep(0.56, 0.8, wearNoise(onWall * vec2(5.0, 38.0)));
+      float dust = smoothstep(0.085, 0.118, onWall.y) + 0.7 * (1.0 - smoothstep(0.0, 0.03, onWall.y));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.185, 0.16), clamp(0.34 * gScuff + 0.4 * dust * (0.4 + mottle), 0.0, 0.6));`}`)
+    .replace('#include <roughnessmap_fragment>', /* glsl */ `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor + 0.2 * (mottle - 0.5) - 0.18 * gScuff, 0.2, 1.0);`);
+}
+
 /** Shell surfaces take the bake instead of the flat ambient fill, and only a little of the live lights. */
-function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture, wear?: THREE.Texture): void {
+function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture, wear?: THREE.Texture | Wear): void {
   mat.lightMap = light;
   mat.lightMapIntensity = LIGHT_PEAK * Math.PI * LIGHT_EXPOSURE;
   mat.onBeforeCompile = (shader) => {
@@ -693,6 +766,8 @@ function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture, wear?: T
         vec3 baked = bakedRoot * bakedRoot;
         // Deepen the falloff between lamps and the contact shadows, and ease off right beside a lamp
         baked = 2.15 * pow(baked, vec3(2.3)) / (1.0 + 0.85 * baked + 0.5 * baked * baked * baked);
+        // Warm under the lamps, cooler where only the hall and the windows reach
+        baked *= mix(vec3(0.84, 0.97, 1.14), vec3(1.05, 1.0, 0.93), smoothstep(0.03, 0.5, baked.g));
         irradiance = irradiance * 0.05 + baked * lightMapIntensity * uTint;
         #ifdef USE_ENVMAP
           radiance += boxRadiance(geometryViewDir, geometryNormal, material.roughness) * uTint
@@ -703,9 +778,10 @@ function bakeLit(mat: THREE.MeshStandardMaterial, light: THREE.Texture, wear?: T
         vec3 live = reflectedLight.directDiffuse * ${SHELL_LIVE_LIGHT.toFixed(2)};
         reflectedLight.directDiffuse = live / (1.0 + 9.0 * max(live.r, max(live.g, live.b)));
         reflectedLight.directSpecular *= 0.12;`);
-    if (wear) layTiles(shader, wear);
+    if (typeof wear === 'string') wearShell(shader, wear);
+    else if (wear) layTiles(shader, wear);
   };
-  mat.customProgramCacheKey = () => (wear ? 'waiting-floor' : 'waiting-shell');
+  mat.customProgramCacheKey = () => (typeof wear === 'string' ? `waiting-${wear}` : wear ? 'waiting-floor' : 'waiting-shell');
 }
 
 /** Props take their fill from the room's own probe; the clinic-wide fill is cold and would tint them blue. */
@@ -809,7 +885,7 @@ function mapToShell(geo: THREE.BufferGeometry, rect: Rect, metres?: [number, num
 
 function buildShell(t: Tex, anisotropy: number): THREE.Group {
   const group = new THREE.Group();
-  const add = (geos: THREE.BufferGeometry[], params: THREE.MeshStandardMaterialParameters, wear?: THREE.Texture): THREE.Mesh => {
+  const add = (geos: THREE.BufferGeometry[], params: THREE.MeshStandardMaterialParameters, wear?: THREE.Texture | Wear): THREE.Mesh => {
     const mat = new THREE.MeshStandardMaterial(params);
     bakeLit(mat, t.light, wear);
     const mesh = new THREE.Mesh(merge(geos), mat);
@@ -834,11 +910,11 @@ function buildShell(t: Tex, anisotropy: number): THREE.Group {
   const chips = chipTexture();
   chips.anisotropy = anisotropy;
   add(floorGeos, {
-    map: chips, color: 0xd9d4ca, roughness: 0.15, metalness: 0, envMapIntensity: 2.1,
+    map: chips, color: 0xd0ccc3, roughness: 0.12, metalness: 0, envMapIntensity: 2.1,
   }, floorWearTexture());
 
-  const paint = new THREE.Color(0xdedacf);
-  const dado = new THREE.Color(0x5f7a72);
+  const paint = new THREE.Color(0xdcddd6);
+  const dado = new THREE.Color(0x4f6f68);
   const wallGeos: THREE.BufferGeometry[] = [];
   const trimGeos: THREE.BufferGeometry[] = [];
   const coveGeos: THREE.BufferGeometry[] = [];
@@ -855,7 +931,7 @@ function buildShell(t: Tex, anisotropy: number): THREE.Group {
     for (const [lo, hi, colour] of [[y0, Math.min(y1, RAIL_Y), dado], [Math.max(y0, RAIL_Y), y1, paint]] as const) {
       if (hi - lo < 0.01) continue;
       const g = place(new THREE.PlaneGeometry(a1 - a0, hi - lo), (lo + hi) / 2, 0.004);
-      wallGeos.push(mapToShell(g, rect, [2.2, 2.2], colour));
+      wallGeos.push(mapToShell(g, rect, [1.5, 1.5], colour));
     }
     if (y0 < 0.01) coveGeos.push(mapToShell(place(new RoundedBoxGeometry(a1 - a0, 0.12, 0.024, 1, 0.008), 0.058, 0.012), rect));
     if (y0 < RAIL_Y && y1 > RAIL_Y) {
@@ -888,10 +964,10 @@ function buildShell(t: Tex, anisotropy: number): THREE.Group {
   face('elevWest', 25.66, 27.14, 2.18, room.height, elevator.x0, -Math.PI / 2);
   wall('elevNorth', elevator.x0, east, elevator.z0, Math.PI);
   add(wallGeos, {
-    map: t.plaster, normalMap: t['plaster-n'], normalScale: new THREE.Vector2(0.5, 0.5), vertexColors: true, roughness: 0.72, metalness: 0,
-  });
+    map: t.plaster, normalMap: t['plaster-n'], normalScale: new THREE.Vector2(0.85, 0.85), vertexColors: true, roughness: 0.66, metalness: 0,
+  }, 'wall');
   add(trimGeos, { map: t.oak, color: OAK_STAIN, roughness: 0.42, metalness: 0 });
-  add(coveGeos, { color: 0x2b2d2c, roughness: 0.5, metalness: 0 });
+  add(coveGeos, { color: 0x343837, roughness: 0.46, metalness: 0 }, 'cove');
 
   const ceil = new THREE.PlaneGeometry(east - west, south - north).rotateX(Math.PI / 2).translate((west + east) / 2, room.height - 0.004, (north + south) / 2);
   mapToShell(ceil, 'ceiling', [1.2, 0.6]);
@@ -964,10 +1040,89 @@ function smudgeTexture(): THREE.CanvasTexture {
     ctx.ellipse(rnd() * 512, 90 + rnd() * 150, 3 + rnd() * 3, 5 + rnd() * 5, rnd() - 0.5, 0, 7);
     ctx.fill();
   }
+  // Two crisp slanting reflections of the ceiling lamps: what makes a clear pane read as glass
+  for (const [x, w, a] of [[96, 46, 0.1], [158, 12, 0.13], [370, 26, 0.07]]) {
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.beginPath();
+    ctx.moveTo(x + 84, 0);
+    ctx.lineTo(x + 84 + w, 0);
+    ctx.lineTo(x + w, 256);
+    ctx.lineTo(x, 256);
+    ctx.fill();
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
   return t;
 }
+
+/** Clear glass fades its own colour, but a reflection stays as bright as it is: alpha follows the sheen and the angle. */
+function sheenGlass(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', /* glsl */ `
+      float facing = clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0);
+      float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+      vec3 sheen = totalSpecular / (1.0 + 0.8 * max(totalSpecular.r, max(totalSpecular.g, totalSpecular.b)));
+      sheen += vec3(0.5, 0.62, 0.6) * fresnel * 0.55;
+      float clear = diffuseColor.a;
+      diffuseColor.a = clamp(clear + 0.7 * fresnel + 0.8 * max(sheen.r, max(sheen.g, sheen.b)), clear, 0.92);
+      outgoingLight = (totalDiffuse * clear + sheen) / max(diffuseColor.a, 0.02);
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'waiting-glass';
+  return mat;
+}
+
+/** The folding yellow sign that lives wherever someone last mopped. */
+function wetFloorTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#edb90c';
+  g.fillRect(0, 0, 256, 512);
+  g.fillStyle = '#1b1a17';
+  g.textAlign = 'center';
+  g.font = '800 43px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  g.fillText('CAUTION', 128, 116);
+  g.fillRect(24, 130, 208, 5);
+  // Warning triangle with a figure losing its footing
+  g.lineWidth = 11;
+  g.lineJoin = g.lineCap = 'round';
+  g.strokeStyle = '#1b1a17';
+  g.beginPath();
+  g.moveTo(128, 164);
+  g.lineTo(222, 326);
+  g.lineTo(34, 326);
+  g.closePath();
+  g.stroke();
+  g.beginPath();
+  g.arc(112, 226, 13, 0, 7);
+  g.fill();
+  g.lineWidth = 12;
+  for (const limb of [[[120, 244], [140, 276]], [[140, 276], [116, 296], [96, 284]], [[140, 276], [168, 288], [184, 276]], [[124, 250], [98, 262]], [[126, 250], [152, 240]]]) {
+    g.beginPath();
+    limb.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.stroke();
+  }
+  g.font = '800 40px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  g.fillText('WET', 128, 384);
+  g.fillText('FLOOR', 128, 426);
+  // Scuffed at the foot from being kicked about
+  let seed = 31;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 130; i++) {
+    g.fillStyle = `rgba(${rnd() < 0.6 ? '58,46,20' : '255,236,170'},${0.05 + rnd() * 0.16})`;
+    g.fillRect(rnd() * 256, 512 - rnd() * rnd() * 380, 3 + rnd() * 26, 0.8 + rnd() * 1.8);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Where the wet-floor sign stands: in plain view of the door lane, a step to its side. */
+const WET_SIGN = { x: 8.75, z: 20, turn: 0.22 };
 
 /** Patient check-in tablet on the counter: a lit, friendly screen that faces the waiting room. */
 function checkInTexture(): THREE.CanvasTexture {
@@ -1032,7 +1187,7 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots, extFoot: number): THREE.
   const steel = new THREE.MeshStandardMaterial({ color: 0xb9bcbd, roughness: 0.34, metalness: 0.9 });
   const oak = new THREE.MeshStandardMaterial({ map: t.oak, color: OAK_STAIN, roughness: 0.45 });
   const paper = new THREE.MeshStandardMaterial({ color: 0xe6e2d8, roughness: 0.92 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x8fb0a6, map: smudgeTexture(), roughness: 0.03, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const glass = sheenGlass(new THREE.MeshStandardMaterial({ color: 0x8fb0a6, map: smudgeTexture(), roughness: 0.02, envMapIntensity: 1.5, transparent: true, depthWrite: false }));
   const add = (geos: THREE.BufferGeometry[], mat: THREE.Material): void => {
     group.add(new THREE.Mesh(merge(geos), mat));
     for (const g of geos) g.dispose();
@@ -1172,13 +1327,36 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots, extFoot: number): THREE.
     signFace.push(new THREE.PlaneGeometry(0.156, 0.097).translate(sx, 1.43, sz + 0.0145));
   }
 
-  // Extinguishers stand in low rubber boots now, not the scan's red box
+  // Extinguishers hang on the wall: back plate and hook at the neck, a steel strap round the body, a rubber foot
   const boot: THREE.BufferGeometry[] = [];
-  const top = Math.max(0.03, extFoot + 0.035);
-  for (const [x, , z, rot] of layout.props.korean_fire_extinguisher_01) {
-    const [cx, cz] = [x + 0.03 * Math.sin(rot), z + 0.03 * Math.cos(rot)];
-    boot.push(new THREE.LatheGeometry(v2([[0.0001, 0], [0.1, 0], [0.106, 0.006], [0.104, top - 0.016], [0.098, top - 0.002], [0.088, top], [0.0001, top]]), 32).translate(cx, 0, cz));
+  const foot = Math.max(0, extFoot);
+  for (const [x, y, z, rot] of layout.props.korean_fire_extinguisher_01) {
+    // Cylinder axis is 3 cm in front of the scan's origin; the plaster is about 10 cm behind it
+    const hang = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.rotateY(rot).translate(x, y, z);
+    boot.push(hang(new THREE.LatheGeometry(v2([[0.0001, foot - 0.014], [0.084, foot - 0.014], [0.094, foot - 0.006], [0.095, foot + 0.02], [0.09, foot + 0.026]]), 32).translate(0, 0, 0.03)));
+    metal.push(
+      hang(new RoundedBoxGeometry(0.085, 0.5, 0.006, 1, 0.002).translate(0, 0.3, -0.097)),
+      hang(new RoundedBoxGeometry(0.05, 0.03, 0.09, 1, 0.004).translate(0, 0.5, -0.05)),
+      hang(new RoundedBoxGeometry(0.06, 0.012, 0.075, 1, 0.003).translate(0, 0.07, -0.06)),
+      hang(new THREE.CylinderGeometry(0.0945, 0.0945, 0.024, 36, 1, true).translate(0, 0.27, 0.03)),
+      hang(new RoundedBoxGeometry(0.03, 0.034, 0.012, 1, 0.003).translate(0, 0.27, 0.127)),
+    );
   }
+
+  // Wet-floor sign: two leaning boards on a hinge, with moulded feet
+  const signBoards: THREE.BufferGeometry[] = [];
+  const signPrint: THREE.BufferGeometry[] = [];
+  for (const side of [0, Math.PI]) {
+    const stand = (g: THREE.BufferGeometry): THREE.BufferGeometry => (
+      g.translate(0, -0.64, 0).rotateX(-0.2).rotateY(side + WET_SIGN.turn).translate(WET_SIGN.x, 0.632, WET_SIGN.z));
+    signBoards.push(
+      stand(new RoundedBoxGeometry(0.29, 0.6, 0.014, 2, 0.006).translate(0, 0.335, 0)),
+      stand(new RoundedBoxGeometry(0.05, 0.05, 0.02, 1, 0.005).translate(-0.12, 0.026, 0)),
+      stand(new RoundedBoxGeometry(0.05, 0.05, 0.02, 1, 0.005).translate(0.12, 0.026, 0)),
+    );
+    signPrint.push(stand(new THREE.PlaneGeometry(0.27, 0.54).translate(0, 0.34, 0.0076)));
+  }
+  signBoards.push(new RoundedBoxGeometry(0.12, 0.034, 0.03, 2, 0.01).rotateY(WET_SIGN.turn).translate(WET_SIGN.x, 0.632, WET_SIGN.z));
   add(dark, plastic);
   add(shells, roomLit(new THREE.MeshStandardMaterial({ color: 0x5a6066, roughness: 0.4, metalness: 0.25 })));
   add(metal, steel);
@@ -1194,6 +1372,8 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots, extFoot: number): THREE.
   add(whitePlastic, roomLit(new THREE.MeshStandardMaterial({ color: 0xe9e7e0, roughness: 0.4 })));
   add(signFace, roomLit(new THREE.MeshStandardMaterial({ map: sanitizerSignTexture(), roughness: 0.5 })));
   add(boot, roomLit(new THREE.MeshStandardMaterial({ color: 0x1b1c1d, roughness: 0.7 })));
+  add(signBoards, roomLit(new THREE.MeshStandardMaterial({ color: 0xe4ab08, roughness: 0.42 })));
+  add(signPrint, roomLit(new THREE.MeshStandardMaterial({ map: wetFloorTexture(), roughness: 0.42 })));
   add(tablet, new THREE.MeshStandardMaterial({ color: 0x050607, emissive: 0xffffff, emissiveMap: checkInTexture(), emissiveIntensity: 0.95, roughness: 0.12 }));
   const paneMesh = new THREE.Mesh(merge(panes), glass);
   paneMesh.renderOrder = 2;
@@ -1204,12 +1384,12 @@ function buildDressing(t: Tex, slots: WaitingRoomSlots, extFoot: number): THREE.
 
   slots.magazineMats.forEach((mat, i) => {
     const spots = [
-      [[3.26, 22.86, 0.25, 0], [3.9, 22.97, -0.5, 0], [4.32, 18.02, 0.35, 0]],
-      [[3.32, 22.93, -0.18, 1], [3.82, 22.86, 0.9, 1], [4.42, 18.08, -0.2, 1]],
+      [[3.26, 22.86, 0.25, 0], [3.9, 22.97, -0.5, 0], [4.32, 18.02, 0.35, 0], [5.62, 19.66, 0.42, 0, 1], [5.88, 19.78, -0.3, 0, 1]],
+      [[3.32, 22.93, -0.18, 1], [3.82, 22.86, 0.9, 1], [4.42, 18.08, -0.2, 1], [5.66, 19.7, -0.12, 1, 1]],
     ][i] ?? [];
-    for (const [x, z, r, y] of spots) {
+    for (const [x, z, r, y, scale = 0.88] of spots) {
       const mag = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.007, 0.28), mat);
-      mag.position.set(x, 0.55 * 0.88 + 0.004 + y * 0.007, z);
+      mag.position.set(x, 0.551 * scale + 0.004 + y * 0.007, z);
       mag.rotation.y = r;
       group.add(mag);
     }
@@ -1300,21 +1480,32 @@ function buildContactShadows(): THREE.Group {
     into.push(g);
   };
   const { props } = layout;
+  /** A round foot of this radius, with the texture's dark line just outside it. */
+  const foot = (x: number, z: number, radius: number, alpha: number): void => put(round, x, z, radius * 4, radius * 4, 0, alpha);
   for (const [x, , z, rot, s] of props.modern_arm_chair_01) {
-    put(slab, x - 0.075 * s * Math.sin(rot), z - 0.075 * s * Math.cos(rot), 0.82 * s * 1.45, 0.97 * s * 1.4, rot, 0.5);
+    // Shade under the seat, then a tight mark at each leg (the legs' footprint is x +-0.38, z -0.53..0.38)
+    put(slab, x - 0.075 * s * Math.sin(rot), z - 0.075 * s * Math.cos(rot), 0.82 * s * 1.5, 0.97 * s * 1.45, rot, 0.62);
+    for (const [lx, lz] of [[-0.37, -0.5], [0.37, -0.5], [-0.37, 0.36], [0.37, 0.36]]) {
+      foot(x + s * (lx * Math.cos(rot) + lz * Math.sin(rot)), z + s * (lz * Math.cos(rot) - lx * Math.sin(rot)), 0.04, 0.7);
+    }
   }
-  for (const [x, y, z, rot, s] of props.side_table_01) if (y === 0) put(slab, x, z, 0.55 * s * 1.5, 0.45 * s * 1.5, rot, 0.42);
-  for (const [x, y, z, , s] of props.potted_plant_02) if (y === 0) put(round, x, z, 0.47 * s * 1.7, 0.47 * s * 1.7, 0, 0.55);
-  for (const [x, , z, rot] of props.korean_fire_extinguisher_01) put(round, x + 0.03 * Math.sin(rot), z + 0.03 * Math.cos(rot), 0.42, 0.42, 0, 0.6);
+  for (const [x, y, z, rot, s] of props.side_table_01) if (y === 0) put(slab, x, z, 0.55 * s * 1.6, 0.45 * s * 1.6, rot, 0.66);
+  for (const [x, y, z, , s] of props.potted_plant_02) if (y === 0) foot(x, z, 0.2 * s, 0.9);
   // Reception counter, filing cabinets, the radio stand, the pedal bin
-  put(slab, 12.4, 21.62, 4.4, 1.5, 0, 0.42);
-  put(slab, 17.9, 17.9, 1.5, 0.7, 0, 0.5);
-  put(slab, 12.6, 25.39, 0.62, 0.58, 0, 0.45);
-  put(round, 0.86, 18.3, 0.46, 0.46, 0, 0.55);
-  // New dressing: swivel chair, desk bin, gel station
-  put(round, 12.2, 20.62, 0.8, 0.8, 0, 0.45);
-  put(round, 10.2, 21.32, 0.42, 0.42, 0, 0.6);
-  put(round, 9.92, 22.62, 0.46, 0.46, 0, 0.5);
+  put(slab, 12.4, 21.62, 4.9, 1.62, 0, 0.7);
+  put(slab, 17.9, 17.9, 1.75, 0.82, 0, 0.75);
+  put(slab, 12.6, 25.25, 0.76, 0.7, 0, 0.8);
+  foot(0.86, 18.3, 0.148, 0.92);
+  // Swivel chair: soft shade under the seat, a mark under every caster (they sit 0.29 out, turned 0.28)
+  foot(12.2, 20.62, 0.24, 0.6);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.28;
+    foot(12.2 + Math.sin(a) * 0.29, 20.62 + Math.cos(a) * 0.29, 0.03, 0.85);
+  }
+  // Desk bin, gel station, and the two feet of the wet-floor sign
+  foot(10.2, 21.32, 0.126, 0.95);
+  foot(9.92, 22.62, 0.178, 0.85);
+  put(slab, WET_SIGN.x, WET_SIGN.z, 0.5, 0.48, WET_SIGN.turn, 0.75);
   const group = new THREE.Group();
   for (const [geos, map] of [[round, blobTexture()], [slab, slabShadowTexture()]] as const) {
     const mat = new THREE.MeshBasicMaterial({
@@ -1408,10 +1599,15 @@ export async function installWaitingRoomArt(
   slots.oakMats.forEach((m) => calmLiveLight(m));
   slots.probeMats.forEach((m) => roomLit(m));
   scene.add(art);
-  // The only new footprints: filing cabinets flush in the north-east corner, and the chair row along the
-  // north wall's west end, both off every route
+  // The only new footprints: filing cabinets flush in the north-east corner, the chair row along the north wall's
+  // west end, a two-chair reading corner beside the hall doors that leaves a metre to the row south of it, and
+  // the wet-floor sign
   slots.addCollider('waiting_cabinet', 17.9, 17.94, 1.14, 0.5);
   slots.addCollider('waiting_chairs_north', 3.15, room.north + 0.38, 3.3, 0.76);
+  slots.addCollider('waiting_reading_chair_n', 5.78, room.north + 0.74, 0.74, 1.48);
+  slots.addCollider('waiting_reading_chair_w', 4.84, 19.36, 0.8, 0.74);
+  slots.addCollider('waiting_reading_table', 5.74, 19.7, 0.56, 0.46);
+  slots.addCollider('waiting_wet_sign', WET_SIGN.x, WET_SIGN.z, 0.3, 0.26);
 
   const baseLight = slots.rig.baseIntensity;
   const white = new THREE.Color(1, 1, 1);
@@ -1434,8 +1630,9 @@ export async function installWaitingRoomArt(
   reflectInKeptMetal(slots.root, env);
 
   const cylinders = buildMedicalCylinders(env);
-  const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false });
-  const blobGeo = { oxygen: new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2), cryo: new THREE.PlaneGeometry(0.78, 0.78).rotateX(-Math.PI / 2) };
+  const blobMat = new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, opacity: 0.94, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+  // Twice the width of each cart's base ring
+  const blobGeo = { oxygen: new THREE.PlaneGeometry(0.66, 0.66).rotateX(-Math.PI / 2).translate(0, 0, -0.02), cryo: new THREE.PlaneGeometry(0.82, 0.82).rotateX(-Math.PI / 2) };
   return {
     sprayer: { parts, map: t.sprayer, normalMap: t['sprayer-n'], ormMap: t['sprayer-orm'], envMap: env },
     dressCanister(group, kind) {

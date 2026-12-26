@@ -524,6 +524,8 @@ const CELLS: Record<string, Cell> = {
 
 export class PrintSheet {
   readonly texture: THREE.CanvasTexture;
+  /** What the television shows: its own picture, sharp enough to read across the room. */
+  readonly broadcast: THREE.CanvasTexture;
   private readonly at: Record<string, [number, number, number, number]> = {};
   private readonly ctx: Ctx;
   /** Rows of the sheet: top, height, and how far along each is filled. */
@@ -544,7 +546,15 @@ export class PrintSheet {
       c.drawImage(footage, 0, fh * 0.4, fw, cut, 0, 0, w, h);
       c.globalCompositeOperation = 'source-over';
       c.globalAlpha = 1;
-      c.fillStyle = 'rgba(150,24,20,1)';
+      // Picture falls off to the corners, so the captions sit on it instead of floating over a grey field
+      const dim = c.createLinearGradient(0, 0, 0, h);
+      dim.addColorStop(0, 'rgba(4,10,18,0.55)');
+      dim.addColorStop(0.3, 'rgba(4,10,18,0)');
+      dim.addColorStop(0.55, 'rgba(4,10,18,0)');
+      dim.addColorStop(0.72, 'rgba(4,10,18,0.7)');
+      c.fillStyle = dim;
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = 'rgba(190,24,20,1)';
       c.fillRect(48, 40, 92, 38);
       text(c, 'LIVE', 94, 69, 28, { w: 700, fill: '#fff', align: 'center' });
       c.fillStyle = 'rgba(244,243,238,0.96)';
@@ -553,17 +563,28 @@ export class PrintSheet {
       c.fillRect(48, 372, 14, 92);
       text(c, 'Urgent care stays sealed for a second night', 84, 412, 36, { w: 700, fill: '#1c2224', fit: w - 190 });
       text(c, 'Eugeneland, outside the ambulance bay', 84, 449, 26, { fill: '#42494b' });
-      c.fillStyle = '#16232d';
+      c.fillStyle = '#0f2233';
       c.fillRect(0, 484, w, 56);
-      text(c, NEWS, 24, 521, 27, { fill: '#d9dee0' });
+      c.fillStyle = '#e0b23a';
+      c.fillRect(0, 481, w, 4);
+      text(c, NEWS, 24, 522, 29, { w: 700, fill: '#f4f6f6' });
       c.fillStyle = '#0d151b';
       c.fillRect(w - 118, 484, 118, 56);
-      text(c, '11:42', w - 24, 521, 27, { w: 700, fill: '#fff', align: 'right' });
+      text(c, '11:42', w - 22, 522, 29, { w: 700, fill: '#fff', align: 'right' });
     };
-    const cells: [string, Cell][] = Object.entries({ ...CELLS, tv: { size: [960, 540], draw: broadcast } });
+    const cells: [string, Cell][] = Object.entries(CELLS);
     doors.forEach((d, i) => cells.push([`door${i}-plate`, doorPlate(d.label)], [`door${i}-note`, doorNote(d.cost)]));
     cells.sort((a, b) => b[1].size[1] - a[1].size[1]);
     for (const [name, { size, draw }] of cells) this.cell(name, size, draw, size[1] >= 250 || name.startsWith('door') ? 0.8 : 0.9);
+    const tv = document.createElement('canvas');
+    tv.width = 1280;
+    tv.height = 720;
+    const tvCtx = tv.getContext('2d')!;
+    tvCtx.scale(1280 / 960, 720 / 540);
+    broadcast(tvCtx, 960, 540);
+    this.broadcast = new THREE.CanvasTexture(tv);
+    this.broadcast.colorSpace = THREE.SRGBColorSpace;
+    this.broadcast.anisotropy = anisotropy;
     this.texture = new THREE.CanvasTexture(canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = anisotropy;
