@@ -48,12 +48,12 @@ The game started in 2D, and that version is one click away on the title screen.
 |---|---|---|
 | <img src="docs/screenshots/title-hero.jpg" width="280" alt="EUGENEICKS title screen"> | <img src="docs/screenshots/spray-wave.jpg" width="280" alt="Spraying germ waves in the waiting room"> | <img src="docs/screenshots/boss-crystal.jpg" width="280" alt="Boss encounter with Crystal the Practice Manager"> |
 
-- **Four playable Pals:** Eugene, Derick, Julian, and Theo each have a signature move. You hire them with NPS Scores.
+- **Twelve playable Pals:** Eugene, Derick, Julian, Theo, Derulo, Priya, Sanjay, Marina, John, Karen, Gloria, and Jaykwellen each bring a passive perk and signature move. You hire them with NPS Scores.
 - **Waves of germs** in a clinic you buy open room by room. Includes Sneezers, Spore Pods, Bacillus Bulldozers, and the bosses Crystal the Practice Manager and Patient Zero.
 - **Absurd disinfection gear:** Lysol Fogger, Bleach Super Soaker, UV Wand, Gel Launcher, Defib Paddles, and more.
-- **Helpers:** Karim and Nate (scribes), Gerald (X-ray), and Lena and Maria at the front desk.
+- **Helpers:** Karim, Nate, and Tatiana (scribes), Gerald (X-ray), and Lena and Maria at the front desk.
 - **Today's Shift:** a daily challenge with two modifiers, the same for everyone.
-- **Between shifts:** the Residency Board, the Equipment Locker, 27 achievements, and the Microbiology Atlas.
+- **Between shifts:** the Residency Board, the Equipment Locker, 34 achievements, and the Microbiology Atlas.
 - **Save & Quit:** pick a shift back up at the start of its round.
 
 What the iPhone app adds:
@@ -141,7 +141,7 @@ Docs live in [`docs/`](docs/): design, architecture, assets, backlog, bugs, bala
 
 ## Deployment
 
-Pushes and pull requests run unit checks plus a short Chromium mobile smoke lane on Linux. The full gate is available through CI's manual `full` input. Pages runs the complete unit, artifact, Chromium/WebKit, and gameplay smoke checks before uploading the exact tested `dist/` bundle; deployment is restricted to `main`. The macOS/iOS workflow runs manually.
+Pushes and pull requests run unit checks plus a short Chromium mobile smoke lane on Linux. The full gate is available through CI's manual `full` input. Pages runs the complete unit, artifact, Chromium/WebKit, and gameplay smoke checks before uploading the exact tested `dist/` bundle; deployment is restricted to `main`. The macOS/iOS workflow runs automatically on PRs and pushes to `main` that touch iOS or bridge files, and can also be triggered manually.
 
 The game uses no paid hosting or backend. The public link is [EUGENEICKS](https://ndabney562.github.io/eugeneicks/). Local changes appear there only after an approved push and merge to `main`.
 
