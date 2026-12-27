@@ -714,7 +714,7 @@ try {
       .find((a) => scene.flow.lineClear(scene.player.x, scene.player.y, scene.player.x + Math.cos(a) * gelDist, scene.player.y + Math.sin(a) * gelDist)) ?? 0;
     const target = at('basic', Math.cos(gelAngle) * gelDist, Math.sin(gelAngle) * gelDist);
     window.__gelTarget = target;
-    window.__gelAngle = gelAngle;
+    window.__burnGerm = null;
     window.__gelShotAt = scene.time.now;
     scene.aimLock = target;
     scene.giveTool('gelLauncher', scene.crates[0], scene.time.now);
@@ -727,7 +727,18 @@ try {
   const gelled = await page.waitForFunction(() => {
     const scene = window.game.scene.getScene('Game');
     const g = window.__gelTarget; // the germ the glob was aimed at (others may be about)
-    return scene.gel.count > 0 && (!g.active || g.hp < g.maxHp) ? { gel: scene.gel.count, slowed: g.active && g.slowUntil > scene.time.now } : null;
+    if (scene.gel.count === 0 || (g.active && g.hp >= g.maxHp)) return null;
+    // Spawn the burn-test germ immediately inside the launcher's own puddle before it can expire
+    const p = scene.gel.items.find((q) => q.img.visible);
+    if (p && !window.__burnGerm) {
+      const before = new Set(scene.germs.getChildren().filter((c) => c.active));
+      scene.spawnGermAt('basic', p.x, p.y, true);
+      const bg = scene.germs.getChildren().find((c) => c.active && !before.has(c));
+      bg.freezeFor(scene.time.now, 8000);
+      bg.hp = bg.maxHp = 9999;
+      window.__burnGerm = bg;
+    }
+    return { gel: scene.gel.count, slowed: g.active && g.slowUntil > scene.time.now };
   }, null, { timeout: 20000, polling: 100 }).then((h) => h.jsonValue(), () => null);
   const gelDiag = gelled ? null : await page.evaluate(() => {
     const scene = window.game.scene.getScene('Game');
@@ -735,18 +746,12 @@ try {
     return { gelCount: scene.gel.count, elapsedMs: Math.round(scene.time.now - (window.__gelShotAt ?? 0)), paused: scene.scene.isPaused('Game'), targetActive: g?.active, hp: g?.hp, maxHp: g?.maxHp };
   });
   check(gelled && gelled.gel > 0, `the Gel Launcher's glob bursts on its target and leaves sticky gel (${JSON.stringify(gelled ?? { fired: arsenal.gelFired, lineClear: arsenal.lineClear, ...gelDiag })})`);
-  // The gel burns: a germ dropped into it takes damage over time with no more shots
-  // Seed a fresh puddle if the glob's 3.5s puddle already faded (or missed) so this check tests burning independently
+  // The gel burns: the germ dropped into the launcher's puddle takes damage over time with no more shots
   const burned = await page.waitForFunction(() => {
     const scene = window.game.scene.getScene('Game');
     if (!window.__burnGerm) {
-      let p = scene.gel.items.find((q) => q.img.visible);
-      if (!p) {
-        const a = window.__gelAngle ?? 0;
-        scene.gel.add(scene.player.x + Math.cos(a) * 80, scene.player.y + Math.sin(a) * 80, 85, 6000, 0.45, scene.time.now, 12);
-        p = scene.gel.items.find((q) => q.img.visible);
-        if (!p) return null;
-      }
+      const p = scene.gel.items.find((q) => q.img.visible);
+      if (!p) return null;
       const before = new Set(scene.germs.getChildren().filter((c) => c.active));
       scene.spawnGermAt('basic', p.x, p.y, true);
       const g = scene.germs.getChildren().find((c) => c.active && !before.has(c));
