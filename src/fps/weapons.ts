@@ -13,6 +13,13 @@ import { getTacticalLaserSpec } from './tacticalFx';
 import type { HipOffset } from './portraitView';
 import { buildSprayer, SPRAYER_MUZZLE_Z, type SprayerArt } from './sprayerArt';
 import { computeAdsLaserBoost, computeAdsViewmodelPose } from './wave17Combat';
+import {
+  MELEE_SWING_SEC,
+  WIPE_ARC,
+  WIPE_ARC_HEIGHT,
+  computeWipeArcOpacity,
+  meleePose,
+} from './meleeAndHud';
 
 export interface WeaponState {
   id: string;
@@ -57,37 +64,8 @@ export function getPackAPunchName(id: string, tier: number): string {
   return getEffectiveEquipment(id, tier).name.toUpperCase();
 }
 
-/** Length of the sanitizing wipe swing; the melee cooldown (0.52 s) is a touch longer. */
-const MELEE_SWING_SEC = 0.46;
-/** The wipe's mist trail: how far from the eye the nozzle swings, and how much of the arc behind it stays wet (radians). */
+/** The wipe's mist trail: how far from the eye the nozzle swings. */
 const WIPE_RADIUS = 0.28;
-const WIPE_ARC = 0.7;
-/** Wipe keyframes: progress, then x, y, z, pitch, yaw, roll added to the hip pose. */
-const MELEE_KEYS: readonly (readonly number[])[] = [
-  [0, 0, 0, 0, 0, 0, 0],
-  // Wind-up: cocked slightly right and down so the sleeve stays anchored off the right edge
-  [0.16, 0.05, 0.005, 0.03, 0.12, -0.24, -0.2],
-  // Strike: the forearm sweeps across level. Yaw stays under 0.4 so the coat sleeve's open end never swings into view
-  [0.42, -0.08, -0.015, -0.06, -0.1, 0.36, 0.26],
-  // Follow-through sinks a little and settles, arm still running off the right edge
-  [0.6, -0.085, -0.045, -0.03, -0.17, 0.39, 0.29],
-  [1, 0, 0, 0, 0, 0, 0],
-];
-
-/** Pose offset for a wipe at progress t (0 to 1); zeros when idle. Smooth between keys, eased on the way back. */
-function meleePose(t: number): number[] {
-  if (t < 0 || t >= 1) return [0, 0, 0, 0, 0, 0];
-  let i = 0;
-  while (i < MELEE_KEYS.length - 2 && t > MELEE_KEYS[i + 1][0]) i++;
-  const a = MELEE_KEYS[i];
-  const b = MELEE_KEYS[i + 1];
-  const k = THREE.MathUtils.clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
-  // Snappy into the strike, a soft settle afterwards
-  const e = i === 1 ? 1 - Math.pow(1 - k, 3) : k * k * (3 - 2 * k);
-  const out: number[] = [];
-  for (let c = 1; c < 7; c++) out.push(a[c] + (b[c] - a[c]) * e);
-  return out;
-}
 
 /** A soft crescent streak, bright on its leading edge and fading behind, for the wipe's motion smear. */
 function createWipeSmearTexture(): THREE.CanvasTexture {
@@ -259,7 +237,7 @@ export class WeaponViewModel {
       side: THREE.DoubleSide,
     });
     // The arm swings about the eye, so the trail lies on a cylinder round it, from the nozzle (-z) back to the right
-    const arcGeo = new THREE.CylinderGeometry(WIPE_RADIUS, WIPE_RADIUS, 0.075, 28, 1, true, Math.PI - WIPE_ARC, WIPE_ARC);
+    const arcGeo = new THREE.CylinderGeometry(WIPE_RADIUS, WIPE_RADIUS, WIPE_ARC_HEIGHT, 28, 1, true, Math.PI - WIPE_ARC, WIPE_ARC);
     this.wipeArc = new THREE.Mesh(arcGeo, this.wipeArcMat);
     this.wipeArc.position.set(0, 0.035, 0);
     this.wipeArc.visible = false;
@@ -538,13 +516,13 @@ export class WeaponViewModel {
     const slashYaw = slash[4];
     const slashRoll = slash[5];
     // The smear shows only while the arm is moving fastest, sweeping right to left
-    const strikeT = this.meleeT >= 0 ? THREE.MathUtils.clamp((this.meleeT - 0.14) / 0.38, 0, 1) : 0;
-    const smear = this.meleeT >= 0 ? Math.sin(strikeT * Math.PI) : 0;
-    this.wipeArc.visible = smear > 0.02;
+    const arcOpacity = computeWipeArcOpacity(this.meleeT);
+    this.wipeArc.visible = arcOpacity > 0.02;
     if (this.wipeArc.visible) {
-      this.wipeArcMat.opacity = smear * 0.26;
-      // Thins as it hangs in the air
-      this.wipeArc.scale.y = 0.7 + strikeT * 0.6;
+      const strikeT = THREE.MathUtils.clamp((this.meleeT - 0.14) / 0.42, 0, 1);
+      this.wipeArcMat.opacity = arcOpacity;
+      // Sweeps wide through impact then thins as it hangs in the air
+      this.wipeArc.scale.y = 0.8 + strikeT * 0.55;
     }
 
     const inspectWave = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.4) * Math.PI) : 0;

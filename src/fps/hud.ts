@@ -269,7 +269,7 @@ export class FpsHud {
   private readonly retBtn: HTMLButtonElement;
   private reticleColor: ReticleColorPreset = 'mint';
   private readonly a11ySummaryEl: HTMLDivElement;
-  private minimapVisible = window.innerHeight > 460;
+  private minimapVisible = true;
 
   private readonly goRecordBadgeEl: HTMLDivElement;
   private readonly goTitleEl: HTMLDivElement;
@@ -470,6 +470,7 @@ export class FpsHud {
       <!-- ERGONOMIC COD-MOBILE TOUCH CONTROLS -->
       <div class="touch-layer" hidden>
         <div class="touch-move-zone">
+          <div class="touch-move-hint" aria-hidden="true"><div class="touch-move-hint-knob"></div><span>MOVE</span></div>
           <div class="touch-stick-base" hidden><div class="touch-stick-knob"></div></div>
         </div>
         <div class="touch-look-zone"></div>
@@ -1160,8 +1161,9 @@ export class FpsHud {
   }
 
   private setupTouchControls(): void {
-    // Floating dynamic left thumbstick (CoD Mobile style!)
+    // Floating dynamic left thumbstick (CoD Mobile style!) with idle movement cue
     const moveZone = this.root.querySelector('.touch-move-zone') as HTMLDivElement;
+    const hint = this.root.querySelector('.touch-move-hint') as HTMLDivElement | null;
     const base = this.root.querySelector('.touch-stick-base') as HTMLDivElement;
     const knob = this.root.querySelector('.touch-stick-knob') as HTMLDivElement;
     let stickId: number | null = null;
@@ -1175,6 +1177,7 @@ export class FpsHud {
       base.style.left = `${e.clientX - 54}px`;
       base.style.top = `${e.clientY - 54}px`;
       base.hidden = false;
+      if (hint) hint.hidden = true;
       knob.style.transform = 'translate(0,0)';
       moveZone.setPointerCapture(e.pointerId);
     });
@@ -1196,6 +1199,7 @@ export class FpsHud {
       if (e.pointerId !== stickId) return;
       stickId = null;
       base.hidden = true;
+      if (hint) hint.hidden = false;
       knob.style.transform = 'translate(0,0)';
       this.callbacks.onTouchMove(0, 0, false);
     };
@@ -1462,9 +1466,10 @@ export class FpsHud {
   }
 
   public showBanner(title: string, subtitle = '', durationSec = 2.6): void {
+    const cleanSub = this.lastRoomText && subtitle.trim().toUpperCase() === this.lastRoomText ? '' : subtitle;
     this.bannerEl.textContent = title;
-    this.bannerSubEl.textContent = subtitle;
-    this.bannerSubEl.hidden = !subtitle;
+    this.bannerSubEl.textContent = cleanSub;
+    this.bannerSubEl.hidden = !cleanSub;
     this.bannerWrap.hidden = false;
     this.bannerWrap.classList.remove('pop');
     void this.bannerWrap.offsetWidth;
@@ -2758,6 +2763,19 @@ const HUD_CSS = `
 .touch-layer { position: fixed; inset: 0; pointer-events: none; z-index: 22; }
 .touch-layer[hidden] { display: none; }
 .touch-move-zone { position: fixed; left: 0; top: 68px; width: 44vw; bottom: 72px; pointer-events: auto; touch-action: none; }
+.touch-move-hint {
+  position: absolute; left: calc(var(--safe-l) + 18px); bottom: 26px;
+  width: 84px; height: 84px; border-radius: 50%;
+  background: rgba(12, 30, 36, 0.28); border: 1.5px dashed rgba(127, 255, 212, 0.42);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  pointer-events: none; color: rgba(204, 251, 241, 0.72);
+  font-size: 8.5px; font-weight: 900; letter-spacing: 1.2px; text-shadow: 0 1px 4px #000;
+}
+.touch-move-hint[hidden] { display: none; }
+.touch-move-hint-knob {
+  width: 26px; height: 26px; border-radius: 50%;
+  background: rgba(127, 255, 212, 0.34); border: 1.5px solid rgba(127, 255, 212, 0.6);
+}
 .touch-stick-base {
   position: fixed; width: 108px; height: 108px; border-radius: 50%;
   background: rgba(15, 36, 42, 0.42); border: 2px solid rgba(127, 255, 212, 0.5);
@@ -2770,7 +2788,7 @@ const HUD_CSS = `
 }
 .touch-look-zone { position: fixed; right: 0; top: 56px; width: 56vw; bottom: 0; pointer-events: auto; touch-action: none; }
 
-.touch-arc { position: fixed; right: var(--safe-r); bottom: calc(var(--safe-b) + 84px); width: 172px; height: 176px; pointer-events: none; }
+.touch-arc { position: fixed; right: var(--safe-r); bottom: calc(var(--safe-b) + 84px); width: 204px; height: 204px; pointer-events: none; }
 .tc-btn {
   position: absolute; pointer-events: auto; cursor: pointer; border-radius: 50%; touch-action: none;
   display: grid; place-items: center;
@@ -2785,18 +2803,18 @@ const HUD_CSS = `
   box-shadow: 0 4px 16px rgba(15, 118, 110, 0.35);
 }
 .tc-fire.pressed { transform: scale(0.93); }
-.tc-purge { right: 80px; bottom: 4px; width: 46px; height: 46px; border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc; }
+.tc-purge { right: 84px; bottom: 6px; width: 46px; height: 46px; border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc; }
 .tc-purge.ready { background: rgba(14, 165, 233, 0.34); box-shadow: 0 0 12px rgba(56, 189, 248, 0.6); color: #fff; }
-.tc-reload { right: 76px; bottom: 58px; width: 44px; height: 44px; font-size: 8.5px; }
-.tc-ads { right: 12px; bottom: 78px; width: 46px; height: 46px; }
-.tc-swap { right: 128px; bottom: 42px; width: 40px; height: 40px; font-size: 8.5px; }
-.tc-decoy { right: 128px; bottom: 0px; width: 38px; height: 38px; font-size: 8px; border-color: rgba(250, 204, 21, 0.55); color: #fde047; }
+.tc-reload { right: 78px; bottom: 68px; width: 44px; height: 44px; font-size: 8.5px; }
+.tc-ads { right: 10px; bottom: 84px; width: 46px; height: 46px; }
+.tc-swap { right: 142px; bottom: 60px; width: 40px; height: 40px; font-size: 8.5px; }
+.tc-decoy { right: 146px; bottom: 4px; width: 40px; height: 40px; font-size: 8px; border-color: rgba(250, 204, 21, 0.55); color: #fde047; }
 .tc-decoy.empty { opacity: 0.35; }
-.tc-melee { right: 74px; bottom: 108px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(127, 255, 212, 0.55); color: #7fffd4; }
-.tc-crouch { right: 14px; bottom: 132px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(56, 189, 248, 0.52); color: #bae6fd; }
+.tc-melee { right: 76px; bottom: 128px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(127, 255, 212, 0.55); color: #7fffd4; }
+.tc-crouch { right: 12px; bottom: 146px; width: 42px; height: 42px; font-size: 8.5px; border-color: rgba(56, 189, 248, 0.52); color: #bae6fd; }
 .tc-crouch.active { background: rgba(14, 165, 233, 0.36); box-shadow: 0 0 12px rgba(56, 189, 248, 0.65); color: #fff; }
 .tc-use {
-  right: 126px; bottom: 92px; width: 48px; height: 48px;
+  right: 138px; bottom: 118px; width: 48px; height: 48px;
   background: rgba(250, 204, 21, 0.9); border-color: #fef08a; color: #422006; font-size: 10px;
 }
 .tc-use[hidden] { display: none; }
@@ -2830,17 +2848,19 @@ const HUD_CSS = `
   .hud-banner-wrap { top: calc(var(--safe-t) + 52px); padding: 3px 12px; }
   .hud-banner-title { font-size: 18px; letter-spacing: 2.5px; }
   .hud-banner-sub { font-size: 9px; letter-spacing: 1.8px; }
-  /* Two rings around SPRAY, centre to centre 64px and 115px, so no two buttons touch */
-  .touch-arc { bottom: var(--safe-b); width: 170px; height: 176px; }
-  .tc-fire { width: 68px; height: 68px; }
-  .tc-purge { right: 76px; bottom: 4px; width: 42px; height: 42px; font-size: 8px; }
-  .tc-reload { right: 59px; bottom: 59px; width: 40px; height: 40px; font-size: 8px; }
-  .tc-ads { right: 4px; bottom: 76px; width: 42px; height: 42px; }
-  .tc-decoy { right: 128px; bottom: 3px; width: 38px; height: 38px; font-size: 7.5px; }
-  .tc-swap { right: 114px; bottom: 53px; width: 38px; height: 38px; font-size: 8px; }
-  .tc-melee { right: 98px; bottom: 100px; width: 38px; height: 38px; font-size: 7.5px; }
-  .tc-crouch { right: 50px; bottom: 109px; width: 38px; height: 38px; font-size: 7.5px; }
-  .tc-use { right: 0; bottom: 128px; width: 46px; height: 46px; }
+  .hud-minimap { top: calc(var(--safe-t) + 42px); width: 92px; height: 76px; }
+  .touch-move-hint { left: calc(var(--safe-l) + 12px); bottom: 18px; width: 74px; height: 74px; }
+  /* Two rings around SPRAY with >= 14px edge-to-edge clearance between every button */
+  .touch-arc { bottom: var(--safe-b); width: 196px; height: 196px; }
+  .tc-fire { right: 0; bottom: 0; width: 66px; height: 66px; }
+  .tc-purge { right: 80px; bottom: 4px; width: 42px; height: 42px; font-size: 8px; }
+  .tc-reload { right: 68px; bottom: 62px; width: 40px; height: 40px; font-size: 8px; }
+  .tc-ads { right: 6px; bottom: 80px; width: 42px; height: 42px; }
+  .tc-decoy { right: 138px; bottom: 4px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-swap { right: 126px; bottom: 58px; width: 38px; height: 38px; font-size: 8px; }
+  .tc-melee { right: 108px; bottom: 112px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-crouch { right: 54px; bottom: 118px; width: 38px; height: 38px; font-size: 7.5px; }
+  .tc-use { right: 0; bottom: 138px; width: 44px; height: 44px; }
   .hud-laststand { bottom: 92px; width: 216px; padding: 5px 8px; }
   .hud-exfil { font-size: 9px; padding: 2px 8px; }
   .hud-medal { top: 76px; transform-origin: top center; transform: translateX(-50%) scale(0.84); }

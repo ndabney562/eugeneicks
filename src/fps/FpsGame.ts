@@ -115,6 +115,12 @@ import {
   SPILLED_PENALTY_SEC,
 } from './activeReload';
 import { scaleCameraShake, scaleFlashOpacity, scaleFovPunch } from './accessibilityMotion';
+import {
+  MELEE_COOLDOWN_SEC,
+  MELEE_SWING_SEC,
+  isMeleeStrikeActive,
+  resolveRoundBannerSubtitle,
+} from './meleeAndHud';
 
 /** Kill feed names for hits that are not a held weapon. */
 const HAZARD_NAMES: Record<string, string> = {
@@ -332,6 +338,11 @@ export class FpsGame {
   private eeSwitchesFlipped = 0;
   private eeCompleted = false;
   private meleeCooldown = 0;
+  /** Elapsed seconds of the active melee swing, or -1 when idle. */
+  private meleeSwingElapsed = -1;
+  /** Germs already hit during the current melee swing (at most once per swing). */
+  private readonly meleeHitUids = new Set<number>();
+  private meleeHitAny = false;
   /** 1 at the start of a wipe, falling to 0: drives a short camera roll and pitch with the swing. */
   private meleeCamKick = 0;
   private recoilPitchKick = 0;
@@ -771,6 +782,9 @@ export class FpsGame {
     this.shockHitCounter = 0;
     this.modAudioCooldown = 0;
     this.meleeCooldown = 0;
+    this.meleeSwingElapsed = -1;
+    this.meleeHitUids.clear();
+    this.meleeHitAny = false;
     this.meleeCamKick = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
@@ -1017,8 +1031,7 @@ export class FpsGame {
           this.hud.pushAudioCue('boss', '[BOSS ALERT] Patient Zero inbound');
         }
       } else {
-        const room = this.clinic.getRoomAt(this.playerPos.x, this.playerPos.z);
-        this.hud.showBanner(`ROUND ${roundNum}`, (room?.name ?? 'EUGENELAND').toUpperCase(), 2.4);
+        this.hud.showBanner(`ROUND ${roundNum}`, resolveRoundBannerSubtitle(roundNum), 2.4);
         this.hud.pushAudioCue('round', `[HORN] Round ${roundNum} Starting`);
       }
     }
@@ -1267,55 +1280,71 @@ export class FpsGame {
 
   private tryMeleeWipe(): void {
     if (this.mode !== 'playing' || this.meleeCooldown > 0) return;
-    this.meleeCooldown = 0.52;
+    this.meleeCooldown = MELEE_COOLDOWN_SEC;
+    this.meleeSwingElapsed = 0;
+    this.meleeHitUids.clear();
+    this.meleeHitAny = false;
     this.viewModel.triggerMeleeSlash();
     this.meleeCamKick = 1;
     this.cameraShake = Math.max(this.cameraShake, 0.05);
     this.fovPunch = Math.max(this.fovPunch, 1.6);
+    fpsAudio.playMeleeWipe(false);
+    fpsHaptics.light();
+  }
 
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).setY(0).normalize();
-    const cosCone = Math.cos((55 * Math.PI) / 180);
-    const dmg = 65 * (this.isDailyShift('fullMoon') ? 2.0 : 1.0);
-    let hitAny = false;
+  private updateMeleeSwing(dt: number): void {
+    if (this.meleeSwingElapsed < 0) return;
+    this.meleeSwingElapsed += dt;
+    const progress = this.meleeSwingElapsed / MELEE_SWING_SEC;
+    if (isMeleeStrikeActive(progress)) {
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).setY(0).normalize();
+      const cosCone = Math.cos((55 * Math.PI) / 180);
+      const dmg = 65 * (this.isDailyShift('fullMoon') ? 2.0 : 1.0);
 
-    for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
-      const g = this.enemies.enemies[i];
-      if (!g.alive) continue;
-      const dx = g.position.x - this.playerPos.x;
-      const dz = g.position.z - this.playerPos.z;
-      const dist = Math.hypot(dx, dz);
-      const vertDelta = Math.abs(g.position.y - (this.playerPos.y - PLAYER_EYE_HEIGHT));
-      if (dist > 2.45 + g.radius || vertDelta > 1.8) continue;
-      const dir = dist > 0.01 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone();
-      if (dist > 0.5 && forward.dot(dir) < cosCone) continue;
-      const checkX = g.breachState !== 'chasing' && g.window ? g.window.insidePos.x : g.position.x;
-      const checkZ = g.breachState !== 'chasing' && g.window ? g.window.insidePos.z : g.position.z;
-      if (!hasLineOfSightXZ(this.playerPos.x, this.playerPos.z, checkX, checkZ, this.clinic.colliders)) continue;
+      for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+        const g = this.enemies.enemies[i];
+        if (!g.alive || this.meleeHitUids.has(g.uid)) continue;
+        const dx = g.position.x - this.playerPos.x;
+        const dz = g.position.z - this.playerPos.z;
+        const dist = Math.hypot(dx, dz);
+        const vertDelta = Math.abs(g.position.y - (this.playerPos.y - PLAYER_EYE_HEIGHT));
+        if (dist > 2.45 + g.radius || vertDelta > 1.8) continue;
+        const dir = dist > 0.01 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone();
+        if (dist > 0.5 && forward.dot(dir) < cosCone) continue;
+        const checkX = g.breachState !== 'chasing' && g.window ? g.window.insidePos.x : g.position.x;
+        const checkZ = g.breachState !== 'chasing' && g.window ? g.window.insidePos.z : g.position.z;
+        if (!hasLineOfSightXZ(this.playerPos.x, this.playerPos.z, checkX, checkZ, this.clinic.colliders)) continue;
 
-      hitAny = true;
-      const hitPos = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.6, g.position.z);
-      const res = this.enemies.damageGerm(
-        g,
-        dmg * this.getBossMult(g),
-        'melee',
-        dir,
-        240,
-        true,
-        this.elapsed,
-        false,
-      );
-      this.particles.spawnBurst(hitPos, 0x7fffd4, 6, 0.3);
-      // A crisp sideways spatter of sanitiser off the swipe, toward the left as the arm sweeps
-      const sweep = new THREE.Vector3(-1, 0.25, 0).applyQuaternion(this.camera.quaternion);
-      this.particles.spawnMist(hitPos, sweep, 0xe6fffa, 0.9, 1.8);
-      this.cameraShake = Math.max(this.cameraShake, 0.11);
-      this.onHitFeedback(res.killed, false, hitPos, res.dealt, res.blocked);
-      if (res.killed) this.handleGermKilled(g, false, true);
+        this.meleeHitUids.add(g.uid);
+        if (!this.meleeHitAny) {
+          this.meleeHitAny = true;
+          fpsAudio.playMeleeWipe(true);
+          fpsHaptics.heavy();
+        }
+        const hitPos = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.6, g.position.z);
+        const res = this.enemies.damageGerm(
+          g,
+          dmg * this.getBossMult(g),
+          'melee',
+          dir,
+          240,
+          true,
+          this.elapsed,
+          false,
+        );
+        this.particles.spawnBurst(hitPos, 0x7fffd4, 6, 0.3);
+        // A crisp sideways spatter of sanitiser off the swipe, toward the left as the arm sweeps
+        const sweep = new THREE.Vector3(-1, 0.25, 0).applyQuaternion(this.camera.quaternion);
+        this.particles.spawnMist(hitPos, sweep, 0xe6fffa, 0.9, 1.8);
+        this.cameraShake = Math.max(this.cameraShake, 0.11);
+        this.onHitFeedback(res.killed, false, hitPos, res.dealt, res.blocked);
+        if (res.killed) this.handleGermKilled(g, false, true);
+      }
     }
-
-    fpsAudio.playMeleeWipe(hitAny);
-    if (hitAny) fpsHaptics.heavy();
-    else fpsHaptics.light();
+    if (progress >= 1) {
+      this.meleeSwingElapsed = -1;
+      this.meleeHitUids.clear();
+    }
   }
 
   private trySinusPurge(): void {
@@ -2946,6 +2975,7 @@ export class FpsGame {
     const wantsAutoFire = Boolean(this.autoFireEnabled && activeW && !this.isFiring && !this.isReloading && targetLocked);
 
     this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
+    this.updateMeleeSwing(dt);
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if ((this.isFiring || wantsAutoFire) && this.fireCooldown <= 0) {
       this.fireActiveWeapon();
