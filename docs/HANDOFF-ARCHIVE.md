@@ -2,6 +2,29 @@
 
 History moved out of HANDOFF.md, newest first. HANDOFF.md keeps only the current state and the next step.
 
+## Done entries (moved 2026-12-27)
+
+  - **PR #28 (Wave 2):** Main Power Switch, UV-C & X-Ray Clinic Traps, Rotating Bosses, 3-Switch Protocol Omega Easter Egg, Bio-Decoys, AI Scribe Drone, Classic 2D mode preserved via `?mode=2d`.
+  - **Earlier (2026-11-04, PR #23 merged, 109ff4d):** the offline PWA sound check (`tests/e2e/pwa.spec.ts`) now waits 30 s on WebKit. CI `build-and-smoke-test` passed on both runs.
+  - 2026-11-03: App Store Connect record created (Noah); Claude uploaded Game Center (34 achievements, 3 leaderboards).
+  - 2026-11-02: the game moved to a fresh public repo, `ndabney562/eugeneicks`, with one starting commit. Noah wanted
+    the game's former name and Eugene's real surname gone everywhere (locally and online). Eugene has no surname in
+    the game now (chart and germs say EUGENE), the clinic is EugeneLand Urgent Care, the bundle ID is
+    `com.ndabney562.eugeneicks`, the iOS project is `ios/Eugeneicks.xcodeproj` with the `EugeneicksKit` package, and the
+    web saves start fresh (no migration, Noah's call). The title poster's bottle labels and name badge were painted
+    plain. Earlier history is in `docs/HANDOFF-ARCHIVE.md`.
+  - Included in the first commit: game controllers and the competitive scorecard, and iPad support (HUD and Locker
+    fit checks at iPad sizes, 13" iPad screenshots).
+  - Leaderboard: new D1 database `eugeneicks-leaderboard-db` (empty, created 2026-11-02); `worker/wrangler.toml`
+    points at it. The worker `eugeneicks-leaderboard` is deployed (https://eugeneicks-leaderboard.eugeneicks.workers.dev);
+    the old repo, worker and database are deleted.
+  - 2026-11-02, PR #3: walking feet. Two tinted shoes step out from under Eugene, the Pals and patients
+    (`src/entities/Walker.ts`, math in `src/core/walk.ts`, tuning in `DISPLAY.walk`). Tatiana floats, so she has none.
+    Every shoe is dark grey (`DISPLAY.walk.shoes`); characters, Pals and patient types take an optional `shoes` colour.
+    Noah approved the look.
+  - 2026-11-02, PR #4: the title's tab pills are 25% bigger, lower and nearer the middle, and the whole pill takes the
+    tap (`DISPLAY.titleTabs`). Noah found them hard to press.
+
 ## Snapshot of HANDOFF.md, Oct 30, 2026 (before it was slimmed)
 
 ### Done
