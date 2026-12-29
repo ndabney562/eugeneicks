@@ -2881,7 +2881,11 @@ const HUD_CSS = `
   .hud-compass { width: 100%; height: 28px; }
   .hud-room-strip { flex-direction: column; gap: 1px; padding: 2px 8px; font-size: 8.5px; letter-spacing: 0.4px; white-space: nowrap; }
   .hud-room-strip .hud-dot { display: none; }
-  .hud-banner-wrap { top: calc(var(--safe-t) + 74px); left: calc(50% - 28px); padding: 4px 10px; }
+  .hud-banner-wrap {
+    top: calc(var(--safe-t) + 74px); left: calc(50% - 28px);
+    max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 68px);
+    padding: 4px 10px; white-space: normal;
+  }
   .hud-banner-title { font-size: 18px; }
   .hud-banner-sub { font-size: 9.5px; }
   .hud-boss { width: 100%; }

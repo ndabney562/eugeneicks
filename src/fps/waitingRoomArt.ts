@@ -1599,15 +1599,7 @@ export async function installWaitingRoomArt(
   slots.oakMats.forEach((m) => calmLiveLight(m));
   slots.probeMats.forEach((m) => roomLit(m));
   scene.add(art);
-  // The only new footprints: filing cabinets flush in the north-east corner, the chair row along the north wall's
-  // west end, a two-chair reading corner beside the hall doors that leaves a metre to the row south of it, and
-  // the wet-floor sign
-  slots.addCollider('waiting_cabinet', 17.9, 17.94, 1.14, 0.5);
-  slots.addCollider('waiting_chairs_north', 3.15, room.north + 0.38, 3.3, 0.76);
-  slots.addCollider('waiting_reading_chair_n', 5.78, room.north + 0.74, 0.74, 1.48);
-  slots.addCollider('waiting_reading_chair_w', 4.84, 19.36, 0.8, 0.74);
-  slots.addCollider('waiting_reading_table', 5.74, 19.7, 0.56, 0.46);
-  slots.addCollider('waiting_wet_sign', WET_SIGN.x, WET_SIGN.z, 0.3, 0.26);
+  // Colliders for the waiting room furniture and wet-floor sign are registered in clinicBuilder.ts at clinic build time.
 
   const baseLight = slots.rig.baseIntensity;
   const white = new THREE.Color(1, 1, 1);

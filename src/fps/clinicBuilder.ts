@@ -1416,6 +1416,13 @@ export function buildClinic3D(scene: THREE.Scene, ultraQuality: boolean): BuiltC
   addBoxCollider('chairs_1', 3.6, 21.4, 3.2, 0.78, false);
   asStandIn(() => buildChairRow(group, 3.6, 24.4, 3.2, 0.78, { chairFabricMat, steelMat, darkMetalMat, contactShadowTex }));
   addBoxCollider('chairs_2', 3.6, 24.4, 3.2, 0.78, false);
+  // Waiting room art furniture & wet-floor sign footprints registered up front so collision is independent of art loading.
+  addBoxCollider('waiting_cabinet', 17.9, 17.94, 1.14, 0.5, false);
+  addBoxCollider('waiting_chairs_north', 3.15, 17.643 + 0.38, 3.3, 0.76, false);
+  addBoxCollider('waiting_reading_chair_n', 5.78, 17.643 + 0.74, 0.74, 1.48, false);
+  addBoxCollider('waiting_reading_chair_w', 4.84, 19.36, 0.8, 0.74, false);
+  addBoxCollider('waiting_reading_table', 5.74, 19.7, 0.56, 0.46, false);
+  addBoxCollider('waiting_wet_sign', 8.75, 20.0, 0.3, 0.26, false);
 
   const looseFrom = group.children.length;
   // Knocked-over standalone waiting chair + scattered intake clipboards/papers in NW corner (visual storytelling)

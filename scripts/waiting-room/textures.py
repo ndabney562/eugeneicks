@@ -120,13 +120,14 @@ if not ONLY:
     save(Image.merge('RGB', (shade, orm[1], orm[2])), 'sprayer-orm', 512, 72)
 
 # Lightmap: linear light / PEAK, gamma 2 so the shadows keep their steps
-AW, AH, PEAK = 1536, 1800, float(os.environ.get('PEAK', 0))
-a = array.array('f')
-a.frombytes(open(f'{WORK}/lightmap.f32', 'rb').read())
-if not PEAK:
-    PEAK = sorted(a[::61])[int(len(a) / 61 * 0.995)]
-im = Image.frombytes('RGB', (AW, AH), bytes(min(255, round(255 * (max(0.0, v) / PEAK) ** 0.5)) for v in a))
-im = im.filter(ImageFilter.GaussianBlur(0.9))
-im.save(f'{OUT}/light.webp', quality=78, method=6)
-n = os.path.getsize(f'{OUT}/light.webp')
-print(f'light.webp {n / 1024:.1f} KB, peak {PEAK:.3f}; textures total {(total + n) / 1024:.0f} KB')
+if not ONLY or 'light' in ONLY:
+    AW, AH, PEAK = 1536, 1800, float(os.environ.get('PEAK', 0))
+    a = array.array('f')
+    a.frombytes(open(f'{WORK}/lightmap.f32', 'rb').read())
+    if not PEAK:
+        PEAK = sorted(a[::61])[int(len(a) / 61 * 0.995)]
+    im = Image.frombytes('RGB', (AW, AH), bytes(min(255, round(255 * (max(0.0, v) / PEAK) ** 0.5)) for v in a))
+    im = im.filter(ImageFilter.GaussianBlur(0.9))
+    im.save(f'{OUT}/light.webp', quality=78, method=6)
+    n = os.path.getsize(f'{OUT}/light.webp')
+    print(f'light.webp {n / 1024:.1f} KB, peak {PEAK:.3f}; textures total {(total + n) / 1024:.0f} KB')

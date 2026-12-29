@@ -474,9 +474,16 @@ export class FpsGame {
 
     this.composer = new EffectComposer(this.renderer);
     // Drawing into the composer skips the canvas's own antialiasing; dense phone screens do not need it back
-    if (this.renderer.getPixelRatio() < 1.5) {
-      this.composer.renderTarget1.samples = 4;
-      this.composer.renderTarget2.samples = 4;
+    if (this.renderer.getPixelRatio() < 1.5 && this.renderer.capabilities.isWebGL2) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      const supported = gl.getInternalformatParameter?.(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+      const maxSamples = supported && typeof (supported as Iterable<number>)[Symbol.iterator] === 'function'
+        ? Math.max(0, ...Array.from(supported as Iterable<number>).filter((n) => n <= 4))
+        : 0;
+      if (maxSamples > 0) {
+        this.composer.renderTarget1.samples = maxSamples;
+        this.composer.renderTarget2.samples = maxSamples;
+      }
     }
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
@@ -1361,6 +1368,10 @@ export class FpsGame {
 
   private updateMeleeSwing(dt: number): void {
     if (this.meleeSwingElapsed < 0) return;
+    if (this.mode !== 'playing') {
+      this.meleeSwingElapsed = -1;
+      return;
+    }
     this.meleeSwingElapsed += dt;
     const progress = this.meleeSwingElapsed / MELEE_SWING_SEC;
     if (isMeleeStrikeActive(progress)) {
