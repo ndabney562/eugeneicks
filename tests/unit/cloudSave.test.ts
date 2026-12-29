@@ -80,3 +80,26 @@ describe('applying a cloud copy on this device', () => {
     expect(localCloud().at).toBe(3000);
   });
 });
+
+describe('updating from a build without the 3D clinic', () => {
+  const save = { version: 3, records: {}, totalKills: 4, runs: 1 };
+
+  it('does not re-date saves that were signed before the 3D career was', () => {
+    localStorage.clear();
+    localStorage.setItem('eugeneicks.save.v3', JSON.stringify(save));
+    localStorage.setItem('eugeneicks.cloud.at', '1000');
+    localStorage.setItem('eugeneicks.cloud.sig', JSON.stringify([{ records: {}, runs: 1, totalKills: 4, version: 3 }, null, []]));
+    noteLocalChanges(5000);
+    expect(localCloud().at).toBe(1000);
+    // Also with a 3D career played on the web build
+    localStorage.removeItem('eugeneicks.cloud.sigv');
+    localStorage.setItem('eugeneicks.cloud.sig', JSON.stringify([{ records: {}, runs: 1, totalKills: 4, version: 3 }, null, []]));
+    localStorage.setItem('eugeneicks_fps_stats_v1', JSON.stringify({ totalShifts: 1 }));
+    noteLocalChanges(6000);
+    expect(localCloud().at).toBe(1000);
+    // The first change after that is dated as usual
+    localStorage.setItem('eugeneicks_fps_stats_v1', JSON.stringify({ totalShifts: 2 }));
+    noteLocalChanges(7000);
+    expect(localCloud().at).toBe(7000);
+  });
+});

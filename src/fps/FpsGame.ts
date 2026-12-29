@@ -76,6 +76,7 @@ import {
   type ArmoryUpgradeId,
   type DailyShiftId,
   fpsHaptics,
+  type FpsPrefs,
 } from './persistence';
 import {
   computeShiftCmeCredits,
@@ -88,6 +89,10 @@ import {
   stepLastStand,
 } from './wave10Rules';
 import { hasNativeHost, postNativeMessage } from '../core/platform';
+import { installNativeBridge3D } from '../core/native';
+import { unlockAchievement } from '../core/achievements';
+import { ShiftAchievements } from './achievements';
+import { settings, type Settings } from '../core/settings';
 import {
   DIFFICULTY_BALANCE,
   getEarlyRoundDmgMult,
@@ -401,6 +406,10 @@ export class FpsGame {
   private lastFrameTime = performance.now();
   private rafId = 0;
 
+  /** The iPhone app, when the game runs inside it. */
+  private appBridge?: ReturnType<typeof installNativeBridge3D>;
+  private badges = new ShiftAchievements();
+
   constructor(container: HTMLElement) {
     const savedPrefs = loadPrefs();
     this.ultraQuality = savedPrefs.ultraQuality;
@@ -662,6 +671,19 @@ export class FpsGame {
       }),
     };
     this.loop();
+    if (hasNativeHost()) {
+      this.appBridge = installNativeBridge3D({
+        atTitle: () => this.mode === 'title',
+        redrawTitle: () => this.refreshTitleMeta(),
+        settings: () => ({
+          sound: !fpsAudio.isMuted(), autoAim: this.aimAssistEnabled, reducedMotion: this.hud.isReducedMotion(),
+          character: this.palId as Settings['character'], difficulty: this.difficulty,
+          ...this.deferredRunSettings, // the app keeps showing what was picked
+        }),
+        settingsChanged: (changes) => this.applyAppSettings(changes),
+      });
+      this.appBridge.titleShown();
+    }
   }
 
   private createAtmosphericDust(): THREE.Points {
@@ -704,7 +726,17 @@ export class FpsGame {
     if (loading) loading.hidden = true;
   }
 
+  private award(ids: string[]): void {
+    for (const id of ids) {
+      const def = unlockAchievement(id);
+      if (!def) continue;
+      this.hud.showMedal(def.name.toUpperCase(), 'ACHIEVEMENT', 'gold');
+      this.hud.pushFeed(`ACHIEVEMENT: ${def.name.toUpperCase()}`, 'gold');
+    }
+  }
+
   private resetPlayerState(): void {
+    this.badges = new ShiftAchievements();
     this.playerPos.copy(this.clinic.playerSpawn);
     this.playerVelXZ.set(0, 0);
     this.playerYaw = -0.35; // Face toward Reception, Bleacher wall-buy & Hallways Gate
@@ -828,7 +860,12 @@ export class FpsGame {
   }
 
   private persistPrefs(): void {
-    savePrefs({
+    savePrefs(this.currentPrefs());
+    this.appBridge?.changed();
+  }
+
+  private currentPrefs(): FpsPrefs {
+    return {
       palId: this.palId,
       difficulty: this.difficulty,
       ultraQuality: this.ultraQuality,
@@ -837,7 +874,33 @@ export class FpsGame {
       aimAssistEnabled: this.aimAssistEnabled,
       muted: fpsAudio.isMuted(),
       hapticsEnabled: fpsHaptics.isEnabled(),
-    });
+    };
+  }
+
+  /** The iPhone app's Settings sheet changed something (core/native.ts). */
+  /** Difficulty or Pal picked in the app mid-shift: waits for the shift to end, so a run is scored as it was played. */
+  private deferredRunSettings: Partial<Settings> = {};
+
+  private applyDeferredRunSettings(): void {
+    const changes = this.deferredRunSettings;
+    this.deferredRunSettings = {};
+    if (Object.keys(changes).length) this.applyAppSettings(changes);
+  }
+
+  private applyAppSettings(changes: Partial<Settings>): void {
+    if (this.mode === 'playing' || this.mode === 'paused') {
+      const { character, difficulty, ...now } = changes;
+      if (character !== undefined) this.deferredRunSettings.character = character;
+      if (difficulty !== undefined) this.deferredRunSettings.difficulty = difficulty;
+      changes = now;
+    }
+    if (changes.sound !== undefined) fpsAudio.setMuted(!changes.sound);
+    if (changes.autoAim !== undefined) this.aimAssistEnabled = changes.autoAim;
+    if (changes.character !== undefined) this.palId = changes.character;
+    if (changes.difficulty !== undefined) this.difficulty = changes.difficulty as typeof this.difficulty;
+    if (changes.reducedMotion !== undefined && changes.reducedMotion !== this.hud.isReducedMotion()) this.hud.toggleReducedMotion();
+    this.persistPrefs();
+    this.hud.applySavedPrefs(this.currentPrefs());
   }
 
   private refreshTitleMeta(): void {
@@ -955,8 +1018,10 @@ export class FpsGame {
     this.resetPlayerState();
     this.refreshTitleMeta();
     this.mode = 'title';
+    this.applyDeferredRunSettings();
     this.hud.setMode('title');
     if (hasNativeHost()) postNativeMessage({ type: 'exit' });
+    this.appBridge?.titleShown();
   }
 
   private requestPointerLockSafe(): void {
@@ -971,6 +1036,7 @@ export class FpsGame {
 
   private startRound(roundNum: number): void {
     this.round = roundNum;
+    this.award(this.badges.roundStarted(roundNum, this.difficulty));
     respawnCanistersForWave(this.canisters);
     this.roundRepairCopays = 0;
     if (roundNum >= 2) {
@@ -1256,6 +1322,7 @@ export class FpsGame {
       this.fovPunch = Math.min(4.0, this.fovPunch + 1.4);
       this.hud.showMedal('PERFECT POUR!', 'FRESH BOTTLE +25% DMG (5s)', 'mint');
       this.hud.pushFeed('PERFECT POUR! FRESH BOTTLE +25% DMG', 'mint');
+      this.award(['perfectPour']);
       this.hud.pushAudioCue('reloadPerfect');
     } else {
       this.reloadSpilled = true;
@@ -1377,6 +1444,7 @@ export class FpsGame {
       }
     }
     this.hud.pushFeed(affected > 0 ? `SINUS PURGE BLASTED ${affected} HOSTILES` : 'SINUS PURGE DEPLOYED', 'mint');
+    if (affected >= 5) this.award(['honk']);
   }
 
   private getNearestInteractable(): Interactable | null {
@@ -1580,6 +1648,7 @@ export class FpsGame {
       fpsHaptics.medium();
       this.hud.showBanner(inter.trap.label, 'STERILIZATION FIELD ACTIVE (10s)', 2.2);
       this.hud.pushFeed(`ACTIVATED ${inter.trap.label}`, 'mint');
+      if (inter.id === 'trap_xray') this.award(['radiology']);
       return;
     }
 
@@ -1642,6 +1711,7 @@ export class FpsGame {
 
     if (inter.kind === 'perk' && inter.perkId) {
       this.ownedPerks.add(inter.perkId);
+      this.award(['snackBreak']);
       inter.used = true;
       fpsAudio.playPerkJingle();
       fpsHaptics.success();
@@ -1671,6 +1741,7 @@ export class FpsGame {
 
     if (inter.kind === 'door' && inter.opensRoom) {
       this.unlockedRooms.add(inter.opensRoom);
+      if (inter.opensRoom === 'upstairs') this.award(['upstairs']);
       this.clinic.unlockRoom(inter.opensRoom);
       this.hud.showBanner(inter.label.replace('OPEN ', ''), 'WING UNLOCKED', 2.2);
       this.hud.pushFeed(`UNLOCKED ${inter.label.replace('OPEN ', '')}`, 'gold');
@@ -1689,6 +1760,7 @@ export class FpsGame {
     const active = this.weapons[this.activeWeaponIdx];
     if (inter.kind === 'compounder' && active) {
       active.tier = Math.min(2, active.tier + 1);
+      if (active.tier === 2) this.award(['rxStrength']);
       const upgraded = getEffectiveEquipment(active.id, active.tier);
       active.maxMag = upgraded.capacity;
       active.maxReserve = upgraded.reserve;
@@ -2267,6 +2339,7 @@ export class FpsGame {
     this.kills++;
     this.streak++;
     this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.award(this.badges.kill({ germId: germ.def.id, boss: Boolean(germ.def.boss), streak: this.streak, palId: this.palId }));
     this.streakTimer = 4.2;
     this.fovPunch = Math.min(4.5, this.fovPunch + (wasMelee ? 2.4 : 1.4));
 
@@ -2443,7 +2516,7 @@ export class FpsGame {
     fpsAudio.updateMusic(0, 'off');
     clearShiftCheckpoint();
     const cmeEarned = computeShiftCmeCredits(this.round, this.kills, exfilSuccess);
-    const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak, cmeEarned, exfilSuccess);
+    const rec = recordShiftStats(this.round, this.score, this.kills, this.bestStreak, cmeEarned, exfilSuccess, this.difficulty);
     if (hasNativeHost()) {
       postNativeMessage({
         type: 'fpsGameOver',
@@ -2455,6 +2528,9 @@ export class FpsGame {
         difficulty: this.difficulty,
       });
     }
+    this.award(this.badges.shiftEnded(exfilSuccess, this.dailyShiftEnabled));
+    // New bests and unlocks go to Game Center
+    this.appBridge?.changed();
     if (document.pointerLockElement) document.exitPointerLock();
     const summaryNote = exfilSuccess
       ? `Cleanly extracted from EugeneLand Urgent Care after Round ${this.round}!`
@@ -2471,6 +2547,8 @@ export class FpsGame {
       mode: this.isDailyShift('fluSeason') ? 'fluSeason' : 'standard',
       exfilSuccess,
     });
+    // A difficulty or Pal picked mid-shift takes over now, so a restart uses it
+    this.applyDeferredRunSettings();
   }
 
   private applyPlayerDamage(dmg: number, note: string, isSneeze: boolean, fromPos?: THREE.Vector3): void {
@@ -2478,6 +2556,7 @@ export class FpsGame {
     if (this.hitInvulnTimer > 0 && !isSneeze) return;
     const scaledDmg = dmg * DIFFICULTY_BALANCE[this.difficulty].germDmgMult * getEarlyRoundDmgMult(this.round);
     this.hp = Math.max(0, this.hp - scaledDmg);
+    this.badges.hurt();
     this.hitInvulnTimer = PLAYER_HIT_IFRAMES_SEC;
     this.timeSinceDamage = 0;
     this.lastDeathNote = note;
@@ -3004,6 +3083,7 @@ export class FpsGame {
       if (this.betweenRoundTimer <= 0) {
         this.betweenRoundTimer = 4.0;
         fpsHaptics.success();
+        this.award(this.badges.roundCleared());
         if (this.isSwarmRound) {
           this.isSwarmRound = false;
           const dropPos = this.playerPos.clone().addScaledVector(forwardVec, 2.3).setY(0);
@@ -3047,7 +3127,9 @@ export class FpsGame {
     }
 
     const activeBoss = this.enemies.enemies.find((e) => e.alive && e.def.boss) ?? null;
-    fpsAudio.updateMusic(dt, this.exfilActive ? 'exfil' : activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic');
+    const music = this.exfilActive ? 'exfil' : activeBoss ? 'boss' : this.isSwarmRound ? 'swarm' : 'clinic';
+    // The music switch lives in the app's Settings; the web 3D menus have none, so 2D's choice doesn't mute it
+    fpsAudio.updateMusic(dt, settings.music || !hasNativeHost() ? music : 'off');
     this.clinic.update(dt, this.elapsed, Boolean(activeBoss), this.isSwarmRound);
     this.clinic.medCrate.facePrizeTo(this.playerPos);
     this.updateBossEntrance(dt);

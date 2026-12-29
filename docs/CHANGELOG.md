@@ -2,6 +2,11 @@
 
 ## Unreleased: EUGENEICKS
 
+- **The iPhone and iPad app opens the 3D clinic.** 2D Classic stays one tap away (3D CLINIC on its title brings you
+  back), and the app remembers which you chose. In 3D: Game Center leaderboards (best per difficulty) and
+  achievements, iCloud saves, the app's haptics and Settings sheet. Scores aren't posted to the web leaderboard
+  from the app. Not yet earnable in 3D: the achievements tied to things only 2D has. A difficulty or Pal picked
+  mid-shift applies when that shift ends.
 - **Waiting Room look pass.** Warm lamps against a cooler hallway, with new baked light and tight contact shadows under
   every prop. A reading corner, a wet-floor sign and trolley tracks fill the bare floor. Fire extinguishers hang on wall
   brackets, and the tall oxygen cylinder stands against the north wall, out of the doorway (same damage and blast size).

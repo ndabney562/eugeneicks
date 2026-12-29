@@ -1,5 +1,9 @@
 # App Store checklist
 
+**1.0 (53) was rejected under Guideline 4.3(a) Spam (Nov 16).** The resubmission makes the 3D clinic the app, with new
+copy (`listing.json`; the rejected copy is `listing-2d-rejected.json`) and 3D screenshots. Nothing is sent to Apple
+without Noah's yes. Apple can still call it spam: wave survival with wall purchases is a familiar format.
+
 Status as of Oct 30, 2026. **[Noah]** marks steps only Noah can do (Apple account, signing, consent).
 
 ## Done in the repo
@@ -43,8 +47,8 @@ Status as of Oct 30, 2026. **[Noah]** marks steps only Noah can do (Apple accoun
    | Medical/Treatment Information | Infrequent/Mild | joke prescriptions, not advice |
    | Everything else (gambling, sexual content, horror, user-generated content, web access) | None/No | |
    Expect 13+. Removing the profanity would likely lower it.
-5. **Screenshots, landscape** (3 to 10 each). `npm run build && npm run screenshots:appstore` draws six scenes
-   (title, spray, boss, Sinus Purge, Locker, Discharge Summary) at all three sizes into `output/app-store/` as JPEGs
+5. **Screenshots, landscape** (3 to 10 each). `npm run build && npm run screenshots:appstore` draws four scenes of
+   the 3D clinic (title, germ wave, boss, spraying) at all three sizes into `output/app-store/` as JPEGs
    (App Store Connect turns away PNGs with an alpha channel). Noah picks which to upload:
    | Display | Size (px) | Simulator |
    |---|---|---|

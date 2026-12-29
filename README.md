@@ -17,6 +17,18 @@
 
 <br/>
 
+<a href="docs/media/gameplay.mp4"><img src="docs/media/gameplay.gif" width="100%" alt="Gameplay clip"></a>
+
+<p align="center"><i>Real gameplay. Tap the clip for the full video.</i></p>
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/shot-1.jpg" width="100%" alt="Two giant germs in the waiting room"></td>
+<td width="33%"><img src="docs/media/shot-2.jpg" width="100%" alt="Purple germs charging past the benches"></td>
+<td width="33%"><img src="docs/media/shot-3.jpg" width="100%" alt="A germ breaking in through the exit door"></td>
+</tr>
+</table>
+
 It ships two ways from this one repo:
 
 - **iPhone app (`ios/`):** a SwiftUI shell with the game bundled inside. It works offline and adds haptics, a native Settings sheet, and Game Center.
@@ -36,20 +48,20 @@ The game started in 2D, and that version is one click away on the title screen.
 |---|---|---|
 | <img src="docs/screenshots/title-hero.jpg" width="280" alt="EUGENEICKS title screen"> | <img src="docs/screenshots/spray-wave.jpg" width="280" alt="Spraying germ waves in the waiting room"> | <img src="docs/screenshots/boss-crystal.jpg" width="280" alt="Boss encounter with Crystal the Practice Manager"> |
 
-- **Four playable Pals:** Eugene, Derick, Julian, and Theo each have a signature move. You hire them with NPS Scores.
+- **Twelve playable Pals:** Eugene, Derick, Julian, Theo, Derulo, Priya, Sanjay, Marina, John, Karen, Gloria, and Jaykwellen each bring a passive perk and signature move. You hire them with NPS Scores.
 - **Waves of germs** in a clinic you buy open room by room. Includes Sneezers, Spore Pods, Bacillus Bulldozers, and the bosses Crystal the Practice Manager and Patient Zero.
 - **Absurd disinfection gear:** Lysol Fogger, Bleach Super Soaker, UV Wand, Gel Launcher, Defib Paddles, and more.
-- **Helpers:** Karim and Nate (scribes), Gerald (X-ray), and Lena and Maria at the front desk.
+- **Helpers:** Karim, Nate, and Tatiana (scribes), Gerald (X-ray), and Lena and Maria at the front desk.
 - **Today's Shift:** a daily challenge with two modifiers, the same for everyone.
-- **Between shifts:** the Residency Board, the Equipment Locker, 27 achievements, and the Microbiology Atlas.
+- **Between shifts:** the Residency Board, the Equipment Locker, 34 achievements, and the Microbiology Atlas.
 - **Save & Quit:** pick a shift back up at the start of its round.
 
 What the iPhone app adds:
 
-- The same title screen and menus as the web (Providers, Locker, Board, Atlas, Today's Shift), so nothing is missing in the app.
-- A native Settings sheet behind the title's gear, with haptics and the app and game versions.
-- Game Center behind the `LEADERBOARD` tab: best scores per difficulty and achievements.
-- Haptics when you are hit, use a Sinus Purge, meet or beat a boss, or unlock something. You can turn them off.
+- It opens the 3D clinic. 2D Classic is one tap away, and the app remembers which you chose.
+- A native Settings sheet (APP SETTINGS in 3D, the gear in 2D Classic), with haptics and the app and game versions.
+- Game Center: best scores per difficulty and achievements.
+- iCloud saves, and haptics you can turn off.
 - Landscape only. The game runs offline from a copy bundled in the app.
 
 ## Run the iPhone app
@@ -129,7 +141,7 @@ Docs live in [`docs/`](docs/): design, architecture, assets, backlog, bugs, bala
 
 ## Deployment
 
-Pushes and pull requests run unit checks plus a short Chromium mobile smoke lane on Linux. The full gate is available through CI's manual `full` input. Pages runs the complete unit, artifact, Chromium/WebKit, and gameplay smoke checks before uploading the exact tested `dist/` bundle; deployment is restricted to `main`. The macOS/iOS workflow runs manually.
+Pushes and pull requests run unit checks plus a short Chromium mobile smoke lane on Linux. The full gate is available through CI's manual `full` input. Pages runs the complete unit, artifact, Chromium/WebKit, and gameplay smoke checks before uploading the exact tested `dist/` bundle; deployment is restricted to `main`. The macOS/iOS workflow runs automatically on PRs and pushes to `main` that touch iOS or bridge files, and can also be triggered manually.
 
 The game uses no paid hosting or backend. The public link is [EUGENEICKS](https://ndabney562.github.io/eugeneicks/). Local changes appear there only after an approved push and merge to `main`.
 

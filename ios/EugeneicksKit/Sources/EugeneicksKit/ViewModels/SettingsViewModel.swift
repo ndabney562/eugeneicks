@@ -14,6 +14,9 @@ public final class SettingsViewModel {
 
     private var settings: GameSettings { store.snapshot.settings }
 
+    /// The 3D clinic has no twin-stick or auto-refill.
+    public var is3D: Bool { store.snapshot.mode == "3d" }
+
     public var sound: Bool {
         get { settings.sound }
         set { store.update(SettingsPatch(sound: newValue)) }

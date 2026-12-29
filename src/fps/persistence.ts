@@ -1,5 +1,6 @@
 import type { PerkId } from './clinicBuilder';
 import type { WeaponState } from './weapons';
+import { hasNativeHost, postNativeMessage } from '../core/platform';
 
 const STATS_KEY = 'eugeneicks_fps_stats_v1';
 const PREFS_KEY = 'eugeneicks_fps_prefs_v1';
@@ -49,6 +50,14 @@ export interface FpsCareerStats {
   cmeCredits: number;
   armoryUpgrades: ArmoryUpgradeId[];
   exfilsCompleted?: number;
+  /** Bests on each difficulty: Game Center has a board per difficulty. */
+  byDifficulty?: Partial<Record<FpsDifficulty, DifficultyBest>>;
+}
+
+export interface DifficultyBest {
+  bestScore: number;
+  bestRound: number;
+  bestStreak: number;
 }
 
 export interface FpsPrefs {
@@ -135,6 +144,7 @@ export function recordShiftStats(
   bestStreak: number,
   cmeEarned = 0,
   exfilSuccess = false,
+  difficulty?: FpsDifficulty,
 ): { stats: FpsCareerStats; isNewBestScore: boolean; isNewBestRound: boolean; cmeEarned: number } {
   const prev = loadCareerStats();
   const isNewBestScore = score > 0 && score > prev.bestScore;
@@ -148,7 +158,19 @@ export function recordShiftStats(
     cmeCredits: (prev.cmeCredits ?? 0) + cmeEarned,
     armoryUpgrades: prev.armoryUpgrades ?? [],
     exfilsCompleted: (prev.exfilsCompleted ?? 0) + (exfilSuccess ? 1 : 0),
+    byDifficulty: prev.byDifficulty,
   };
+  if (difficulty) {
+    const was = prev.byDifficulty?.[difficulty];
+    next.byDifficulty = {
+      ...prev.byDifficulty,
+      [difficulty]: {
+        bestScore: Math.max(was?.bestScore ?? 0, score),
+        bestRound: Math.max(was?.bestRound ?? 0, round),
+        bestStreak: Math.max(was?.bestStreak ?? 0, bestStreak),
+      },
+    };
+  }
   writeJson(STATS_KEY, next);
   return { stats: next, isNewBestScore, isNewBestRound, cmeEarned };
 }
@@ -242,6 +264,13 @@ class FpsHaptics {
     }
   }
 
+  /** Inside the iPhone app the Taptic Engine does it (WKWebView has no vibration). */
+  private toApp(kind: 'pickup' | 'hit' | 'purge' | 'roundCompleted'): boolean {
+    if (!hasNativeHost()) return false;
+    postNativeMessage({ type: 'haptic', kind });
+    return true;
+  }
+
   public light(throttleMs = 0): void {
     if (!this.enabled) return;
     if (throttleMs > 0) {
@@ -249,6 +278,7 @@ class FpsHaptics {
       if (now - this.lastFireMs < throttleMs) return;
       this.lastFireMs = now;
     }
+    if (this.toApp('pickup')) return;
     const native = this.getNativePlugin();
     if (native?.impact) {
       void native.impact({ style: 'LIGHT' }).catch(() => {});
@@ -258,7 +288,7 @@ class FpsHaptics {
   }
 
   public medium(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.toApp('hit')) return;
     const native = this.getNativePlugin();
     if (native?.impact) {
       void native.impact({ style: 'MEDIUM' }).catch(() => {});
@@ -268,7 +298,7 @@ class FpsHaptics {
   }
 
   public heavy(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.toApp('purge')) return;
     const native = this.getNativePlugin();
     if (native?.impact) {
       void native.impact({ style: 'HEAVY' }).catch(() => {});
@@ -278,7 +308,7 @@ class FpsHaptics {
   }
 
   public success(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.toApp('roundCompleted')) return;
     const native = this.getNativePlugin();
     if (native?.notification) {
       void native.notification({ type: 'SUCCESS' }).catch(() => {});
