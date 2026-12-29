@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { portraitAimShift, portraitHipOffset, startPitch, titleShot } from './portraitView';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -119,6 +120,12 @@ import {
   SPILLED_PENALTY_SEC,
 } from './activeReload';
 import { scaleCameraShake, scaleFlashOpacity, scaleFovPunch } from './accessibilityMotion';
+import {
+  MELEE_COOLDOWN_SEC,
+  MELEE_SWING_SEC,
+  isMeleeStrikeActive,
+  resolveRoundBannerSubtitle,
+} from './meleeAndHud';
 
 /** Kill feed names for hits that are not a held weapon. */
 const HAZARD_NAMES: Record<string, string> = {
@@ -336,6 +343,13 @@ export class FpsGame {
   private eeSwitchesFlipped = 0;
   private eeCompleted = false;
   private meleeCooldown = 0;
+  /** Elapsed seconds of the active melee swing, or -1 when idle. */
+  private meleeSwingElapsed = -1;
+  /** Germs already hit during the current melee swing (at most once per swing). */
+  private readonly meleeHitUids = new Set<number>();
+  private meleeHitAny = false;
+  /** 1 at the start of a wipe, falling to 0: drives a short camera roll and pitch with the swing. */
+  private meleeCamKick = 0;
   private recoilPitchKick = 0;
   private fovPunch = 0;
   private isCrouching = false;
@@ -435,6 +449,7 @@ export class FpsGame {
     this.scene.add(ambient);
 
     this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 110);
+    this.applyPortraitLens(window.innerWidth, window.innerHeight);
     this.scene.add(this.camera);
 
     // Camera-mounted Tactical Flashlight with Fresnel gobo cookie positioned strictly AHEAD of the viewmodel
@@ -454,9 +469,22 @@ export class FpsGame {
     this.camera.add(vmKey);
 
     this.viewModel = new WeaponViewModel();
+    this.viewModel.hipOffset = portraitHipOffset(window.innerWidth, window.innerHeight);
     this.camera.add(this.viewModel.root);
 
     this.composer = new EffectComposer(this.renderer);
+    // Drawing into the composer skips the canvas's own antialiasing; dense phone screens do not need it back
+    if (this.renderer.getPixelRatio() < 1.5 && this.renderer.capabilities.isWebGL2) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      const supported = gl.getInternalformatParameter?.(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+      const maxSamples = supported && typeof (supported as Iterable<number>)[Symbol.iterator] === 'function'
+        ? Math.max(0, ...Array.from(supported as Iterable<number>).filter((n) => n <= 4))
+        : 0;
+      if (maxSamples > 0) {
+        this.composer.renderTarget1.samples = maxSamples;
+        this.composer.renderTarget2.samples = maxSamples;
+      }
+    }
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
@@ -481,6 +509,7 @@ export class FpsGame {
     this.canisterField = new CanisterField(this.scene, this.canisters);
     this.dustPoints = this.createAtmosphericDust();
     this.scene.add(this.dustPoints);
+    void this.loadWaitingRoomArt();
 
     this.hud = new FpsHud(container, {
       onStart: () => this.startNewShift(),
@@ -718,7 +747,7 @@ export class FpsGame {
     this.playerPos.copy(this.clinic.playerSpawn);
     this.playerVelXZ.set(0, 0);
     this.playerYaw = -0.35; // Face toward Reception, Bleacher wall-buy & Hallways Gate
-    this.playerPitch = -0.02;
+    this.playerPitch = startPitch(window.innerWidth, window.innerHeight);
     this.playerVelY = 0;
     this.grounded = true;
     const stats = loadCareerStats();
@@ -792,6 +821,10 @@ export class FpsGame {
     this.shockHitCounter = 0;
     this.modAudioCooldown = 0;
     this.meleeCooldown = 0;
+    this.meleeSwingElapsed = -1;
+    this.meleeHitUids.clear();
+    this.meleeHitAny = false;
+    this.meleeCamKick = 0;
     this.recoilPitchKick = 0;
     this.fovPunch = 0;
     this.isCrouching = false;
@@ -1071,8 +1104,7 @@ export class FpsGame {
           this.hud.pushAudioCue('boss', '[BOSS ALERT] Patient Zero inbound');
         }
       } else {
-        const room = this.clinic.getRoomAt(this.playerPos.x, this.playerPos.z);
-        this.hud.showBanner(`ROUND ${roundNum}`, (room?.name ?? 'EUGENELAND').toUpperCase(), 2.4);
+        this.hud.showBanner(`ROUND ${roundNum}`, resolveRoundBannerSubtitle(roundNum), 2.4);
         this.hud.pushAudioCue('round', `[HORN] Round ${roundNum} Starting`);
       }
     }
@@ -1101,12 +1133,21 @@ export class FpsGame {
     }
   }
 
+  /** Raises the horizon and the crosshair together on portrait phones. Shots still follow the camera's direction. */
+  private applyPortraitLens(w: number, h: number): void {
+    const shift = portraitAimShift(w, h);
+    if (shift > 0) this.camera.setViewOffset(w, h, 0, h * shift, w, h);
+    else this.camera.clearViewOffset();
+    document.documentElement.style.setProperty('--aim-y', `${((0.5 - shift) * 100).toFixed(2)}%`);
+  }
+
   private bindInputs(): void {
     const handleResize = () => {
       const w = Math.max(1, Math.round(window.visualViewport?.width ?? window.innerWidth));
       const h = Math.max(1, Math.round(window.visualViewport?.height ?? window.innerHeight));
       this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
+      this.applyPortraitLens(w, h);
+      this.viewModel.hipOffset = portraitHipOffset(w, h);
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
       const dpr = this.renderer.getPixelRatio();
@@ -1313,50 +1354,75 @@ export class FpsGame {
 
   private tryMeleeWipe(): void {
     if (this.mode !== 'playing' || this.meleeCooldown > 0) return;
-    this.meleeCooldown = 0.52;
+    this.meleeCooldown = MELEE_COOLDOWN_SEC;
+    this.meleeSwingElapsed = 0;
+    this.meleeHitUids.clear();
+    this.meleeHitAny = false;
     this.viewModel.triggerMeleeSlash();
-    this.cameraShake = Math.max(this.cameraShake, 0.08);
-    this.fovPunch = Math.max(this.fovPunch, 2.2);
+    this.meleeCamKick = 1;
+    this.cameraShake = Math.max(this.cameraShake, 0.05);
+    this.fovPunch = Math.max(this.fovPunch, 1.6);
+    fpsAudio.playMeleeWipe(false);
+    fpsHaptics.light();
+  }
 
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).setY(0).normalize();
-    const cosCone = Math.cos((55 * Math.PI) / 180);
-    const dmg = 65 * (this.isDailyShift('fullMoon') ? 2.0 : 1.0);
-    let hitAny = false;
-
-    for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
-      const g = this.enemies.enemies[i];
-      if (!g.alive) continue;
-      const dx = g.position.x - this.playerPos.x;
-      const dz = g.position.z - this.playerPos.z;
-      const dist = Math.hypot(dx, dz);
-      const vertDelta = Math.abs(g.position.y - (this.playerPos.y - PLAYER_EYE_HEIGHT));
-      if (dist > 2.45 + g.radius || vertDelta > 1.8) continue;
-      const dir = dist > 0.01 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone();
-      if (dist > 0.5 && forward.dot(dir) < cosCone) continue;
-      const checkX = g.breachState !== 'chasing' && g.window ? g.window.insidePos.x : g.position.x;
-      const checkZ = g.breachState !== 'chasing' && g.window ? g.window.insidePos.z : g.position.z;
-      if (!hasLineOfSightXZ(this.playerPos.x, this.playerPos.z, checkX, checkZ, this.clinic.colliders)) continue;
-
-      hitAny = true;
-      const hitPos = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.6, g.position.z);
-      const res = this.enemies.damageGerm(
-        g,
-        dmg * this.getBossMult(g),
-        'melee',
-        dir,
-        240,
-        true,
-        this.elapsed,
-        false,
-      );
-      this.particles.spawnBurst(hitPos, 0x7fffd4, 10, 0.35);
-      this.onHitFeedback(res.killed, false, hitPos, res.dealt, res.blocked);
-      if (res.killed) this.handleGermKilled(g, false, true);
+  private updateMeleeSwing(dt: number): void {
+    if (this.meleeSwingElapsed < 0) return;
+    if (this.mode !== 'playing') {
+      this.meleeSwingElapsed = -1;
+      return;
     }
+    this.meleeSwingElapsed += dt;
+    const progress = this.meleeSwingElapsed / MELEE_SWING_SEC;
+    if (isMeleeStrikeActive(progress)) {
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).setY(0).normalize();
+      const cosCone = Math.cos((55 * Math.PI) / 180);
+      const dmg = 65 * (this.isDailyShift('fullMoon') ? 2.0 : 1.0);
 
-    fpsAudio.playMeleeWipe(hitAny);
-    if (hitAny) fpsHaptics.heavy();
-    else fpsHaptics.light();
+      for (let i = this.enemies.enemies.length - 1; i >= 0; i--) {
+        const g = this.enemies.enemies[i];
+        if (!g.alive || this.meleeHitUids.has(g.uid)) continue;
+        const dx = g.position.x - this.playerPos.x;
+        const dz = g.position.z - this.playerPos.z;
+        const dist = Math.hypot(dx, dz);
+        const vertDelta = Math.abs(g.position.y - (this.playerPos.y - PLAYER_EYE_HEIGHT));
+        if (dist > 2.45 + g.radius || vertDelta > 1.8) continue;
+        const dir = dist > 0.01 ? new THREE.Vector3(dx / dist, 0, dz / dist) : forward.clone();
+        if (dist > 0.5 && forward.dot(dir) < cosCone) continue;
+        const checkX = g.breachState !== 'chasing' && g.window ? g.window.insidePos.x : g.position.x;
+        const checkZ = g.breachState !== 'chasing' && g.window ? g.window.insidePos.z : g.position.z;
+        if (!hasLineOfSightXZ(this.playerPos.x, this.playerPos.z, checkX, checkZ, this.clinic.colliders)) continue;
+
+        this.meleeHitUids.add(g.uid);
+        if (!this.meleeHitAny) {
+          this.meleeHitAny = true;
+          fpsAudio.playMeleeWipe(true);
+          fpsHaptics.heavy();
+        }
+        const hitPos = new THREE.Vector3(g.position.x, g.position.y + g.hitHeight * 0.6, g.position.z);
+        const res = this.enemies.damageGerm(
+          g,
+          dmg * this.getBossMult(g),
+          'melee',
+          dir,
+          240,
+          true,
+          this.elapsed,
+          false,
+        );
+        this.particles.spawnBurst(hitPos, 0x7fffd4, 6, 0.3);
+        // A crisp sideways spatter of sanitiser off the swipe, toward the left as the arm sweeps
+        const sweep = new THREE.Vector3(-1, 0.25, 0).applyQuaternion(this.camera.quaternion);
+        this.particles.spawnMist(hitPos, sweep, 0xe6fffa, 0.9, 1.8);
+        this.cameraShake = Math.max(this.cameraShake, 0.11);
+        this.onHitFeedback(res.killed, false, hitPos, res.dealt, res.blocked);
+        if (res.killed) this.handleGermKilled(g, false, true);
+      }
+    }
+    if (progress >= 1) {
+      this.meleeSwingElapsed = -1;
+      this.meleeHitUids.clear();
+    }
   }
 
   private trySinusPurge(): void {
@@ -1873,7 +1939,7 @@ export class FpsGame {
     const rangeM = Math.max(10, def.range * PX_TO_M * 2.3);
     // Lobbed gel hits canisters where it lands (handleProjectileImpact), not instantly.
     if (w.id !== 'gelLauncher') this.shootCanister(forward, w.id === 'defib' ? 10 : rangeM);
-    const clipRayToWall = (maxR: number, impactCol: number): THREE.Vector3 => {
+    const clipRayToWall = (maxR: number, impactCol: number, softImpact = false): THREE.Vector3 => {
       const horizLen = Math.hypot(forward.x, forward.z);
       const hit = horizLen > 1e-4
         ? raycastCollidersXZ(this.camera.position.x, this.camera.position.z, forward.x, forward.z, maxR * horizLen, this.clinic.colliders)
@@ -1881,7 +1947,7 @@ export class FpsGame {
       const t3d = hit ? Math.min(maxR, hit.dist / horizLen) : maxR;
       const endPt = this.camera.position.clone().addScaledVector(forward, t3d);
       if (hit && endPt.y >= -0.2 && endPt.y <= 3.3 + this.clinic.getFloorHeightAt(endPt.x, endPt.z)) {
-        this.particles.spawnWallImpact(endPt, new THREE.Vector3(hit.nx, 0.15, hit.nz), impactCol);
+        this.particles.spawnWallImpact(endPt, new THREE.Vector3(hit.nx, 0.15, hit.nz), impactCol, softImpact);
       }
       return endPt;
     };
@@ -2039,15 +2105,19 @@ export class FpsGame {
     // Pressurized Sprayers (Squirt Bottle, Bleach Soaker, Lysol Fogger) — punchy visible tracer + mist!
     const spreadRad = ((def.spreadDeg * Math.PI) / 180) * computeEffectiveSpreadMult(this.isAds, this.isCrouching);
     const streamCol = w.tier >= 2 ? 0xe879f9 : w.ammoMod ? AMMO_MODS[w.ammoMod].color : w.tier === 1 ? 0x38bdf8 : def.color;
-    this.particles.spawnSpray(
-      muzzle,
-      forward,
-      streamCol,
-      Math.max(4, Math.min(10, def.mistPuffs)),
-      w.id === 'bleachSoaker' ? 24 : w.id === 'lysolFogger' ? 12 : 18,
-      spreadRad * 0.5,
-      w.id === 'lysolFogger' ? 0.34 : 0.18,
-    );
+    // The hand trigger sprayer throws a fine aerosol, not a pressurised stream of glowing puffs
+    const handMist = w.id === 'squirtBottle';
+    if (!handMist) {
+      this.particles.spawnSpray(
+        muzzle,
+        forward,
+        streamCol,
+        Math.max(4, Math.min(10, def.mistPuffs)),
+        w.id === 'bleachSoaker' ? 24 : w.id === 'lysolFogger' ? 12 : 18,
+        spreadRad * 0.5,
+        w.id === 'lysolFogger' ? 0.34 : 0.18,
+      );
+    }
 
     const coneRadius = w.id === 'lysolFogger' ? 1.45 : w.id === 'bleachSoaker' ? 0.52 : 0.64;
     const maxHits = w.id === 'lysolFogger' ? 5 : (def.pierce ?? 0) + 1;
@@ -2055,8 +2125,18 @@ export class FpsGame {
 
     const tracerEnd = hits.length > 0
       ? hits[0].point
-      : clipRayToWall(Math.min(rangeM, 14), streamCol);
-    this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
+      : clipRayToWall(Math.min(rangeM, 14), streamCol, handMist);
+    if (handMist) {
+      // Aim the mist from the nozzle at the point under the crosshair, so it converges where the shot lands
+      const aimDir = tracerEnd.clone().sub(muzzle);
+      const aimDist = aimDir.length();
+      if (aimDist > 0.05) aimDir.divideScalar(aimDist);
+      else aimDir.copy(forward);
+      this.particles.spawnMist(muzzle, aimDir, streamCol, 1, Math.min(3.6, Math.max(1.6, aimDist * 0.55)));
+      this.particles.spawnBeam(muzzle, tracerEnd, streamCol, 0.0045, 0.05, 0.16);
+    } else {
+      this.particles.spawnBeam(muzzle, tracerEnd, streamCol, w.id === 'bleachSoaker' ? 0.022 : 0.015, 0.055);
+    }
 
     const starterBoost = getStarterWeaponBoost(w.id, this.round);
     for (const h of hits) {
@@ -2084,7 +2164,7 @@ export class FpsGame {
           this.hud.pushFeed('MANDATORY MEETING INTERRUPTED!', 'mint');
         }
       }
-      this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : 8, 0.28);
+      this.particles.spawnBurst(h.point, res.blocked ? 0xf59e0b : streamCol, res.blocked ? 4 : handMist ? 4 : 8, handMist ? 0.2 : 0.28);
       if (!res.blocked && (w.ammoMod === 'shock' || (!res.killed && h.germ.alive))) {
         this.applyAmmoModOnHit(w.ammoMod, h.germ, h.point);
       }
@@ -2985,6 +3065,7 @@ export class FpsGame {
     const wantsAutoFire = Boolean(this.autoFireEnabled && activeW && !this.isFiring && !this.isReloading && targetLocked);
 
     this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
+    this.updateMeleeSwing(dt);
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if ((this.isFiring || wantsAutoFire) && this.fireCooldown <= 0) {
       this.fireActiveWeapon();
@@ -3132,8 +3213,20 @@ export class FpsGame {
     this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y - this.crouchBlend - this.landDip + shakeY, this.playerPos.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.playerYaw;
-    this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick, -1.25, 1.25);
-    this.camera.rotation.z = this.cameraRoll;
+    // The wipe leans the view into the swing: a quick roll right then a sweep left, with a small nod
+    this.meleeCamKick = Math.max(0, this.meleeCamKick - dt / 0.46);
+    let wipeRoll = 0;
+    let wipePitch = 0;
+    if (this.meleeCamKick > 0) {
+      const p = 1 - this.meleeCamKick;
+      const strength = reducedMotion ? 0.3 : 1;
+      const windUp = p < 0.18 ? Math.sin((p / 0.18) * Math.PI * 0.5) : Math.max(0, 1 - (p - 0.18) / 0.12);
+      const strike = p < 0.18 ? 0 : Math.sin(Math.min(1, (p - 0.18) / 0.5) * Math.PI);
+      wipeRoll = (-windUp * 0.02 + strike * 0.05 * (1 - p * 0.5)) * strength;
+      wipePitch = -strike * 0.028 * strength;
+    }
+    this.camera.rotation.x = THREE.MathUtils.clamp(this.playerPitch + this.recoilPitchKick + wipePitch, -1.25, 1.25);
+    this.camera.rotation.z = this.cameraRoll + wipeRoll;
 
     const reloadProg = this.reloadDuration > 0 ? Math.min(1, this.reloadElapsed / this.reloadDuration) : 0;
     this.viewModel.update(dt, inputLen, isSprinting, this.isAds, this.isReloading, reloadProg, this.slideViewBlend);
@@ -3656,14 +3749,14 @@ export class FpsGame {
     this.clinic.update(dt, this.elapsed, false);
     this.dustPoints.rotation.y = this.elapsed * 0.015;
     this.viewModel.root.visible = false;
-    const angle = this.elapsed * 0.12;
-    // Frame the Waiting Room hero shot cleanly below the upper EUGENEICKS wordmark with no prop/sign overlap
-    this.camera.position.set(
-      6.8 + Math.cos(angle) * 1.6,
-      2.02 + Math.sin(this.elapsed * 0.35) * 0.08,
-      24.9 + Math.sin(angle) * 0.9,
-    );
-    this.camera.lookAt(11.3, 1.88, 18.4);
+    // Landscape orbits in front of the desk; a portrait phone stands back on a wider lens to hold doors and sign
+    const shot = titleShot(window.innerWidth, window.innerHeight, this.elapsed);
+    if (Math.abs(this.camera.fov - shot.fov) > 0.01) {
+      this.camera.fov = shot.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.position.set(...shot.position);
+    this.camera.lookAt(...shot.target);
   }
 
   private readonly loop = (): void => {
@@ -3696,7 +3789,23 @@ export class FpsGame {
     }
   };
 
+  private disposed = false;
+
+  /** Swaps in the scanned Waiting Room once its files are here; without them the code-made room stays. */
+  private async loadWaitingRoomArt(): Promise<void> {
+    try {
+      const { installWaitingRoomArt } = await import('./waitingRoomArt');
+      const art = await installWaitingRoomArt(this.renderer, this.scene, this.clinic.waitingSlots, [this.camera, this.dustPoints], () => this.disposed);
+      if (!art) return;
+      this.canisterField?.dress('canister_waiting', (group, kind) => art.dressCanister(group, kind));
+      this.viewModel.setSprayerArt(art.sprayer);
+    } catch (err) {
+      console.warn('Waiting Room art did not load; keeping the built-in room', err);
+    }
+  }
+
   public dispose(): void {
+    this.disposed = true;
     cancelAnimationFrame(this.rafId);
     delete (window as unknown as { __fpsDebug?: unknown }).__fpsDebug;
     fpsAudio.dispose();

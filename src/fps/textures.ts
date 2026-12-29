@@ -1222,3 +1222,329 @@ export function createWetPuddleTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/** Waiting-room wall: warm cream paint, honey-oak chair rail, teal wainscot, dark cove base. One repeat = 3.2 m wide, floor to ceiling. */
+export function createWaitingWallTextures(): PbrTextureSet {
+  const size = 512;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const [bumpC, bCtx] = makeCanvas(size, size);
+  const railTop = Math.round(size * 0.615);
+  const railH = 17;
+  const dadoTop = railTop + railH;
+  const baseTop = Math.round(size * 0.945);
+
+  const paint = aCtx.createLinearGradient(0, 0, 0, railTop);
+  paint.addColorStop(0, '#b79f7c');
+  paint.addColorStop(0.1, '#dcc6a0');
+  paint.addColorStop(0.55, '#ecd9b5');
+  paint.addColorStop(1, '#dfc9a2');
+  aCtx.fillStyle = paint;
+  aCtx.fillRect(0, 0, size, railTop);
+  const dado = aCtx.createLinearGradient(0, dadoTop, 0, baseTop);
+  dado.addColorStop(0, '#1d6f6b');
+  dado.addColorStop(0.2, '#2b8a83');
+  dado.addColorStop(1, '#1c625f');
+  aCtx.fillStyle = dado;
+  aCtx.fillRect(0, dadoTop, size, baseTop - dadoTop);
+  aCtx.fillStyle = '#3a2d27';
+  aCtx.fillRect(0, baseTop, size, size - baseTop);
+
+  rCtx.fillStyle = 'rgb(228,228,228)';
+  rCtx.fillRect(0, 0, size, railTop);
+  rCtx.fillStyle = 'rgb(120,120,120)';
+  rCtx.fillRect(0, railTop, size, size - railTop);
+  bCtx.fillStyle = 'rgb(128,128,128)';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Honey-oak chair rail with long grain
+  aCtx.fillStyle = '#b57a3e';
+  aCtx.fillRect(0, railTop, size, railH);
+  for (let i = 0; i < 26; i++) {
+    aCtx.fillStyle = i % 2 ? 'rgba(84,46,16,0.22)' : 'rgba(255,214,150,0.16)';
+    aCtx.fillRect(hash2(i, 2.2) * size, railTop + hash2(3.1, i) * railH, 60 + hash2(i, 5.5) * 160, 1);
+  }
+  aCtx.fillStyle = 'rgba(30,18,8,0.5)';
+  aCtx.fillRect(0, dadoTop, size, 4);
+  bCtx.fillStyle = 'rgb(236,236,236)';
+  bCtx.fillRect(0, railTop, size, railH);
+  bCtx.fillStyle = 'rgb(205,205,205)';
+  bCtx.fillRect(0, baseTop, size, size - baseTop);
+
+  // Tongue-and-groove boards on the wainscot (0.4 m apart), single drywall joint above
+  for (let x = 0; x < size; x += 64) {
+    aCtx.fillStyle = 'rgba(4,28,28,0.42)';
+    aCtx.fillRect(x, dadoTop, 3, baseTop - dadoTop);
+    aCtx.fillStyle = 'rgba(180,255,240,0.1)';
+    aCtx.fillRect(x + 3, dadoTop + 4, 2, baseTop - dadoTop - 4);
+    bCtx.fillStyle = 'rgb(82,82,82)';
+    bCtx.fillRect(x, dadoTop, 3, baseTop - dadoTop);
+  }
+  aCtx.fillStyle = 'rgba(92,70,42,0.14)';
+  aCtx.fillRect(size / 2, 0, 2, railTop);
+
+  // Lived-in wear: a few soft leak stains, chair-back scuffs, chipped paint
+  for (let i = 0; i < 9; i++) {
+    const w = 10 + hash2(i, 8.4) * 26;
+    const h = 24 + hash2(2.1, i) * 74;
+    const x = hash2(i, 6.1) * (size - w);
+    const stain = aCtx.createLinearGradient(0, 0, 0, h);
+    stain.addColorStop(0, 'rgba(104,70,30,0.2)');
+    stain.addColorStop(1, 'rgba(104,70,30,0)');
+    aCtx.fillStyle = stain;
+    aCtx.fillRect(x, 0, w, h);
+  }
+  for (let i = 0; i < 22; i++) {
+    const x = hash2(i, 11.7) * size;
+    const y = dadoTop + 14 + hash2(3.5, i) * (baseTop - dadoTop - 24);
+    aCtx.strokeStyle = i % 3 ? 'rgba(6,30,30,0.2)' : 'rgba(210,240,228,0.16)';
+    aCtx.lineWidth = 1.5;
+    aCtx.beginPath();
+    aCtx.moveTo(x, y);
+    aCtx.lineTo(x + (hash2(i, 0.4) - 0.5) * 40, y + (hash2(0.9, i) - 0.5) * 8);
+    aCtx.stroke();
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = hash2(i, 0.7) * size;
+    const y = hash2(1.9, i) * railTop;
+    const v = Math.round(121 + hash2(i, 3.3) * 14);
+    bCtx.fillStyle = `rgb(${v},${v},${v})`;
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  return {
+    map: finalizeTexture(albedoC, 1, 1, true),
+    roughnessMap: finalizeTexture(roughC, 1, 1, false),
+    bumpMap: finalizeTexture(bumpC, 1, 1, false),
+    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.4), 1, 1, false),
+  };
+}
+
+/** Warm off-white acoustic tiles (0.61 x 1.22 m) with pale T-bars and the odd water stain. One repeat = 4.88 m square. */
+export function createWaitingCeilingTexture(): THREE.CanvasTexture {
+  const size = 1024;
+  const [c, ctx] = makeCanvas(size, size);
+  const tw = size / 4;
+  const th = size / 8;
+  for (let gy = 0; gy < 8; gy++) {
+    for (let gx = 0; gx < 4; gx++) {
+      const j = 0.93 + hash2(gx * 5 + 1, gy * 3 + 2) * 0.09;
+      ctx.fillStyle = `rgb(${Math.round(222 * j)},${Math.round(208 * j)},${Math.round(182 * j)})`;
+      ctx.fillRect(gx * tw, gy * th, tw, th);
+    }
+  }
+  for (let i = 0; i < 5200; i++) {
+    ctx.fillStyle = i % 4 ? 'rgba(92,74,50,0.2)' : 'rgba(255,250,236,0.25)';
+    ctx.fillRect(hash2(i, 5.1) * size, hash2(7.3, i) * size, 2, 2);
+  }
+  for (const [x, y, r] of [[330, 190, 62], [790, 700, 78], [120, 850, 44]]) {
+    const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+    g.addColorStop(0, 'rgba(140,92,38,0.2)');
+    g.addColorStop(0.82, 'rgba(130,82,32,0.34)');
+    g.addColorStop(1, 'rgba(130,82,32,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let gx = 0; gx <= 4; gx++) {
+    ctx.fillStyle = 'rgba(70,56,40,0.55)';
+    ctx.fillRect(gx * tw - 5, 0, 10, size);
+    ctx.fillStyle = '#cbbd9f';
+    ctx.fillRect(gx * tw - 3, 0, 6, size);
+  }
+  for (let gy = 0; gy <= 8; gy++) {
+    ctx.fillStyle = 'rgba(70,56,40,0.55)';
+    ctx.fillRect(0, gy * th - 5, size, 10);
+    ctx.fillStyle = '#cbbd9f';
+    ctx.fillRect(0, gy * th - 3, size, 6);
+  }
+  return finalizeTexture(c, 1, 1, true);
+}
+
+/** Honey-oak laminate for the waiting-room doors. */
+export function createOakTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = '#b9793c';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 190; i++) {
+    const x = hash2(i, 1.1) * size;
+    ctx.strokeStyle = i % 3 ? `rgba(92,48,14,${0.06 + hash2(i, 4.2) * 0.16})` : 'rgba(255,206,140,0.13)';
+    ctx.lineWidth = 0.6 + hash2(2.4, i) * 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + (hash2(i, 7) - 0.5) * 16, size * 0.33, x + (hash2(i, 8) - 0.5) * 16, size * 0.66, x, size);
+    ctx.stroke();
+  }
+  return finalizeTexture(c, 1, 1, true);
+}
+
+export type DoorViewKind = 'corridor' | 'stairs' | 'bay' | 'xray';
+
+/** What you see through a door's wired-glass windows. The left half goes on the left leaf, the right half on the right. */
+export function createDoorViewTexture(kind: DoorViewKind): THREE.CanvasTexture {
+  const w = 512;
+  const h = 320;
+  const [c, ctx] = makeCanvas(w, h);
+  const pal = {
+    corridor: { far: '#e9c98c', wall: '#8a7a58', side: '#4d5f58', ceil: '#6f6650', floor: '#58645e', lamp: '#fff0c4' },
+    stairs: { far: '#d99a5a', wall: '#7d5d43', side: '#4e4038', ceil: '#57463a', floor: '#59493c', lamp: '#ffd79a' },
+    bay: { far: '#31425f', wall: '#27344a', side: '#1a2436', ceil: '#141c2b', floor: '#2c3547', lamp: '#ff8f6a' },
+    xray: { far: '#79c4dc', wall: '#3f7288', side: '#2a4c5f', ceil: '#2c4a59', floor: '#35596a', lamp: '#d2f6ff' },
+  }[kind];
+  // One-point perspective: far wall in the middle, four planes running to it
+  const [fx0, fy0, fx1, fy1] = [186, 96, 326, 214];
+  const quad = (fill: string | CanvasGradient, pts: number[]): void => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.closePath();
+    ctx.fill();
+  };
+  const ramp = (x0: number, y0: number, x1: number, y1: number, a: string, b: string): CanvasGradient => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, a);
+    g.addColorStop(1, b);
+    return g;
+  };
+  quad(ramp(0, 0, 0, fy0, pal.ceil, pal.wall), [0, 0, w, 0, fx1, fy0, fx0, fy0]);
+  quad(ramp(0, h, 0, fy1, pal.floor, pal.far), [0, h, w, h, fx1, fy1, fx0, fy1]);
+  quad(ramp(0, 0, fx0, 0, pal.side, pal.wall), [0, 0, fx0, fy0, fx0, fy1, 0, h]);
+  quad(ramp(w, 0, fx1, 0, pal.side, pal.wall), [w, 0, fx1, fy0, fx1, fy1, w, h]);
+  quad(pal.far, [fx0, fy0, fx1, fy0, fx1, fy1, fx0, fy1]);
+
+  // Side doorways and ceiling lamps receding toward the far wall
+  const at = (t: number): { l: number; r: number; top: number; bot: number } => ({
+    l: fx0 * t, r: w - (w - fx1) * t, top: fy0 * t, bot: h - (h - fy1) * t,
+  });
+  for (const [a, b] of [[0.2, 0.46], [0.62, 0.78]]) {
+    const p = at(a);
+    const q = at(b);
+    const drop = (e: { top: number; bot: number }): number => e.top + (e.bot - e.top) * 0.24;
+    quad('rgba(12,16,20,0.62)', [p.l, drop(p), q.l, drop(q), q.l, q.bot, p.l, p.bot]);
+    quad('rgba(12,16,20,0.62)', [p.r, drop(p), q.r, drop(q), q.r, q.bot, p.r, p.bot]);
+  }
+  if (kind === 'stairs') {
+    for (let s = 0; s < 7; s++) {
+      const y = h - 18 - s * 23;
+      const inset = 74 + s * 17;
+      quad(s % 2 ? '#a77b4f' : '#8d6641', [inset, y, w - inset, y, w - inset - 8, y - 14, inset + 8, y - 14]);
+      quad('rgba(24,14,8,0.6)', [inset, y, w - inset, y, w - inset, y + 9, inset, y + 9]);
+    }
+  } else {
+    for (const [a, b] of [[0.18, 0.4], [0.56, 0.7], [0.82, 0.9]]) {
+      const [ya, yb] = [fy0 * a, fy0 * b];
+      const [ha, hb] = [58 * (1 - a * 0.72), 58 * (1 - b * 0.72)];
+      quad(pal.lamp, [w / 2 - ha, ya, w / 2 + ha, ya, w / 2 + hb, yb, w / 2 - hb, yb]);
+    }
+    const shine = ctx.createRadialGradient(w / 2, h - 34, 6, w / 2, h - 34, 150);
+    shine.addColorStop(0, 'rgba(255,240,205,0.4)');
+    shine.addColorStop(1, 'rgba(255,240,205,0)');
+    ctx.fillStyle = shine;
+    ctx.fillRect(0, fy1, w, h - fy1);
+  }
+  if (kind === 'bay') {
+    for (const [x, col] of [[150, '255,64,64'], [356, '80,150,255']] as const) {
+      const g = ctx.createRadialGradient(x, 150, 4, x, 150, 96);
+      g.addColorStop(0, `rgba(${col},0.95)`);
+      g.addColorStop(0.2, `rgba(${col},0.45)`);
+      g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+  if (kind === 'corridor') {
+    // An abandoned gurney, off-centre
+    quad('#d8dcd2', [292, 236, 392, 246, 388, 262, 288, 250]);
+    ctx.fillStyle = '#39454a';
+    for (const x of [298, 336, 378]) ctx.fillRect(x, 256, 4, 32);
+  }
+
+  // Grimy wired glass: diamond mesh, smears, edge dirt, one soft diagonal glint per leaf
+  ctx.strokeStyle = 'rgba(20,24,26,0.34)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = -h; x < w + h; x += 21) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + h, h);
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x - h, h);
+  }
+  ctx.stroke();
+  for (const x0 of [0, w / 2]) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, 0, w / 2, h);
+    ctx.clip();
+    quad('rgba(255,255,255,0.13)', [x0 + 40, 0, x0 + 92, 0, x0 - 18, h, x0 - 70, h]);
+    quad('rgba(255,255,255,0.08)', [x0 + 108, 0, x0 + 126, 0, x0 + 16, h, x0 - 2, h]);
+    const dirt = ctx.createRadialGradient(x0 + w / 4, h / 2, 90, x0 + w / 4, h / 2, 215);
+    dirt.addColorStop(0, 'rgba(18,14,8,0)');
+    dirt.addColorStop(1, 'rgba(18,14,8,0.72)');
+    ctx.fillStyle = dirt;
+    ctx.fillRect(x0, 0, w / 2, h);
+    ctx.restore();
+  }
+  return finalizeTexture(c, 1, 1, true);
+}
+
+/** Rainy street at dusk, seen through the gaps in a boarded window. */
+export function createNightStreetTexture(): THREE.CanvasTexture {
+  const w = 384;
+  const h = 512;
+  const [c, ctx] = makeCanvas(w, h);
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.7);
+  sky.addColorStop(0, '#232c56');
+  sky.addColorStop(0.5, '#6a4a78');
+  sky.addColorStop(0.85, '#d9785a');
+  sky.addColorStop(1, '#f2a65c');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  let x = -10;
+  for (let i = 0; x < w; i++) {
+    const bw = 44 + hash2(i, 3.7) * 52;
+    const top = h * (0.22 + hash2(5.1, i) * 0.26);
+    ctx.fillStyle = i % 2 ? '#1d1c34' : '#28233f';
+    ctx.fillRect(x, top, bw, h * 0.7 - top);
+    for (let wy = top + 12; wy < h * 0.64; wy += 20) {
+      for (let wx = x + 8; wx < x + bw - 10; wx += 15) {
+        if (hash2(wx, wy) < 0.4) continue;
+        ctx.fillStyle = hash2(wy, wx) > 0.4 ? '#ffc873' : '#7f8fb8';
+        ctx.fillRect(wx, wy, 7, 10);
+      }
+    }
+    x += bw + 3;
+  }
+  const road = ctx.createLinearGradient(0, h * 0.7, 0, h);
+  road.addColorStop(0, '#8a5b57');
+  road.addColorStop(0.3, '#4a3f5c');
+  road.addColorStop(1, '#262642');
+  ctx.fillStyle = road;
+  ctx.fillRect(0, h * 0.7, w, h * 0.3);
+  // Street lamp, its halo and its long wet reflection
+  ctx.fillStyle = '#14131f';
+  ctx.fillRect(268, h * 0.26, 6, h * 0.48);
+  ctx.fillRect(228, h * 0.26, 46, 5);
+  const halo = ctx.createRadialGradient(232, h * 0.28, 4, 232, h * 0.28, 120);
+  halo.addColorStop(0, 'rgba(255,238,190,1)');
+  halo.addColorStop(0.12, 'rgba(255,205,120,0.75)');
+  halo.addColorStop(1, 'rgba(255,170,80,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, w, h);
+  const wet = ctx.createLinearGradient(0, h * 0.72, 0, h);
+  wet.addColorStop(0, 'rgba(255,196,110,0.75)');
+  wet.addColorStop(1, 'rgba(255,196,110,0)');
+  ctx.fillStyle = wet;
+  ctx.fillRect(214, h * 0.72, 36, h * 0.28);
+  ctx.strokeStyle = 'rgba(220,228,255,0.2)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i < 90; i++) {
+    const rx = hash2(i, 1.7) * w;
+    const ry = hash2(8.3, i) * h;
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx - 4, ry + 24);
+  }
+  ctx.stroke();
+  return finalizeTexture(c, 1, 1, true);
+}

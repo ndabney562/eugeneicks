@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createLightShaftTexture } from './textures';
+import { pickupProp } from './powerupProps';
 
 export type PowerUpKind = 'maxRefill' | 'instaKill' | 'doubleCopays' | 'nuke' | 'fullPurge' | 'carpenter';
 
@@ -79,11 +80,31 @@ export interface ActiveDrop {
   group: THREE.Group;
   iconMesh: THREE.Object3D;
   ringMesh: THREE.Mesh;
+  /** Marks the drop from afar; gone by the time it could cover the view. */
+  beamMat: THREE.MeshBasicMaterial;
+  labelMat: THREE.SpriteMaterial;
   age: number;
   maxAge: number;
 }
 
+const HOVER = 0.6;
+
+function shadeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+  g.addColorStop(0, 'rgba(0,0,0,0.6)');
+  g.addColorStop(0.45, 'rgba(0,0,0,0.28)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
 export class PowerUpManager {
+  private readonly shadeGeo = new THREE.PlaneGeometry(0.62, 0.62).rotateX(-Math.PI / 2);
+  private readonly shadeMat = new THREE.MeshBasicMaterial({ map: shadeTexture(), transparent: true, depthWrite: false });
   private readonly scene: THREE.Scene;
   public readonly drops: ActiveDrop[] = [];
   private nextId = 1;
@@ -104,14 +125,9 @@ export class PowerUpManager {
     canvas.height = 72;
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.86)';
-    ctx.strokeStyle = meta.hex;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(12, 10, 232, 52, 16);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#f8fafc';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#f1efe8';
     ctx.font = 'bold 30px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -145,11 +161,11 @@ export class PowerUpManager {
     group.position.set(pos.x, pos.y, pos.z);
 
     // Glowing floor aura ring
-    const ringGeo = new THREE.RingGeometry(0.42, 0.62, 24);
+    const ringGeo = new THREE.RingGeometry(0.3, 0.312, 48);
     const ringMat = new THREE.MeshBasicMaterial({
       color: meta.color,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.05,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -164,13 +180,13 @@ export class PowerUpManager {
       color: meta.color,
       map: this.lightShaftTex,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 3.2, 12, 1, true), beamMat);
-    beam.position.y = 1.6;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.2, 2.2, 20, 1, true), beamMat);
+    beam.position.y = 1.1;
     group.add(beam);
 
     // Floating holographic label sprite
@@ -180,64 +196,18 @@ export class PowerUpManager {
       depthWrite: false,
     });
     const labelSprite = new THREE.Sprite(labelMat);
-    labelSprite.position.set(0, 1.72, 0);
-    labelSprite.scale.set(0.95, 0.27, 1);
+    labelSprite.position.set(0, HOVER + 0.36, 0);
+    labelSprite.scale.set(0.46, 0.13, 1);
     group.add(labelSprite);
 
-    // Distinct spinning 3D icon per power-up
-    const iconMat = new THREE.MeshStandardMaterial({
-      color: meta.color,
-      emissive: meta.color,
-      emissiveIntensity: 1.65,
-      roughness: 0.2,
-      metalness: 0.65,
-    });
-
     const iconGroup = new THREE.Group();
-    iconGroup.position.y = 1.05;
+    iconGroup.position.y = HOVER;
+    iconGroup.add(pickupProp(kind));
 
-    if (kind === 'maxRefill') {
-      // Glowing sanitizer jug silhouette
-      const jug = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.44, 10), iconMat);
-      iconGroup.add(jug);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.12, 8), iconMat);
-      cap.position.y = 0.28;
-      iconGroup.add(cap);
-    } else if (kind === 'instaKill') {
-      // Sharp crimson bio-star / skull octahedron + cross blades
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), iconMat);
-      iconGroup.add(core);
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.04, 8, 18), iconMat);
-      halo.rotation.x = Math.PI / 3;
-      iconGroup.add(halo);
-    } else if (kind === 'doubleCopays') {
-      // Thick gold coin medallion
-      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.09, 18), iconMat);
-      coin.rotation.x = Math.PI / 2;
-      iconGroup.add(coin);
-    } else if (kind === 'nuke') {
-      // Glowing radioactive autoclave canister + orbiting ring
-      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 0), iconMat);
-      iconGroup.add(core);
-      const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.035, 8, 20), iconMat);
-      r1.rotation.x = Math.PI / 2;
-      iconGroup.add(r1);
-    } else if (kind === 'carpenter') {
-      // Crossed golden barricade hammer emblem
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.56, 0.08), iconMat);
-      iconGroup.add(handle);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.14), iconMat);
-      head.position.y = 0.22;
-      iconGroup.add(head);
-    } else {
-      // Electric violet lightning prism
-      const prism = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.56, 6), iconMat);
-      iconGroup.add(prism);
-      const prismBot = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.36, 6), iconMat);
-      prismBot.rotation.x = Math.PI;
-      prismBot.position.y = -0.34;
-      iconGroup.add(prismBot);
-    }
+    // Its shadow on the floor, so it sits in the room
+    const shade = new THREE.Mesh(this.shadeGeo, this.shadeMat);
+    shade.position.y = 0.03;
+    group.add(shade);
 
     group.add(iconGroup);
     this.scene.add(group);
@@ -249,6 +219,8 @@ export class PowerUpManager {
       group,
       iconMesh: iconGroup,
       ringMesh,
+      beamMat,
+      labelMat,
       age: 0,
       maxAge: 22,
     };
@@ -269,8 +241,11 @@ export class PowerUpManager {
       d.age += dt;
 
       // Spin & hover bob
-      d.iconMesh.rotation.y = elapsed * 2.4 + d.id;
-      d.iconMesh.position.y = 1.05 + Math.sin(elapsed * 3.6 + d.id) * 0.16;
+      d.iconMesh.rotation.y = elapsed * 1.1 + d.id;
+      d.iconMesh.position.y = HOVER + Math.sin(elapsed * 1.9 + d.id) * 0.035;
+      const away = Math.hypot(playerPos.x - d.position.x, playerPos.z - d.position.z);
+      d.beamMat.opacity = 0.1 * THREE.MathUtils.smoothstep(away, 6, 11);
+      d.labelMat.opacity = 1 - THREE.MathUtils.smoothstep(away, 5, 7);
       const pulse = 1 + Math.sin(elapsed * 5 + d.id) * 0.1;
       d.ringMesh.scale.set(pulse, pulse, 1);
 

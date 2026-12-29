@@ -11,12 +11,15 @@ interface SprayParticle {
   startScale: number;
   endScale: number;
   gravity: number;
+  /** Opacity at birth; fades to 0 over its life. */
+  peakOpacity: number;
 }
 
 interface BeamEffect {
   line: THREE.Mesh;
   life: number;
   maxLife: number;
+  baseOpacity: number;
 }
 
 export interface FloorPuddle {
@@ -253,11 +256,15 @@ export class FpsParticles {
     });
   }
 
-  /** Tactile rebounding wall-impact mist, spark droplets, and persistent chemical impact decal. */
-  public spawnWallImpact(pos: THREE.Vector3, normal: THREE.Vector3, colorHex: number): void {
+  /** Tactile rebounding wall-impact mist, spark droplets, and persistent chemical impact decal. `soft` is a hand sprayer's fine mist. */
+  public spawnWallImpact(pos: THREE.Vector3, normal: THREE.Vector3, colorHex: number, soft = false): void {
     const offset = pos.clone().addScaledVector(normal, 0.04);
-    this.spawnSpray(offset, normal, colorHex, 5, 3.8, 0.85, 0.12);
-    this.spawnSpray(offset, normal, 0xffffff, 1, 0.5, 0.1, 0.18);
+    if (soft) {
+      this.spawnMist(offset, normal, colorHex, 0.5, 2.2);
+    } else {
+      this.spawnSpray(offset, normal, colorHex, 5, 3.8, 0.85, 0.12);
+      this.spawnSpray(offset, normal, 0xffffff, 1, 0.5, 0.1, 0.18);
+    }
 
     // Persistent fading wall chemical/scorch impact decal oriented flush to the wall normal
     if (this.wallDecals.length >= this.maxWallDecals) {
@@ -265,12 +272,12 @@ export class FpsParticles {
       this.scene.remove(oldest.mesh);
       (oldest.mesh.material as THREE.Material).dispose();
     }
-    const baseOpacity = 0.52;
+    const baseOpacity = soft ? 0.3 : 0.52;
     const mat = new THREE.MeshStandardMaterial({
       map: this.splatterTex,
       color: colorHex,
       emissive: colorHex,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: soft ? 0.08 : 0.35,
       roughness: 0.3,
       metalness: 0.05,
       transparent: true,
@@ -284,7 +291,7 @@ export class FpsParticles {
     decal.position.copy(pos).addScaledVector(nNorm, 0.016);
     decal.lookAt(decal.position.clone().add(nNorm));
     decal.rotateZ(Math.random() * Math.PI * 2);
-    const sc = 0.22 + Math.random() * 0.12;
+    const sc = (0.22 + Math.random() * 0.12) * (soft ? 0.6 : 1);
     decal.scale.set(sc, sc, 1);
     this.scene.add(decal);
 
@@ -373,6 +380,89 @@ export class FpsParticles {
         startScale: size,
         endScale: size * 2.6,
         gravity: 3.5,
+        peakOpacity: 0.8,
+      });
+    }
+  }
+
+  /** Takes the oldest particle out once the pool is full. */
+  private makeRoom(): void {
+    if (this.particles.length < this.maxParticles) return;
+    const oldest = this.particles.shift()!;
+    this.scene.remove(oldest.mesh);
+    (oldest.mesh.material as THREE.SpriteMaterial).dispose();
+  }
+
+  /**
+   * A hand trigger sprayer's aerosol: a narrow translucent cone of haze plus many tiny droplets that
+   * scatter and fall. Normal blending and low opacity, so it reads as mist instead of white light orbs and
+   * never blinds the crosshair. `strength` scales the count; `reach` is how far (m) the cone carries.
+   */
+  public spawnMist(origin: THREE.Vector3, dir: THREE.Vector3, colorHex: number, strength = 1, reach = 3.2): void {
+    const tint = new THREE.Color(colorHex).lerp(new THREE.Color(0xf4fbff), 0.55);
+    const droplets = Math.max(3, Math.round(11 * strength));
+    const along = dir.clone().normalize();
+    for (let i = 0; i < droplets; i++) {
+      this.makeRoom();
+      const mat = new THREE.SpriteMaterial({
+        map: this.spriteTex,
+        color: tint,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(origin);
+      const size = 0.006 + Math.random() * Math.random() * 0.014;
+      sprite.scale.setScalar(size);
+      this.scene.add(sprite);
+      // A tight cone: most droplets stay near the axis, a few stray wide
+      const spread = 0.05 + Math.random() * Math.random() * 0.16;
+      const v = along.clone();
+      v.x += (Math.random() - 0.5) * spread;
+      v.y += (Math.random() - 0.5) * spread;
+      v.z += (Math.random() - 0.5) * spread;
+      v.normalize().multiplyScalar(reach * (2.0 + Math.random() * 1.6));
+      this.particles.push({
+        mesh: sprite,
+        vel: v,
+        life: 0,
+        maxLife: 0.24 + Math.random() * 0.22,
+        startScale: size,
+        endScale: size * 1.8,
+        gravity: 5.5,
+        peakOpacity: 0.55 + Math.random() * 0.2,
+      });
+    }
+    // The haze itself: every puff leaves the nozzle as a pinpoint and widens with the distance it has covered. The
+    // slow ones stay near the mouth while the quick ones run ahead, so the cone is unbroken from the tip outward
+    const puffs = Math.max(2, Math.round(7 * strength));
+    for (let i = 0; i < puffs; i++) {
+      this.makeRoom();
+      const mat = new THREE.SpriteMaterial({
+        map: this.spriteTex,
+        color: tint,
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(origin);
+      const far = i / Math.max(1, puffs - 1);
+      const size = 0.012;
+      sprite.scale.setScalar(size);
+      this.scene.add(sprite);
+      const speed = reach * (0.12 + far * 1.5);
+      const maxLife = 0.2 + far * 0.18;
+      this.particles.push({
+        mesh: sprite,
+        vel: along.clone().multiplyScalar(speed),
+        life: 0,
+        maxLife,
+        startScale: size,
+        endScale: size + speed * maxLife * 0.34,
+        gravity: 0.35,
+        peakOpacity: 0.2 - far * 0.1,
       });
     }
   }
@@ -414,12 +504,13 @@ export class FpsParticles {
         startScale: sz,
         endScale: sz * 0.2,
         gravity: 9.2,
+        peakOpacity: 0.8,
       });
     }
   }
 
   /** Glowing volumetric beam (UV Wand, Defib chain arc, or laser telegraph). */
-  public spawnBeam(from: THREE.Vector3, to: THREE.Vector3, colorHex: number, radius = 0.03, duration = 0.12): void {
+  public spawnBeam(from: THREE.Vector3, to: THREE.Vector3, colorHex: number, radius = 0.03, duration = 0.12, opacity = 0.95): void {
     const delta = new THREE.Vector3().subVectors(to, from);
     const len = delta.length();
     if (len < 0.05) return;
@@ -428,7 +519,7 @@ export class FpsParticles {
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
-      opacity: 0.95,
+      opacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -437,7 +528,7 @@ export class FpsParticles {
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
     this.scene.add(mesh);
 
-    this.beams.push({ line: mesh, life: 0, maxLife: duration });
+    this.beams.push({ line: mesh, life: 0, maxLife: duration, baseOpacity: opacity });
   }
 
   /** Dynamic pooled point-light flash for explosions, Sinus Purge, and Ionizer arcs. */
@@ -548,7 +639,7 @@ export class FpsParticles {
       }
       const sc = THREE.MathUtils.lerp(p.startScale, p.endScale, t);
       p.mesh.scale.setScalar(sc);
-      (p.mesh.material as THREE.SpriteMaterial).opacity = (1 - t) * 0.8;
+      (p.mesh.material as THREE.SpriteMaterial).opacity = (1 - t) * p.peakOpacity;
     }
 
     // Update beams
@@ -562,7 +653,7 @@ export class FpsParticles {
         this.beams.splice(i, 1);
         continue;
       }
-      (b.line.material as THREE.MeshBasicMaterial).opacity = 1 - b.life / b.maxLife;
+      (b.line.material as THREE.MeshBasicMaterial).opacity = (1 - b.life / b.maxLife) * b.baseOpacity;
     }
 
     // Update shockwave rings
