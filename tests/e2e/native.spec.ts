@@ -18,6 +18,7 @@ const back = (page: import('@playwright/test').Page, scene: string) =>
   }, scene);
 
 test('the app opens the 3D clinic, takes its settings, and switches to 2D Classic and back', async ({ page }) => {
+  test.setTimeout(720_000); // loads the 3D clinic twice; GitHub's runners draw it in software
   await page.addInitScript(() => {
     window.__native = [];
     delete (window as any).__FORCE_2D__;
