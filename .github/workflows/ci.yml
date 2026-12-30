@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Pushes and pull requests: the checks and three shares of the quick browser tests run side by side. The build takes
+  # Pushes and pull requests: the checks and four shares of the quick browser tests run side by side. The build takes
   # about 10 s, so each job makes its own instead of waiting for another job's.
   checks:
     if: github.event_name != 'workflow_dispatch' || !inputs.full
@@ -37,14 +37,14 @@ jobs:
       - run: npm run test:bundle
 
   quick-smoke:
-    name: quick smoke ${{ matrix.shard }} of 3
+    name: quick smoke ${{ matrix.shard }} of 4
     if: github.event_name != 'workflow_dispatch' || !inputs.full
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,7 +59,7 @@ jobs:
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium
       - name: Fast mobile smoke checks
-        run: npm run smoke:quick -- --shard=${{ matrix.shard }}/3
+        run: npm run smoke:quick -- --fully-parallel --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
