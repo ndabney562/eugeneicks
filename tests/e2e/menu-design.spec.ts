@@ -57,7 +57,7 @@ test('an immediate Continue tap after Save & Quit restores the existing shift', 
   await tapObject(page, 'Hud', 'saveQuitItem');
   await active(page, 'Title');
   // Do not reload or wait for a later animation frame: cover the transition race.
-  await tapObject(page, 'Title', 'continueButton');
+  await tapObject(page, 'Title', 'continueButton', { drawn: false });
   await active(page, 'Hud');
   expect(await page.evaluate(() => window.game.scene.getScene('Game').score)).toBe(1234);
   expect(await page.evaluate(() => localStorage.getItem('eugeneicks.shift.v1'))).toBeNull();

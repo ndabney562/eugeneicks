@@ -5,6 +5,8 @@
  * Screenshots land in the repo root as smoke-*.png (git-ignored).
  *
  *   npm run build && npm run smoke
+ *
+ * SMOKE_PART=1, 2 or 3 runs one third, so CI can run them side by side; without it, everything runs.
  */
 import { chromium, expect } from '@playwright/test';
 import { chromiumExecutable } from './browser.mjs';
@@ -14,6 +16,13 @@ import { serveWeb } from './serve-web.mjs';
 const port = Number(process.env.SMOKE_PORT ?? 4173);
 const server = await serveWeb({ port });
 const url = `http://localhost:${port}/eugeneicks/`;
+
+const PART = process.env.SMOKE_PART ?? '';
+if (!['', '1', '2', '3'].includes(PART)) {
+  server.httpServer.close();
+  throw new Error(`SMOKE_PART must be 1, 2 or 3, not "${PART}"`);
+}
+const runsPart = (n) => PART === '' || PART === String(n);
 
 const browser = await chromium.launch({
   executablePath: chromiumExecutable(),
@@ -90,6 +99,7 @@ const check = (ok, msg) => {
 };
 
 try {
+  if (runsPart(1)) { // one long shift, then the debug switches
   await page.goto(url);
   await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
   await page.screenshot({ path: 'smoke-title.png' });
@@ -1648,6 +1658,7 @@ try {
   check(/p95/.test(dbgState.overlay) && /germs \d+/.test(dbgState.overlay), `debug overlay shows frame times and counts (${dbgState.overlay.split('\n')[0]})`);
   check(dbgErrors.length === 0, `no errors in debug mode${dbgErrors.length ? ': ' + dbgErrors.join(' | ') : ''}`);
   await context.close();
+  } // part 1
 
   // TODAY'S SHIFT, MODIFIERS, DIFFICULTY (M17)
   const fresh17 = async (query = '', init) => {
@@ -1677,6 +1688,7 @@ try {
     if (at) await p.touchscreen.tap(at.x, at.y);
     return !!at;
   };
+  if (runsPart(2)) { // daily shift, modifiers, portrait, offline, hiring, the Pals
   {
     const { c, p, errs } = await fresh17();
     const days = await p.evaluate(() => {
@@ -2032,7 +2044,9 @@ try {
     check(kenErrors.length === 0, `no errors playing Theo${kenErrors.length ? ': ' + kenErrors.join(' | ') : ''}`);
     await kc.close();
   }
+  } // part 2
 
+  if (runsPart(3)) { // scribes, front desk, saving, the Miracle Cure, the iPhone app
   // THE SCRIBES (M18): hired on the Residency Board, then their pill drops; ?scribe= brings one for the whole shift.
   // Each one follows Eugene, disinfects a germ and shames a violating patient into cleaning up (with the reward).
   const scribeWorks = async (pg, id) => {
@@ -2525,6 +2539,7 @@ try {
     check(nativeErrors.length === 0, `native: no errors${nativeErrors.length ? ': ' + nativeErrors.join(' | ') : ''}`);
     await nc.close();
   }
+  } // part 3
 } catch (e) {
   check(false, String(e) + (errors.length ? " | errors: " + errors.join(" | ") : ""));
 } finally {
