@@ -5,10 +5,8 @@ import { resolve, extname, sep } from 'node:path';
 /** A real transport outage: lets service-worker fetch fail without WebKit's offline-emulation navigation error. */
 export async function offlineServer() {
   const root = resolve('dist');
-  let online = true;
   const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg' };
   const server = createServer(async (request, response) => {
-    if (!online) { request.socket.destroy(); return; }
     const path = new URL(request.url!, 'http://localhost').pathname;
     if (!path.startsWith('/eugeneicks/')) { response.writeHead(404).end(); return; }
     const file = resolve(root, path.slice('/eugeneicks/'.length) || 'index.html');
@@ -24,7 +22,9 @@ export async function offlineServer() {
   if (!address || typeof address === 'string') throw new Error('Expected a local TCP address');
   return {
     url: `http://127.0.0.1:${address.port}/eugeneicks/`,
-    disconnect: () => { online = false; if (process.env.OUTAGE === 'refused') { server.close(); server.closeAllConnections(); } },
+    // Refuse connections; don't accept them and hang up. A hang-up can crash WebKit's network process on Linux
+    // (a segfault in libsoup/GObject), and every file then fails to load, cached or not.
+    disconnect: () => { server.close(); server.closeAllConnections(); },
     close: () => new Promise<void>((done, reject) => {
       if (!server.listening) { done(); return; }
       server.close((error) => error ? reject(error) : done());
