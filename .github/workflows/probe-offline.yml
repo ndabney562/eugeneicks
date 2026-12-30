@@ -1,0 +1,35 @@
+name: Probe offline tests
+on:
+  push:
+    branches: [ci/probe-offline-linux]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: ${{ matrix.outage }} ${{ matrix.copy }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        outage: [dropped, refused]
+        copy: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" bash scripts/ci-apt.sh
+      - run: npx playwright install --with-deps webkit
+      - name: Repeat the offline tests
+        env: { OUTAGE: '${{ matrix.outage }}', DEBUG: 'pw:browser' }
+        run: |
+          code=0
+          npx playwright test --project=webkit tests/e2e/pwa.spec.ts -g "controlled PWA|worker upgrade" --repeat-each=20 --timeout=20000 > tests.log 2> browser.log || code=$?
+          grep -E '✘|✓|passed|failed' tests.log || true
+          echo "--- browser log"
+          grep -hiE 'crash|segv|signal|terminat|abort|assert|critical' browser.log tests.log | cut -c1-300 | sort | uniq -c | sort -rn | head -20 || true
+          echo "--- kernel log"
+          sudo dmesg | grep -iE 'segfault|trap|webkit' | tail -20 || true
+          exit $code

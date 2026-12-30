@@ -24,8 +24,9 @@ export async function offlineServer() {
   if (!address || typeof address === 'string') throw new Error('Expected a local TCP address');
   return {
     url: `http://127.0.0.1:${address.port}/eugeneicks/`,
-    disconnect: () => { online = false; },
+    disconnect: () => { online = false; if (process.env.OUTAGE === 'refused') { server.close(); server.closeAllConnections(); } },
     close: () => new Promise<void>((done, reject) => {
+      if (!server.listening) { done(); return; }
       server.close((error) => error ? reject(error) : done());
       server.closeAllConnections();
     }),
