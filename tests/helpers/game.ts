@@ -54,6 +54,8 @@ export async function start(page: Page, query?: string) {
 }
 /** Taps a game object of a scene by property name (a dotted path reaches into components, e.g. `topHeader.settingsButton`). */
 export async function tapObject(page: Page, scene: string, property: string) {
+  // Phaser picks what was tapped from the last frame it drew: a tap on a menu that isn't drawn yet is lost.
+  await page.evaluate(() => new Promise<void>((drawn) => window.game.events.once('postrender', () => drawn())));
   const point = await page.evaluate(([key, field]) => {
     const object = field.split('.').reduce((o: any, k: string) => o[k], window.game.scene.getScene(key));
     const box = window.game.canvas.getBoundingClientRect();
