@@ -520,7 +520,7 @@ export class FpsHud {
       </div>
 
       <!-- SLIDE-IN SETTINGS DRAWER -->
-      <div class="settings-backdrop" hidden>
+      <div class="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" hidden>
         <div class="pause-panel">
           <div class="pause-header">SETTINGS</div>
           <button class="p-row p-primary" id="set-close-btn">DONE</button>
@@ -905,12 +905,32 @@ export class FpsHud {
 
     // Settings drawer
     const titleSettingsBtn = this.root.querySelector('#title-settings-btn') as HTMLButtonElement;
+    const setCloseBtn = this.root.querySelector('#set-close-btn') as HTMLButtonElement;
     titleSettingsBtn.addEventListener('click', () => {
       this.settingsDrawer.hidden = false;
+      setCloseBtn.focus();
     });
-    this.root.querySelector('#set-close-btn')!.addEventListener('click', () => {
+    setCloseBtn.addEventListener('click', () => {
       this.settingsDrawer.hidden = true;
       titleSettingsBtn.focus();
+    });
+    this.settingsDrawer.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || this.settingsDrawer.hidden) return;
+      const focusables = Array.from(
+        this.settingsDrawer.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     });
 
     const toggleMute = () => {
