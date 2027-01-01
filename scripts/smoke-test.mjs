@@ -1463,9 +1463,11 @@ try {
     const b = scene.boss;
     scene.player.hp = 100;
     scene.damageGerm(b.germ, 99999, 0, 0, 'squirtBottle');
-    // Pretend six seconds went by
-    b.twins[0].downAt = scene.time.now - 5990;
-    return { active: b.germ.active, down: b.isDown(b.germ), aim: b.priorityTarget === b.partner };
+    const isDownNow = b.isDown(b.germ);
+    const aim = b.priorityTarget === b.partner;
+    // Pretend six seconds went by while keeping downAt > 0 (isDown checks downAt > 0; fresh Part 3 can be < 6 s in).
+    b.twins[0].downAt = Math.max(1, scene.time.now - 5990);
+    return { active: b.germ.active, down: isDownNow, aim };
   });
   check(down.active && down.down && down.aim, `a twin knocked out goes down, not out (${JSON.stringify(down)})`);
   const revived = await page.waitForFunction(() => {
