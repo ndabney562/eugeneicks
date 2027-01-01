@@ -77,15 +77,17 @@ const startShift = async (pg) => {
   await pg.touchscreen.tap(at.x, at.y);
 };
 
-/** Opens a fresh landscape mobile context and starts a shift (deviceScaleFactor: 1 matches Playwright & parts 4-5). */
-const openShiftPage = async ({ titleScreenshot = false } = {}) => {
+/** Opens a fresh landscape mobile context and starts a shift (Part 1 keeps DPR 3 for Retina touch coverage). */
+let currentErrors = [];
+const openShiftPage = async ({ titleScreenshot = false, deviceScaleFactor = 1 } = {}) => {
   const context = await browser.newContext({
-    viewport: { width: 852, height: 393 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
+    viewport: { width: 852, height: 393 }, deviceScaleFactor, isMobile: true, hasTouch: true,
   });
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(120000); // slow machines take a while to load the bundle
   labelWaits(page);
   const errors = [];
+  currentErrors = errors;
   page.on('pageerror', (e) => errors.push(where(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(url);
@@ -132,7 +134,7 @@ const check = (ok, msg) => {
 
 try {
   if (runsPart(1)) { // core shift: controls, refill, music, pause, waves, rooms, crates, streak, hints
-  const { context, page, errors, buttonAt, panelAt, touch, holdAt } = await openShiftPage({ titleScreenshot: true });
+  const { context, page, errors, buttonAt, panelAt, touch, holdAt } = await openShiftPage({ titleScreenshot: true, deviceScaleFactor: 3 });
 
   const pos = () => page.evaluate(() => {
     const p = window.game.scene.getScene('Game').children.list.find((c) => c.texture?.key === 'eugene');
@@ -2567,7 +2569,7 @@ try {
   }
   } // part 3
 } catch (e) {
-  check(false, String(e));
+  check(false, String(e) + (currentErrors.length ? ' | errors: ' + currentErrors.join(' | ') : ''));
 } finally {
   await browser.close();
   server.httpServer.close();

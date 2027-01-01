@@ -60,11 +60,12 @@ jobs:
           - { suite: chromium 2d 2 of 4, id: chromium-2d-2, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=2/4' }
           - { suite: chromium 2d 3 of 4, id: chromium-2d-3, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=3/4' }
           - { suite: chromium 2d 4 of 4, id: chromium-2d-4, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=4/4' }
-          - { suite: chromium 3d fps, id: chromium-3d-fps, engine: chromium, run: 'npm run test:regression -- --project=chromium tests/e2e/fps3d.spec.ts' }
-          - { suite: chromium 3d native, id: chromium-3d-native, engine: chromium, run: 'npm run test:regression -- --project=chromium tests/e2e/native.spec.ts --grep "3D clinic"' }
+          - { suite: chromium 3d fps, id: chromium-3d-fps, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep "3D FPS"' }
+          - { suite: chromium 3d native, id: chromium-3d-native, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep "3D clinic"' }
           - { suite: webkit 2d 1 of 2, id: webkit-2d-1, engine: webkit, run: 'npm run test:regression -- --project=webkit --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=1/2' }
           - { suite: webkit 2d 2 of 2, id: webkit-2d-2, engine: webkit, run: 'npm run test:regression -- --project=webkit --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=2/2' }
-          - { suite: webkit 3d, id: webkit-3d, engine: webkit, run: 'npm run test:regression -- --project=webkit tests/e2e/fps3d.spec.ts tests/e2e/native.spec.ts --grep "3D (FPS|clinic)" --workers=2 --fully-parallel' }
+          - { suite: webkit 3d fps, id: webkit-3d-fps, engine: webkit, run: 'npm run test:regression -- --project=webkit --grep "3D FPS"' }
+          - { suite: webkit 3d native, id: webkit-3d-native, engine: webkit, run: 'npm run test:regression -- --project=webkit --grep "3D clinic"' }
           - { suite: smoke 1 of 5, id: smoke-1, engine: chromium, run: 'SMOKE_PART=1 npm run smoke' }
           - { suite: smoke 2 of 5, id: smoke-2, engine: chromium, run: 'SMOKE_PART=2 npm run smoke' }
           - { suite: smoke 3 of 5, id: smoke-3, engine: chromium, run: 'SMOKE_PART=3 npm run smoke' }

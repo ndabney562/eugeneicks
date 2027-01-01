@@ -54,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { suite: quick smoke 3d, id: 3d, run: 'npm run smoke:quick -- tests/e2e/fps3d.spec.ts' }
+          - { suite: quick smoke 3d, id: 3d, run: 'npm run smoke:quick -- --grep "3D FPS"' }
           - { suite: quick smoke 2d 1 of 2, id: 2d-1, run: 'npm run smoke:quick -- --grep-invert "3D FPS" --workers=2 --fully-parallel --shard=1/2' }
           - { suite: quick smoke 2d 2 of 2, id: 2d-2, run: 'npm run smoke:quick -- --grep-invert "3D FPS" --workers=2 --fully-parallel --shard=2/2' }
     steps:
