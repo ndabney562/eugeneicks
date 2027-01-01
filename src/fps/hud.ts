@@ -529,7 +529,7 @@ export class FpsHud {
       </div>
 
       <!-- SLIDE-IN SETTINGS DRAWER -->
-      <div class="settings-backdrop" hidden>
+      <div class="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" hidden>
         <div class="pause-panel">
           <div class="pause-header">SETTINGS</div>
           <button class="p-row p-primary" id="set-close-btn">DONE</button>
@@ -934,14 +934,16 @@ export class FpsHud {
     // Settings drawer
     const titleSettingsBtn = this.root.querySelector('#title-settings-btn') as HTMLButtonElement;
     const pauseSettingsBtn = this.root.querySelector('#pause-settings-btn') as HTMLButtonElement;
+    const setCloseBtn = this.root.querySelector('#set-close-btn') as HTMLButtonElement;
     let settingsOpener = titleSettingsBtn;
     for (const opener of [titleSettingsBtn, pauseSettingsBtn]) {
       opener.addEventListener('click', () => {
         settingsOpener = opener;
         this.settingsDrawer.hidden = false;
+        setCloseBtn.focus();
       });
     }
-    this.root.querySelector('#set-close-btn')!.addEventListener('click', () => {
+    setCloseBtn.addEventListener('click', () => {
       this.settingsDrawer.hidden = true;
       settingsOpener.focus();
     });
@@ -954,6 +956,28 @@ export class FpsHud {
     this.root.querySelector('#set-sfx-btn')!.addEventListener('click', toggleMute);
     this.root.querySelector('#pause-sfx-btn')!.addEventListener('click', toggleMute);
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && !this.settingsDrawer.hidden) {
+        const focusables = Array.from(
+          this.settingsDrawer.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => !el.closest('[hidden]'));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (!active || !this.settingsDrawer.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.key === 'Escape' && !this.settingsDrawer.hidden) {
         e.preventDefault();
         e.stopImmediatePropagation();
