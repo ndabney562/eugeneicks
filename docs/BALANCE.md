@@ -199,3 +199,9 @@ Each waiting helper rolls independently per shift using a seeded generator (`${s
 | Paper jam | below 50%: every 9 s, 2.6 s, takes ×2 damage | |
 | Ionizer 9000 | 3 droplets × 9, ×1.3 vs everything, pierces 2, 300 range, recharges 30%/s | Replaces the crate tool |
 | Clock out | after one more cleared boss round with the Ionizer | Ends the run as SHIFT COMPLETE; unlocks the scrub cap |
+
+## 3D combat (`src/fps/wave17Combat.ts`)
+
+- Nucleus crit: ×1.5 damage (was ×1.65). ADS spread: ×0.6.
+- Canisters: first hit leaks, a second hit at least 0.35 s later detonates (radial damage, chains to neighbours, cryo
+  slows); they come back each round and block the player, not germs.

@@ -4,9 +4,10 @@
   `docs/COMPETITIVE.md` in order, one PR each. Owner: Noah. Ask him before anything creative, irreversible or
   public-facing. Standing order "always merge": merge green PRs without asking.
 - **Done:** 2026-12-20, PRs #28–#44 merged on `main` (`d673a55`) + **Wave 17 Active Reload** (`gemini/fps-wave17-perfect-pour`):
+  - **2026-12-22 Wave 18 Mystery Med-Crate (`claude/fps-wave18-med-crate`, Claude):** the three $350 crates are now ONE $950 Med-Crate that moves between unlocked rooms (Central Hall, Waiting Room, Exam 5, Breakroom) after 3-5 rolls or 3 rounds, with a beam to a ceiling ring and a rising weapon cycle. New 3D-only Wonder Weapon **UV-C Arc Railgun** (pierces 8, kills arc to 2 neighbours, max 6). Central Hall status monitor (crate room, power, traps, wave threat), bottom-left kill feed, and a 1.5s crimson boss entrance with klaxon and nameplate (respects reduced motion). Rules in `src/fps/wave18Clinic.ts`, meshes in `src/fps/medCrate.ts`, tests `tests/unit/fps-wave18-mystery-box.test.ts`. The railgun stays out of `src/data/equipment.ts` so 2D never sees it.
+  - **2026-12-21 Wave 34 Combat Feel (`claude/fps-wave34-combat`, Claude):** ADS from right-click, Shift (when not moving forward; Shift+forward stays sprint), touch ADS button or gamepad LT, with 0.6x spread, tighter FOV, centred viewmodel and brighter laser; 1.5x nucleus crits with `CRIT n` numbers, metallic crunch and double-chevron hitmarker; two destructible O2/Cryo canisters each in Waiting Room, Central Lab and Ambulance Bay (hit one leaks, hit two detonates; respawn each round). Rules in `src/fps/wave17Combat.ts` (named for the executor's step), meshes in `src/fps/canisters.ts`, tests `tests/unit/fps-wave17-combat.test.ts`.
   - **2026-12-20 Wave 17 (`gemini/fps-wave17-perfect-pour`, Gemini App):** Active Reload ("PERFECT POUR") timing bar (`0.45–0.68` sweet spot) on second `[R]`/touch REFILL press (`src/fps/activeReload.ts`, `src/fps/FpsGame.ts`, `src/fps/hud.ts`, `tests/unit/fps-active-reload.test.ts`): sweet-spot hit finishes refill instantly and grants **FRESH BOTTLE (+25% DMG, 5s)** with HUD badge, medal & FOV punch; mistimed press triggers **SPILLED** (`+0.45s` delay + camera shake). Verified `tsc --noEmit && vite build && verify-web-bundle` + 47/47 unit suites (261 tests).
   - **2026-12-20 Visual Overhaul (teardown fixes):** Fixed all 4 pixel-verified defects from `visual_teardown_2026-12-18.md`: lifted crushed-black drywall/ceiling albedos, `HemisphereLight`/`AmbientLight` fill, IBL, fog, troffer range/decay & `CinemaGradeShader` (`src/fps/textures.ts`, `src/fps/FpsGame.ts`, `src/fps/graphicsPresets.ts`, `src/fps/clinicBuilder.ts`); softened ceiling pinhole normal noise & airborne dust motes to soft radial sprites; moved Waiting Room IV stand to `(14.85, 0, 21.65)` clear of `EUGENELAND` & `HALLWAYS` signs; moved `EUGENEICKS` title hero into upper drop-ceiling space & updated title camera framing (+ portrait `@media (max-width: 640px)` pill wrap) so zero overlap occurs with `BLEACH SOAKER` or viewport edges; redesigned `createChalkWallBuyTexture` (512×320 unclipped ellipse, softer `emissiveIntensity`, raised clear of bumper rail) to eliminate the harsh rectangular glow box; rebuilt `addDoor` with two distinct leaves, central astragal seam, framed vision-lite windows, proud stainless panic crash-bars/latch standoffs, push-plates, kick-plates, hydraulic closers, and crisp `HALLWAYS $250 COPAYS` plaque clear of bezel & hardware — batched by material via `mergeGeometries` (51 → 9 meshes/door).
-  - **PR #28 (Wave 2):** Main Power Switch, UV-C & X-Ray Clinic Traps, Rotating Bosses, 3-Switch Protocol Omega Easter Egg, Bio-Decoys, AI Scribe Drone, Classic 2D mode preserved via `?mode=2d`.
   - **PR #29 (Wave 3):** Quick Melee / Sanitizing Wipe (`V` + touch `WIPE`, +$130 Copays), camera pitch-kick + FOV punch, 3D microbe HP bars, doorway-aware BFS pathfinding, `$650` Upstairs Wing + 18-step 3D stairwell, **Ionizer 9000** Wonder Weapon, signature boss mechanics, adaptive synth score, UTC Daily Shifts, CME Credits, and online Leaderboard modal/submit.
   - **PR #30 (Wave 4):** 3D Graphics & Lighting Overhaul (Sobel tangent-space `normalMap`s, camera-mounted Tactical Flashlight `SpotLight` with 1024×1024 shadows, ACES Filmic exposure, bloom, 3D door jambs, dispensers & IV stands), `$550` **Ambulance Bay** wing, **CME Armory** meta-progression, **Code-Blue Triage** hold-zone objectives, and Weapon Inspect (`I`).
   - **PR #31 (Wave 5):** Exterior starlit night-sky & volumetric streetlights in the Ambulance Bay, pooled dynamic explosion point-light flashes, distinct 3D boss crowns/halos, and Native iOS 3D mode + `fpsGameOver` Game Center bridge (`BridgeMessage.swift`, `GameStore.swift`).
@@ -17,26 +18,16 @@
   - **Wave 14 (`bbf292d`, PR #41):** CoD × GTA 6 AAA Graphics & Rendering Overhaul (`src/fps/graphicsPresets.ts`, `tests/unit/fps-graphics-preset.test.ts`): custom multi-toned procedural clinic neon IBL (`buildClinicEnvironment`), `MeshPhysicalMaterial` wet clearcoat terrazzo & asphalt floors + 8 reflective wet puddle decals (`createWetPuddleTexture`), `512×512` optical Fresnel tactical flashlight gobo (`createFlashlightCookieTexture`) with `2048×2048` soft shadows, single-pass `CinemaGradeShader` with 4-tap HDR-safe CAS sharpening + dynamic radial chromatic aberration + anamorphic lens streaks + Last Stand desaturation, hospital cove baseboards/steel chair-rails/red sprinkler pipes/ceiling beams, GTA 6–style Ambulance Bay night rain + moonlight + distant neon city skyline + ambulance headlights cutting through rain, drifting floor fog wisps, and `MeshPhysicalMaterial` clearcoat nitrile gloves.
   - **Wave 15 (`542a7c1`, PR #42):** AAA Sculpted Type-III Ambulance (sloped hood, slatted chrome grille, bullbar bumper, tilted windshield + A-pillars, side mirrors, alloy wheel hubs + fenders, amber clearance lights, EMS side cross/stripe, rear chevron tail, and alternating live red/blue lightbar flares + `PointLight`), clinic architectural emergency props (double-sided overhead `EXIT` signs, clearcoat crimson fire extinguishers, glowing `AED` cabinets, brushed-steel doorway corner guards), wet iridescent `MeshPhysicalMaterial` microbe membranes (`src/fps/aaaMaterials.ts`, `src/fps/enemies.ts`), and iridescent Pack-a-Punch mastery camos (`src/fps/weapons.ts`, `tests/unit/fps-aaa-materials.test.ts`).
   - **Wave 16 (`feat/fps-wave16-tactical-optics-storm-bio-pods`):** Tactical rail laser sight module + additive color-reactive beam (emerald default, PaP magenta/gold, Cryo/Bio-Shock/Chlorine Ammo Mod colors) (`src/fps/tacticalFx.ts`, `src/fps/weapons.ts`), pooled right-side ejected spent cartridges/mist capsules + persistent fading wall impact decals (`src/fps/particles.ts`, `src/fps/FpsGame.ts`), rotating industrial ceiling ventilation fans (Waiting Room, Central Lab, Central Hall), Central Lab glowing clearcoat Bio-Containment Specimen Pods, and GTA 6–style deterministic Ambulance Bay night storm double-flash lightning (`src/fps/clinicBuilder.ts`, `tests/unit/fps-tactical-fx.test.ts`).
-  - **Earlier (2026-11-04, PR #23 merged, 109ff4d):** the offline PWA sound check (`tests/e2e/pwa.spec.ts`) now waits 30 s on WebKit. CI `build-and-smoke-test` passed on both runs.
-  - 2026-11-03: App Store Connect record created (Noah); Claude uploaded Game Center (34 achievements, 3 leaderboards).
-  - 2026-11-02: the game moved to a fresh public repo, `ndabney562/eugeneicks`, with one starting commit. Noah wanted
-    the game's former name and Eugene's real surname gone everywhere (locally and online). Eugene has no surname in
-    the game now (chart and germs say EUGENE), the clinic is EugeneLand Urgent Care, the bundle ID is
-    `com.ndabney562.eugeneicks`, the iOS project is `ios/Eugeneicks.xcodeproj` with the `EugeneicksKit` package, and the
-    web saves start fresh (no migration, Noah's call). The title poster's bottle labels and name badge were painted
-    plain. Earlier history is in `docs/HANDOFF-ARCHIVE.md`.
-  - Included in the first commit: game controllers and the competitive scorecard, and iPad support (HUD and Locker
-    fit checks at iPad sizes, 13" iPad screenshots).
-  - Leaderboard: new D1 database `eugeneicks-leaderboard-db` (empty, created 2026-11-02); `worker/wrangler.toml`
-    points at it. The worker `eugeneicks-leaderboard` is deployed (https://eugeneicks-leaderboard.eugeneicks.workers.dev);
-    the old repo, worker and database are deleted.
-  - 2026-11-02, PR #3: walking feet. Two tinted shoes step out from under Eugene, the Pals and patients
-    (`src/entities/Walker.ts`, math in `src/core/walk.ts`, tuning in `DISPLAY.walk`). Tatiana floats, so she has none.
-    Every shoe is dark grey (`DISPLAY.walk.shoes`); characters, Pals and patient types take an optional `shoes` colour.
-    Noah approved the look.
-  - 2026-11-02, PR #4: the title's tab pills are 25% bigger, lower and nearer the middle, and the whole pill takes the
-    tap (`DISPLAY.titleTabs`). Noah found them hard to press.
-- **In progress:** 2026-11-03: **EUGENEICKS 1.0 (53) submitted; App Store state WAITING_FOR_REVIEW.** Free, United States only.
+- **In progress:** 2026-12-22: **EUGENEICKS 1.0 (53) is REJECTED** (submission 239aab8e, UNRESOLVED_ISSUES). Not
+  resubmitted; resubmitting or replying to Apple needs Noah's yes.
+  - 2026-11-04: Guideline 2.1, information needed. Noah replied with a screen recording; resubmitted 2026-11-05.
+  - 2026-11-16: **Guideline 4.3(a), Design, Spam** (reviewed on iPad Air 11" M3): binary, metadata and/or concept
+    similar to other developers' apps with only minor differences. Apple asks for distinct content and
+    functionality, and warns of longer reviews and account removal for repeated non-compliant submissions.
+  - What Apple saw: the 2D game. The app still opens `index.html?native`, which boots 2D Classic, and nothing in the
+    app switches to 3D (`src/main.ts`). A new build of `main` as it is would ship 2D again.
+  - Before 3D can be the app's game: it has no Game Center achievements and no LARGE TEXT, and its settings, haptics
+    and iCloud saves need checking on iPhone and iPad against the listing's claims.
   Store page filled through the API (docs/APP-STORE.md "Store page"); Noah did App Privacy, review contact and the
   Submit. Game Center enabled on the version and all 34 achievements + 3 leaderboards attached to the release.
   PR #20 (controller keys, iOS version 1.0) merged on local checks with Noah's OK.
@@ -68,9 +59,21 @@
     (entitlement `com.apple.developer.ubiquity-kvstore-identifier`), sends the cloud copy to the game on `ready` and on
     external change with a `gen` counter, and ignores posts older than the last `gen` it sent. Merge only on the title
     screen, never mid-shift; reload `progress.ts`/`achievements.ts` state after a merge.
-- **Next step (exact):** 0. [Assigned: Claude Code] 2026-11-04: still WAITING_FOR_REVIEW (submitted 2026-11-03 22:10 UTC). Check the review: `ASC_KEY=~/Downloads/AuthKey_8N39839RBM.p8 ASC_ISSUER=<Noah's issuer ID>`
-  then `appStoreVersions` state (scripts in `~/Desktop/AI.Stuff/Apps.Games/Local.Stuff/eugeneicks/app-store-listing/`).
-  If Apple rejects it, read the Resolution Center message (Noah pastes it) and fix.
+- **Next step (exact):** 0. [Assigned: Claude, "Personal — fix the EUGENEICKS App Store rejection — part 2"]
+  2026-12-22 Noah: "Yes, build 3D". Built on `claude/3d-iphone-app`: the app opens the 3D clinic (2D Classic stays
+  one tap away, both ways), with the native bridge, Settings sheet, haptics, cloud saves and 3D achievements;
+  new listing copy (`app-store-listing/listing.json` outside the repo; old copy kept as `listing-2d-rejected.json`)
+  and a 3D screenshot script. **Nothing goes to Apple without Noah's yes** (no upload, no resubmit, no reply).
+  The HUD button fix (top buttons off the room name) is cherry-picked from `claude/waiting-room-polish`; that
+  branch should rebase after PR #67 merges. Passed: web build, 347 unit tests, smoke 207/0, native e2e 6/6,
+  `swift test`, `xcodebuild test`. Reviews: Codex and Gemini unavailable, reviewed blind by Claude (fresh
+  context, diff only). Store pictures retaken into `output/app-store/` (git-ignored). PR #67 merged 2026-12-23 (`112a240`).
+  Nothing uploaded to Apple. Left: retake
+  pictures once the waiting-room polish lands; check iCloud and haptics on a real iPhone; ask Noah to resubmit.
+  Minor review notes, not fixed: RESTART SHIFT from pause may keep the old difficulty/Pal until the run ends or
+  you quit to the title; Game Center bests now come from the 3D clinic only; an armory upgrade bought on the
+  older device can merge back without its CME cost.
+  Apple could still call the 3D game spam: wave survival with wall purchases is a familiar format.
   - 1. [Done 2026-11-04] Noah tried the feet and tabs on the iPhone: "looks good".
   - 1a. [Assigned: Claude Code] iOS CI never gets a runner: every run since 2026-11-03 (macos-26 on main, macos-15 on
     `ci/ios-macos-15`) sat with no runner and was cancelled. GitHub's annotation: "The job was not acquired by Runner
@@ -104,7 +107,7 @@
 - CLAUDE.md, AGENTS.md, PROJECT.md, docs/ROADMAP.md, docs/MY_CONTRIBUTIONS.md, docs/APP-STORE.md.
 
 <!-- hivemind:auto -->
-- **Last test result:** `Local (Noah's Mac): typecheck, build, unit 206/206, smoke 207/0, regression 162 passed, \`swift test\` 29/29, \`xcodebui` → result unknown (2026-11-02T09:32:04-0500)
-- **Last commit hash:** 3a68b10
-- **Model + timestamp:** claude / 2026-12-21T18:00:03-0500
+- **Last test result:** `git add HANDOFF.md docs/CHANGELOG.md ios/Eugeneicks/Services/WebGameHost.swift scripts/app-store-screenshots.mjs src/fps` → Tests  11 passed (11) (2026-12-23T02:52:37-0500)
+- **Last commit hash:** 1669c0a
+- **Model + timestamp:** claude / 2026-12-23T05:04:24-0500
 <!-- /hivemind:auto -->

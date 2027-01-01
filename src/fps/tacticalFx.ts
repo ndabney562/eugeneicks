@@ -26,14 +26,15 @@ const AMMO_MOD_LASER_COLORS: Record<AmmoModId, number> = {
 
 /**
  * Pure tactical laser sight specification by weapon, Pack-a-Punch tier, and Ammo Mod.
- * Pure energy/melee weapons (`defib`) disable the rail laser.
+ * Pure energy/melee weapons (`defib`) disable the rail laser. The stock spray bottle has no rail either:
+ * it only gains a sight once it is Pack-a-Punched or carries an Ammo Mod.
  */
 export function getTacticalLaserSpec(
   weaponId: string,
   papTier: number,
   ammoMod?: AmmoModId,
 ): TacticalLaserSpec {
-  if (weaponId === 'defib') {
+  if (weaponId === 'defib' || (weaponId === 'squirtBottle' && papTier < 1 && !ammoMod)) {
     return {
       enabled: false,
       colorHex: 0x22c55e,
@@ -65,10 +66,16 @@ export function getTacticalLaserSpec(
 
 /**
  * Pure spent cartridge / pressurized capsule ejection spec per weapon.
- * Pure energy/melee tools return `null`.
+ * Pure energy/melee tools return `null`, and so does the hand-pumped plastic spray bottle: it has nothing to eject.
  */
 export function getSpentShellSpec(weaponId: string, papTier: number): SpentShellSpec | null {
-  if (weaponId === 'defib' || weaponId === 'uvWand' || weaponId === 'ionizer9000') {
+  if (
+    weaponId === 'defib' ||
+    weaponId === 'uvWand' ||
+    weaponId === 'ionizer9000' ||
+    weaponId === 'arcRailgun' ||
+    weaponId === 'squirtBottle'
+  ) {
     return null;
   }
 
@@ -115,7 +122,7 @@ export function getSpentShellSpec(weaponId: string, papTier: number): SpentShell
     };
   }
 
-  // Starter sanitizer bottle pressurized mist cartridge
+  // Any other pressurised sprayer: a small mist cartridge
   return {
     colorHex: 0x14b8a6,
     emissiveHex,

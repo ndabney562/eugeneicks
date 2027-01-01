@@ -51,16 +51,22 @@ private struct SettingsForm: View {
                     .accessibilityIdentifier("musicToggle")
             }
             Section {
-                Toggle(isOn: $model.twinStick) { Label("Twin-stick", systemImage: "gamecontroller.fill") }
-                    .accessibilityIdentifier("twinStickToggle")
-                Toggle(isOn: $model.autoAim) { Label("Auto-aim", systemImage: "scope") }
-                    .disabled(model.twinStick)
-                Toggle(isOn: $model.autoRefill) { Label("Auto-refill", systemImage: "drop.fill") }
+                if !model.is3D {
+                    Toggle(isOn: $model.twinStick) { Label("Twin-stick", systemImage: "gamecontroller.fill") }
+                        .accessibilityIdentifier("twinStickToggle")
+                }
+                Toggle(isOn: $model.autoAim) { Label(model.is3D ? "Aim assist" : "Auto-aim", systemImage: "scope") }
+                    .disabled(model.twinStick && !model.is3D)
+                if !model.is3D {
+                    Toggle(isOn: $model.autoRefill) { Label("Auto-refill", systemImage: "drop.fill") }
+                }
                 Toggle(isOn: $model.reducedMotion) { Label("No screen shake", systemImage: "iphone.radiowaves.left.and.right") }
             } header: {
                 Text("Gameplay")
             } footer: {
-                Text("Twin-stick: the right stick aims and sprays, instead of the SPRAY button. Auto-aim (SPRAY button only) sprays at the nearest germ you can see. Auto-refill starts a refill when you spray an empty bottle.")
+                Text(model.is3D
+                    ? "Aim assist nudges your aim toward the germ you're looking near."
+                    : "Twin-stick: the right stick aims and sprays, instead of the SPRAY button. Auto-aim (SPRAY button only) sprays at the nearest germ you can see. Auto-refill starts a refill when you spray an empty bottle.")
             }
             Section {
                 Toggle(isOn: $model.haptics) { Label("Haptics", systemImage: "hand.tap.fill") }

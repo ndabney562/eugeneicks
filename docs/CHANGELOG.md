@@ -2,6 +2,31 @@
 
 ## Unreleased: EUGENEICKS
 
+- **The iPhone and iPad app opens the 3D clinic.** 2D Classic stays one tap away (3D CLINIC on its title brings you
+  back), and the app remembers which you chose. In 3D: Game Center leaderboards (best per difficulty) and
+  achievements, iCloud saves, the app's haptics and Settings sheet. Scores aren't posted to the web leaderboard
+  from the app. Not yet earnable in 3D: the achievements tied to things only 2D has. A difficulty or Pal picked
+  mid-shift applies when that shift ends.
+- **Waiting Room look pass.** Warm lamps against a cooler hallway, with new baked light and tight contact shadows under
+  every prop. A reading corner, a wet-floor sign and trolley tracks fill the bare floor. Fire extinguishers hang on wall
+  brackets, and the tall oxygen cylinder stands against the north wall, out of the doorway (same damage and blast size).
+  Walls, baseboards, floor tiles, the desk's glass and the TV carry finer wear and detail.
+- **Sprayer you can see into.** The held bottle is translucent, with a liquid line and dip tube; the fingers move with the
+  trigger, mist starts at the nozzle, and the wipe is one smooth arc that keeps the sleeve's end out of view.
+- **Roomier phone controls.** Landscape: the tool readout moved to the bottom centre and the thumb buttons into the corner,
+  spaced so none touch (switch tools with SWAP). Portrait: the health bar has its own line, the map is smaller and clear
+  of the room name, and the title looks across the chairs instead of an empty floor.
+- **Realistic Waiting Room.** The held sprayer, glove and coat sleeve are now modelled and baked instead of drawn in
+  code; signs, prints, the TV and door headers are real objects with frames and thickness; the floor, ceiling, room
+  light, door windows and night car park are redone. Pickups in every room are real objects (jug, syringe, banknotes,
+  hammer and so on) instead of glowing shapes. The title, icon and social pictures are the same, saved smaller to make room.
+- **Warmer Waiting Room.** Cream and teal walls, oak doors with a view through their glass, a dusk street behind the
+  boarded windows, orange chairs and a warm tiled ceiling. No new lights.
+- **Better portrait phone view.** The aim point sits higher, so less ceiling and more room shows; kill messages moved to
+  the top left and the tool name shows once. The Settings drawer no longer runs off the right edge.
+- **3D combat feel.** Aim down sights (right-click, Shift while not moving forward, the ADS button or gamepad LT) with
+  tighter spread and view; nucleus hits show CRIT numbers, a crunch and a double-chevron marker; oxygen and cryo tanks
+  in the Waiting Room, Central Lab and Ambulance Bay can be shot until they blow, and return each round.
 - **Controller badge.** The iPhone and iPad app tells iOS it supports game controllers (extended gamepad), so the
   App Store can show it. Noah checked a Bluetooth controller moves Eugene in the app.
 - **PA Jin is now Jaykwellen.** Same provider, same abilities and unlocks; only the name changes (roster, health bar,

@@ -19,8 +19,10 @@ export const test = base.extend<{ cleanRuntime: void }>({
     });
     page.on('pageerror', (error) => errors.push(error.stack ?? error.message));
     page.on('console', (message) => {
-      const offlineProbe = testInfo.annotations.some((a) => a.type === 'offline')
-        && /Failed to load resource:.*(ERR_INTERNET_DISCONNECTED|ERR_EMPTY_RESPONSE|Internet connection appears to be offline|network connection was lost|server unexpectedly dropped|Connection terminated unexpectedly|WebKit encountered an internal error)/i.test(message.text());
+      const offlineProbe = testInfo.annotations.some((a) => a.type === 'offline') && (
+        /^Failed to load resource:/.test(message.text()) && /\/version\.json(\?|$)/.test(message.location().url)
+        || /Failed to load resource:.*(ERR_INTERNET_DISCONNECTED|ERR_EMPTY_RESPONSE|Internet connection appears to be offline|network connection was lost|server unexpectedly dropped|Connection terminated unexpectedly|WebKit encountered an internal error)/i.test(message.text())
+      );
       if (message.type() === 'error' && !offlineProbe) errors.push(message.text());
     });
     page.on('requestfailed', (request) => {
@@ -53,7 +55,10 @@ export async function start(page: Page, query?: string) {
   await active(page, 'Hud');
 }
 /** Taps a game object of a scene by property name (a dotted path reaches into components, e.g. `topHeader.settingsButton`). */
-export async function tapObject(page: Page, scene: string, property: string) {
+export async function tapObject(page: Page, scene: string, property: string, { drawn = true } = {}) {
+  // Phaser picks what was tapped from the last frame it drew: a tap on a menu that isn't drawn yet is lost.
+  // `drawn: false` taps at once, for a test about exactly that.
+  if (drawn) await page.evaluate(() => new Promise<void>((done) => window.game.events.once('postrender', () => done())));
   const point = await page.evaluate(([key, field]) => {
     const object = field.split('.').reduce((o: any, k: string) => o[k], window.game.scene.getScene(key));
     const box = window.game.canvas.getBoundingClientRect();

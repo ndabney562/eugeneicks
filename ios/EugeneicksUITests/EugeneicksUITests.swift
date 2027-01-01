@@ -2,7 +2,7 @@ import XCTest
 
 /// `-ui-testing` runs the app with a stand-in for the web page (buttons that send the messages its title screen
 /// would), so the native pieces can be checked without the web game's timing. `-web-integration` runs the real
-/// bundled game and checks its title screen comes up with every menu, starts a shift and survives a relaunch.
+/// bundled game and checks the 3D clinic's title screen comes up with every menu, starts a shift and survives a relaunch.
 final class EugeneicksUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -93,7 +93,7 @@ final class EugeneicksUITests: XCTestCase {
         let title = app.staticTexts["webTitleDiagnostic"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         let texts = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(title.label.data(using: .utf8))) as? [String])
-        for feature in ["START SHIFT", "TODAY'S SHIFT", "PROVIDERS", "LOCKER", "BOARD", "ATLAS", "LEADERBOARD", "⚙️", "▾"] {
+        for feature in ["START SHIFT", "TODAY'S SHIFT", "2D CLASSIC", "ARMORY", "RANKS", "SETTINGS", "WALK-IN", "TRAUMA CENTER"] {
             XCTAssertTrue(texts.contains { $0.contains(feature) }, "\(feature) missing from the title screen: \(texts)")
         }
 

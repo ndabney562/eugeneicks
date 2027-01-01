@@ -5,6 +5,7 @@ import { WINDOW_TEAR_INTERVAL_SEC } from './balanceConfig';
 import { createContactShadowTexture, createOrganicNormalTexture } from './textures';
 import { getMicrobeMaterialSpec } from './aaaMaterials';
 import type { FpsParticles } from './particles';
+import { CRIT_HEADSHOT_MULT } from './wave17Combat';
 
 export type BreachState = 'approachingWindow' | 'tearingBoard' | 'climbingIn' | 'chasing';
 
@@ -41,6 +42,8 @@ export interface Germ3D {
   staggerTimer: number;
   slowUntil: number;
   slowFactor: number;
+  /** Weapon or hazard behind the latest hit, for the kill feed. */
+  lastHitBy: string;
   burnUntil: number;
   burnDps: number;
   cryoUntil: number;
@@ -143,6 +146,7 @@ export class EnemyManager {
       staggerTimer: 0,
       slowUntil: 0,
       slowFactor: 1,
+      lastHitBy: '',
       burnUntil: 0,
       burnDps: 0,
       cryoUntil: 0,
@@ -169,7 +173,7 @@ export class EnemyManager {
    * - Grounded on animated skittering cilia / flagella tendrils with contact shadows.
    * - Distinct biological silhouettes per species (coccus blob, spiky virion, armored
    *   hex spore pod, droopy sneezer, fused diplococcus, rod bacillus, petri dish, mold).
-   * - Exposed glowing top nucleus dome aligned with the 1.65x crit hitbox.
+   * - Exposed glowing top nucleus dome aligned with the 1.5x crit hitbox.
    */
   private buildMicrobeRig(
     def: GermDef,
@@ -565,6 +569,7 @@ export class EnemyManager {
     isCritZone: boolean,
   ): { dealt: number; killed: boolean; blocked: boolean; crit: boolean } {
     if (!germ.alive) return { dealt: 0, killed: false, blocked: false, crit: false };
+    germ.lastHitBy = weaponTag;
 
     let mult = 1;
     let blocked = false;
@@ -590,7 +595,7 @@ export class EnemyManager {
       blocked = true;
     }
 
-    if (crit) mult *= 1.65; // Crisp nucleus critical hit multiplier!
+    if (crit) mult *= CRIT_HEADSHOT_MULT; // Crisp 1.5x nucleus critical hit multiplier!
     if (nowSec < germ.stunUntil && germ.def.charge) {
       mult *= germ.def.charge.stunnedDamageTaken;
     }

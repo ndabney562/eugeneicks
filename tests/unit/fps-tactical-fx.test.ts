@@ -33,6 +33,21 @@ describe('Wave 16 Tactical FX & Storm Atmosphere', () => {
     expect(defib.beamLength).toBe(0);
   });
 
+  it('keeps the stock spray bottle free of a rail laser until it is upgraded', () => {
+    // A plastic trigger sprayer has no rail: the green beam only appears with Pack-a-Punch or an Ammo Mod
+    expect(getTacticalLaserSpec('squirtBottle', 0).enabled).toBe(false);
+    expect(getTacticalLaserSpec('squirtBottle', 0).beamOpacity).toBe(0);
+    expect(getTacticalLaserSpec('squirtBottle', 1).enabled).toBe(true);
+    expect(getTacticalLaserSpec('squirtBottle', 1).colorHex).toBe(0xf0abfc);
+    expect(getTacticalLaserSpec('squirtBottle', 0, 'cryo').enabled).toBe(true);
+    expect(getTacticalLaserSpec('squirtBottle', 0, 'cryo').colorHex).toBe(0x38bdf8);
+  });
+
+  it('ejects nothing from the hand-pumped spray bottle at any tier', () => {
+    expect(getSpentShellSpec('squirtBottle', 0)).toBeNull();
+    expect(getSpentShellSpec('squirtBottle', 2)).toBeNull();
+  });
+
   it('returns spent cartridge specs for ballistic/pressure weapons and null for energy/melee', () => {
     expect(getSpentShellSpec('defib', 0)).toBeNull();
     expect(getSpentShellSpec('uvWand', 1)).toBeNull();

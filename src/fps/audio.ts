@@ -275,6 +275,22 @@ class FpsAudio {
     osc.start(now);
     osc.stop(now + 0.09);
 
+    if (crit) {
+      // Metallic crunch: two inharmonic square partials over the normal tick.
+      for (const freq of [3130, 4370]) {
+        const ping = ctx.createOscillator();
+        const pGain = ctx.createGain();
+        ping.type = 'square';
+        ping.frequency.setValueAtTime(freq, now);
+        ping.frequency.exponentialRampToValueAtTime(freq * 0.55, now + 0.06);
+        pGain.gain.setValueAtTime(0.07, now);
+        pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        ping.connect(pGain).connect(ctx.destination);
+        ping.start(now);
+        ping.stop(now + 0.08);
+      }
+    }
+
     if (kill) {
       const sub = ctx.createOscillator();
       const sGain = ctx.createGain();
@@ -306,6 +322,43 @@ class FpsAudio {
       pap.connect(pg).connect(ctx.destination);
       pap.start(now);
       pap.stop(now + 0.12);
+    }
+
+    if (weaponId === 'arcRailgun') {
+      // Violet crack, sub thump, then a slow pressurized vent hiss
+      const crack = ctx.createOscillator();
+      const cg = ctx.createGain();
+      crack.type = 'sawtooth';
+      crack.frequency.setValueAtTime(2400, now);
+      crack.frequency.exponentialRampToValueAtTime(90, now + 0.2);
+      cg.gain.setValueAtTime(0.2, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      crack.connect(cg).connect(ctx.destination);
+      crack.start(now);
+      crack.stop(now + 0.23);
+      const thump = ctx.createOscillator();
+      const tg = ctx.createGain();
+      thump.frequency.setValueAtTime(130, now);
+      thump.frequency.exponentialRampToValueAtTime(38, now + 0.24);
+      tg.gain.setValueAtTime(0.32, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      thump.connect(tg).connect(ctx.destination);
+      thump.start(now);
+      thump.stop(now + 0.27);
+      const hiss = ctx.createBufferSource();
+      hiss.buffer = this.noiseBuf;
+      hiss.loop = true;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 4200;
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.001, now + 0.16);
+      hg.gain.linearRampToValueAtTime(0.09, now + 0.24);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+      hiss.connect(hp).connect(hg).connect(ctx.destination);
+      hiss.start(now + 0.16);
+      hiss.stop(now + 0.76);
+      return;
     }
 
     if (weaponId === 'uvWand' || weaponId === 'ionizer9000') {
@@ -390,6 +443,25 @@ class FpsAudio {
     punch.connect(pg).connect(ctx.destination);
     punch.start(now);
     punch.stop(now + 0.05);
+  }
+
+  public playCanisterHiss(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.9), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 3200;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.start(now);
   }
 
   public playReload(): void {
@@ -665,6 +737,27 @@ class FpsAudio {
       osc.start(t);
       osc.stop(t + 0.26);
     });
+  }
+
+  /** Two-tone clinic klaxon that spans the 1.5s boss entrance. */
+  public playBossAlarm(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.375;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(i % 2 === 0 ? 392 : 294, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.085, t + 0.03);
+      g.gain.setValueAtTime(0.085, t + 0.28);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.37);
+    }
   }
 
   /** Eerie biohazard outbreak siren sting for Viral Swarm rounds. */

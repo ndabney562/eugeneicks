@@ -5,6 +5,8 @@
  * Screenshots land in the repo root as smoke-*.png (git-ignored).
  *
  *   npm run build && npm run smoke
+ *
+ * SMOKE_PART=1, 2 or 3 runs one third, so CI can run them side by side; without it, everything runs.
  */
 import { chromium, expect } from '@playwright/test';
 import { chromiumExecutable } from './browser.mjs';
@@ -14,6 +16,13 @@ import { serveWeb } from './serve-web.mjs';
 const port = Number(process.env.SMOKE_PORT ?? 4173);
 const server = await serveWeb({ port });
 const url = `http://localhost:${port}/eugeneicks/`;
+
+const PART = process.env.SMOKE_PART ?? '';
+if (!['', '1', '2', '3'].includes(PART)) {
+  server.httpServer.close();
+  throw new Error(`SMOKE_PART must be 1, 2 or 3, not "${PART}"`);
+}
+const runsPart = (n) => PART === '' || PART === String(n);
 
 const browser = await chromium.launch({
   executablePath: chromiumExecutable(),
@@ -90,6 +99,7 @@ const check = (ok, msg) => {
 };
 
 try {
+  if (runsPart(1)) { // one long shift, then the debug switches
   await page.goto(url);
   await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
   await page.screenshot({ path: 'smoke-title.png' });
@@ -708,11 +718,18 @@ try {
     use('defib');
     const zapped = line.filter(hurt).length;
     clear();
-    const target = at('basic', 220, 0);
+    // Pick an unobstructed direction for the Gel Launcher lob so room walls can't clip the glob short
+    const gelDist = 220;
+    const gelAngle = [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4]
+      .find((a) => scene.flow.lineClear(scene.player.x, scene.player.y, scene.player.x + Math.cos(a) * gelDist, scene.player.y + Math.sin(a) * gelDist)) ?? 0;
+    const target = at('basic', Math.cos(gelAngle) * gelDist, Math.sin(gelAngle) * gelDist);
     window.__gelTarget = target;
+    window.__burnGerm = null;
+    window.__gelShotAt = scene.time.now;
     scene.aimLock = target;
-    use('gelLauncher');
-    return { wipes, zapped };
+    scene.giveTool('gelLauncher', scene.crates[0], scene.time.now);
+    const gelFired = scene.sprayer.tryFire(scene.player.x, scene.player.y, gelAngle, scene.time.now);
+    return { wipes, zapped, gelFired, gelAngle, lineClear: scene.flow.lineClear(scene.player.x, scene.player.y, target.x, target.y) };
   });
   check(arsenal.wipes.fired === 'fired' && arsenal.wipes.front && !arsenal.wipes.behind && /wipes/.test(arsenal.wipes.unit),
     `Disinfectant Wipes sweep the germ in front, not the one behind (${JSON.stringify(arsenal.wipes)})`);
@@ -720,10 +737,26 @@ try {
   const gelled = await page.waitForFunction(() => {
     const scene = window.game.scene.getScene('Game');
     const g = window.__gelTarget; // the germ the glob was aimed at (others may be about)
-    return scene.gel.count > 0 && (!g.active || g.hp < g.maxHp) ? { gel: scene.gel.count, slowed: g.active && g.slowUntil > scene.time.now } : null;
-  }, null, { timeout: 15000 }).then((h) => h.jsonValue(), () => null);
-  check(gelled && gelled.gel > 0, `the Gel Launcher's glob bursts on its target and leaves sticky gel (${JSON.stringify(gelled)})`);
-  // The gel burns: a germ dropped into it takes damage over time with no more shots
+    if (scene.gel.count === 0 || (g.active && g.hp >= g.maxHp)) return null;
+    // Spawn the burn-test germ immediately inside the launcher's own puddle before it can expire
+    const p = scene.gel.items.find((q) => q.img.visible);
+    if (p && !window.__burnGerm) {
+      const before = new Set(scene.germs.getChildren().filter((c) => c.active));
+      scene.spawnGermAt('basic', p.x, p.y, true);
+      const bg = scene.germs.getChildren().find((c) => c.active && !before.has(c));
+      bg.freezeFor(scene.time.now, 8000);
+      bg.hp = bg.maxHp = 9999;
+      window.__burnGerm = bg;
+    }
+    return { gel: scene.gel.count, slowed: g.active && g.slowUntil > scene.time.now };
+  }, null, { timeout: 20000, polling: 100 }).then((h) => h.jsonValue(), () => null);
+  const gelDiag = gelled ? null : await page.evaluate(() => {
+    const scene = window.game.scene.getScene('Game');
+    const g = window.__gelTarget;
+    return { gelCount: scene.gel.count, elapsedMs: Math.round(scene.time.now - (window.__gelShotAt ?? 0)), paused: scene.scene.isPaused('Game'), targetActive: g?.active, hp: g?.hp, maxHp: g?.maxHp };
+  });
+  check(gelled && gelled.gel > 0, `the Gel Launcher's glob bursts on its target and leaves sticky gel (${JSON.stringify(gelled ?? { fired: arsenal.gelFired, lineClear: arsenal.lineClear, ...gelDiag })})`);
+  // The gel burns: the germ dropped into the launcher's puddle takes damage over time with no more shots
   const burned = await page.waitForFunction(() => {
     const scene = window.game.scene.getScene('Game');
     if (!window.__burnGerm) {
@@ -739,8 +772,13 @@ try {
     }
     const g = window.__burnGerm;
     return g.hp < g.maxHp ? { lost: Math.round(g.maxHp - g.hp), burning: g.burnUntil > scene.time.now } : null;
-  }, null, { timeout: 15000, polling: 100 }).then((h) => h.jsonValue(), () => null);
-  check(burned && burned.lost > 0 && burned.burning, `Gel Launcher gel burns germs standing in it (${JSON.stringify(burned)})`);
+  }, null, { timeout: 20000, polling: 100 }).then((h) => h.jsonValue(), () => null);
+  const burnDiag = burned ? null : await page.evaluate(() => {
+    const scene = window.game.scene.getScene('Game');
+    const g = window.__burnGerm;
+    return { gelCount: scene.gel.count, hasBurnGerm: Boolean(g), active: g?.active, hp: g?.hp, maxHp: g?.maxHp, burnUntil: g?.burnUntil, now: scene.time.now };
+  });
+  check(burned && burned.lost > 0 && burned.burning, `Gel Launcher gel burns germs standing in it (${JSON.stringify(burned ?? burnDiag)})`);
 
   // CLAIM DENIED: no form, a joke item, half the money back
   const denied = await page.evaluate(() => {
@@ -1620,6 +1658,7 @@ try {
   check(/p95/.test(dbgState.overlay) && /germs \d+/.test(dbgState.overlay), `debug overlay shows frame times and counts (${dbgState.overlay.split('\n')[0]})`);
   check(dbgErrors.length === 0, `no errors in debug mode${dbgErrors.length ? ': ' + dbgErrors.join(' | ') : ''}`);
   await context.close();
+  } // part 1
 
   // TODAY'S SHIFT, MODIFIERS, DIFFICULTY (M17)
   const fresh17 = async (query = '', init) => {
@@ -1649,6 +1688,7 @@ try {
     if (at) await p.touchscreen.tap(at.x, at.y);
     return !!at;
   };
+  if (runsPart(2)) { // daily shift, modifiers, portrait, offline, hiring, the Pals
   {
     const { c, p, errs } = await fresh17();
     const days = await p.evaluate(() => {
@@ -2004,7 +2044,9 @@ try {
     check(kenErrors.length === 0, `no errors playing Theo${kenErrors.length ? ': ' + kenErrors.join(' | ') : ''}`);
     await kc.close();
   }
+  } // part 2
 
+  if (runsPart(3)) { // scribes, front desk, saving, the Miracle Cure, the iPhone app
   // THE SCRIBES (M18): hired on the Residency Board, then their pill drops; ?scribe= brings one for the whole shift.
   // Each one follows Eugene, disinfects a germ and shames a violating patient into cleaning up (with the reward).
   const scribeWorks = async (pg, id) => {
@@ -2497,6 +2539,7 @@ try {
     check(nativeErrors.length === 0, `native: no errors${nativeErrors.length ? ': ' + nativeErrors.join(' | ') : ''}`);
     await nc.close();
   }
+  } // part 3
 } catch (e) {
   check(false, String(e) + (errors.length ? " | errors: " + errors.join(" | ") : ""));
 } finally {

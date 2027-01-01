@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EQUIPMENT, TIER_NAMES, type EquipmentDef } from '../data/equipment';
+import { FPS_ONLY_EQUIPMENT } from './wave18Clinic';
 import {
   createBottleLabelTexture,
   createPressureGaugeTexture,
@@ -9,6 +10,16 @@ import {
 import type { AmmoModId } from './ammoMods';
 import { getPapCamoSpec } from './aaaMaterials';
 import { getTacticalLaserSpec } from './tacticalFx';
+import type { HipOffset } from './portraitView';
+import { buildSprayer, SPRAYER_MUZZLE_Z, type SprayerArt } from './sprayerArt';
+import { computeAdsLaserBoost, computeAdsViewmodelPose } from './wave17Combat';
+import {
+  MELEE_SWING_SEC,
+  WIPE_ARC,
+  WIPE_ARC_HEIGHT,
+  computeWipeArcOpacity,
+  meleePose,
+} from './meleeAndHud';
 
 export interface WeaponState {
   id: string;
@@ -21,7 +32,7 @@ export interface WeaponState {
 }
 
 export function getEffectiveEquipment(id: string, tier: number): EquipmentDef {
-  const base = EQUIPMENT[id] ?? EQUIPMENT.squirtBottle;
+  const base = EQUIPMENT[id] ?? FPS_ONLY_EQUIPMENT[id] ?? EQUIPMENT.squirtBottle;
   let merged: EquipmentDef = { ...base };
   if (base.tiers) {
     for (let i = 0; i < Math.min(tier, base.tiers.length); i++) {
@@ -44,12 +55,50 @@ const PACK_A_PUNCH_NAMES: Record<string, [string, string, string]> = {
   defib: ['DEFIB PADDLES', 'CODE BLUE ARC', 'ZEUS PADDLES'],
   peroxideFoamer: ['PEROXIDE FOAMER', 'OXYGEN FOAM LANCE', 'HYDROGEN TSUNAMI'],
   ionizer9000: ['IONIZER 9000', 'IONIZER 9000-MK2', 'IONIZER 9000-X'],
+  arcRailgun: ['UV-C ARC RAILGUN', 'ARC RAILGUN OVERVOLT', 'VIOLET EXTINCTION'],
 };
 
 export function getPackAPunchName(id: string, tier: number): string {
   const row = PACK_A_PUNCH_NAMES[id];
   if (row) return row[Math.max(0, Math.min(2, tier))];
   return getEffectiveEquipment(id, tier).name.toUpperCase();
+}
+
+/** The wipe's mist trail: how far from the eye the nozzle swings. */
+const WIPE_RADIUS = 0.28;
+
+/** A soft crescent streak, bright on its leading edge and fading behind, for the wipe's motion smear. */
+function createWipeSmearTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  // u runs along the arc (0 trailing, 1 leading), v across its width
+  const along = ctx.createLinearGradient(0, 0, 128, 0);
+  along.addColorStop(0, 'rgba(255,255,255,0)');
+  along.addColorStop(0.7, 'rgba(255,255,255,0.55)');
+  along.addColorStop(0.94, 'rgba(255,255,255,1)');
+  along.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = along;
+  ctx.fillRect(0, 0, 128, 32);
+  ctx.globalCompositeOperation = 'destination-in';
+  const across = ctx.createLinearGradient(0, 0, 0, 32);
+  across.addColorStop(0, 'rgba(0,0,0,0)');
+  across.addColorStop(0.5, 'rgba(0,0,0,1)');
+  across.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = across;
+  ctx.fillRect(0, 0, 128, 32);
+  // Broken into fine strands, so it reads as wiped spray and not a solid band
+  ctx.globalCompositeOperation = 'destination-out';
+  let seed = 19;
+  const rnd = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 60; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${0.15 + rnd() * 0.4})`;
+    ctx.fillRect(rnd() * 100 - 20, rnd() * 32, 20 + rnd() * 60, 0.5 + rnd() * 1.4);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /**
@@ -62,6 +111,8 @@ export class WeaponViewModel {
   public readonly root = new THREE.Group();
   private readonly swayGroup = new THREE.Group();
   private readonly modelHolder = new THREE.Group();
+  /** Extra hip position for tall screens; see portraitHipOffset. */
+  public hipOffset: HipOffset = { x: 0, y: 0, z: 0 };
   private readonly muzzleLight = new THREE.PointLight(0x7dd3fc, 0, 6.5, 1.8);
   private readonly muzzleSprite: THREE.Sprite;
   private readonly muzzleSpriteMat: THREE.SpriteMaterial;
@@ -78,20 +129,33 @@ export class WeaponViewModel {
   private currentAmmoMod: AmmoModId | undefined = undefined;
   private laserEnabled = true;
   private laserBaseOpacity = 0.28;
+  private laserBaseRadiusScale = 1;
 
   private activeTrigger: THREE.Object3D | null = null;
+  /** Trigger angle at rest and how far a shot turns it. */
+  private triggerRest = 0.28;
+  private triggerPull = 0.36;
+  private sprayerArt: SprayerArt | null = null;
   private activeDrum: THREE.Object3D | null = null;
   private activePump: THREE.Object3D | null = null;
   private activePumpBaseZ = -0.34;
   private activePaddleLeft: THREE.Object3D | null = null;
   private activePaddleRight: THREE.Object3D | null = null;
   private activePlasmaCoils: THREE.Object3D[] = [];
+  private ventMat: THREE.MeshStandardMaterial | null = null;
+  private ventHeat = 0;
   private papGlowMats: THREE.MeshStandardMaterial[] = [];
 
   private drumTargetRot = 0;
   private pumpKick = 0;
   private paddleClap = 0;
   private meleeSlashTimer = 0;
+  /** How far through the wipe we are, 0 to 1; negative when idle. */
+  private meleeT = -1;
+  private readonly wipeArc: THREE.Mesh;
+  private readonly wipeArcMat: THREE.MeshBasicMaterial;
+  /** How bright the nozzle flash burns: a trigger sprayer barely glints. */
+  private flashStrength = 1;
   private inspectTimer = 0;
   private recoilZ = 0;
   private recoilPitch = 0;
@@ -162,6 +226,24 @@ export class WeaponViewModel {
     this.ejectionPortAnchor.position.set(0.055, 0.04, -0.22);
     this.swayGroup.add(this.ejectionPortAnchor);
 
+    // Mist trailed by the wipe: a curved ribbon whose leading edge is the nozzle itself, so it moves with the hand
+    this.wipeArcMat = new THREE.MeshBasicMaterial({
+      map: createWipeSmearTexture(),
+      color: 0xd9fff6,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    // The arm swings about the eye, so the trail lies on a cylinder round it, from the nozzle (-z) back to the right
+    const arcGeo = new THREE.CylinderGeometry(WIPE_RADIUS, WIPE_RADIUS, WIPE_ARC_HEIGHT, 28, 1, true, Math.PI - WIPE_ARC, WIPE_ARC);
+    this.wipeArc = new THREE.Mesh(arcGeo, this.wipeArcMat);
+    this.wipeArc.position.set(0, 0.035, 0);
+    this.wipeArc.visible = false;
+    this.wipeArc.renderOrder = 5;
+    this.swayGroup.add(this.wipeArc);
+
     this.setWeapon('squirtBottle', 0);
   }
 
@@ -180,8 +262,18 @@ export class WeaponViewModel {
     this.laserLensMat.emissive.setHex(spec.colorHex);
     this.laserBeamMat.color.setHex(spec.colorHex);
     this.laserBeamMat.opacity = spec.beamOpacity;
-    const radiusScale = spec.beamRadius / 0.0021;
-    this.laserBeam.scale.set(radiusScale, radiusScale, 1);
+    this.laserBaseRadiusScale = spec.beamRadius / 0.0021;
+    this.laserBeam.scale.set(this.laserBaseRadiusScale, this.laserBaseRadiusScale, 1);
+  }
+
+  /** Swaps the code-made sprayer for the modelled one, now and whenever it is picked up again. */
+  public setSprayerArt(art: SprayerArt): void {
+    this.sprayerArt = art;
+    if (this.currentId !== 'squirtBottle') return;
+    const { currentTier, currentAmmoMod, equipBlend } = this;
+    this.currentId = '';
+    this.setWeapon('squirtBottle', currentTier, currentAmmoMod);
+    this.equipBlend = equipBlend;
   }
 
   public setWeapon(id: string, tier: number, ammoMod?: AmmoModId): void {
@@ -196,11 +288,15 @@ export class WeaponViewModel {
     this.currentAmmoMod = ammoMod;
     this.equipBlend = 1.0; // smooth raise-from-hip animation
     this.activeTrigger = null;
+    this.triggerRest = 0.28;
+    this.triggerPull = 0.36;
     this.activeDrum = null;
     this.activePump = null;
     this.activePaddleLeft = null;
     this.activePaddleRight = null;
     this.activePlasmaCoils = [];
+    this.ventMat = null;
+    this.ventHeat = 0;
     this.papGlowMats = [];
     this.drumTargetRot = 0;
     this.pumpKick = 0;
@@ -225,25 +321,33 @@ export class WeaponViewModel {
     const fxCol = tier >= 2 ? 0xe879f9 : def.color;
     this.muzzleLight.color.setHex(fxCol);
     this.muzzleSpriteMat.color.setHex(fxCol);
+    this.flashStrength = id === 'squirtBottle' ? 0.22 : 1;
 
     // Position muzzle flash sprite accurately per weapon barrel length
-    const muzzleZ = id === 'bleachSoaker' || id === 'uvWand' ? -0.66
+    const modelled = id === 'squirtBottle' && this.sprayerArt !== null;
+    const muzzleZ = modelled ? SPRAYER_MUZZLE_Z : id === 'bleachSoaker' || id === 'uvWand' ? -0.66
       : id === 'ionizer9000' ? -0.64
+        : id === 'arcRailgun' ? -0.74
         : id === 'lysolFogger' || id === 'gelLauncher' || id === 'peroxideFoamer' ? -0.56
           : id === 'defib' ? -0.38
             : -0.39;
     this.muzzleSprite.position.set(0, 0.05, muzzleZ);
     this.muzzleLight.position.set(0, 0.05, muzzleZ - 0.12);
-    this.laserGroup.position.set(0.044, 0.046, muzzleZ + 0.14);
+    this.laserGroup.position.set(modelled ? 0 : 0.044, 0.046, modelled ? muzzleZ - 0.02 : muzzleZ + 0.14);
+    // A spray bottle has no rail, so the modelled one shows the beam without the sight module
+    for (const part of this.laserGroup.children) part.visible = part === this.laserBeam || !modelled;
     this.ejectionPortAnchor.position.set(0.055, 0.042, muzzleZ + 0.2);
     this.applyTacticalLaserSpec();
   }
 
   public triggerRecoil(id: string): void {
-    const heavy = id === 'bleachSoaker' || id === 'gelLauncher' || id === 'defib';
-    this.recoilZ = Math.min(0.14, this.recoilZ + (heavy ? 0.085 : 0.038));
-    this.recoilPitch = Math.min(0.22, this.recoilPitch + (heavy ? 0.12 : 0.05));
+    const heavy = id === 'bleachSoaker' || id === 'gelLauncher' || id === 'defib' || id === 'arcRailgun';
+    // Squeezing a hand sprayer barely moves it; a kick would pull the nozzle back out of its own mist
+    const light = id === 'squirtBottle' && this.sprayerArt !== null;
+    this.recoilZ = Math.min(0.14, this.recoilZ + (heavy ? 0.085 : light ? 0.01 : 0.038));
+    this.recoilPitch = Math.min(0.22, this.recoilPitch + (heavy ? 0.12 : light ? 0.022 : 0.05));
     this.muzzleFlash = 1.0;
+    if (this.ventMat) this.ventHeat = 1;
 
     if (this.activeDrum) {
       this.drumTargetRot += Math.PI / 3;
@@ -258,6 +362,7 @@ export class WeaponViewModel {
 
   public triggerMeleeSlash(): void {
     this.meleeSlashTimer = 1.0;
+    this.meleeT = 0;
   }
 
   public triggerInspect(): void {
@@ -290,14 +395,14 @@ export class WeaponViewModel {
     if (this.muzzleFlash > 0) {
       this.muzzleFlash = Math.max(0, this.muzzleFlash - dt * 16);
     }
-    this.muzzleLight.intensity = this.muzzleFlash * 6.2;
-    this.muzzleSpriteMat.opacity = this.muzzleFlash * 0.88;
-    const flashScale = 0.16 + this.muzzleFlash * 0.24;
+    this.muzzleLight.intensity = this.muzzleFlash * 6.2 * this.flashStrength;
+    this.muzzleSpriteMat.opacity = this.muzzleFlash * 0.88 * this.flashStrength;
+    const flashScale = (0.16 + this.muzzleFlash * 0.24) * (0.5 + this.flashStrength * 0.5);
     this.muzzleSprite.scale.set(flashScale, flashScale, 1);
 
     // Per-weapon mechanical animations
     if (this.activeTrigger) {
-      this.activeTrigger.rotation.x = 0.28 + this.muzzleFlash * 0.36;
+      this.activeTrigger.rotation.x = this.triggerRest + this.muzzleFlash * this.triggerPull;
     }
     if (this.activeDrum) {
       this.activeDrum.rotation.z = THREE.MathUtils.lerp(
@@ -322,15 +427,21 @@ export class WeaponViewModel {
       this.activePaddleRight.rotation.y = clap * 0.42;
       this.activePaddleRight.position.z = -clap * 0.05;
     }
+    if (this.ventMat) {
+      this.ventHeat = Math.max(0, this.ventHeat - dt * 1.3);
+      this.ventMat.emissiveIntensity = 0.4 + this.ventHeat * 3.2;
+    }
     if (this.activePlasmaCoils.length > 0) {
       const spinSpeed = 3.2 + this.muzzleFlash * 11.0;
       for (let i = 0; i < this.activePlasmaCoils.length; i++) {
         this.activePlasmaCoils[i].rotation.z += dt * spinSpeed * (i % 2 === 0 ? 1 : -1.25);
       }
     }
-    if (this.meleeSlashTimer > 0) {
-      this.meleeSlashTimer = Math.max(0, this.meleeSlashTimer - dt * 4.2);
+    if (this.meleeT >= 0) {
+      this.meleeT += dt / MELEE_SWING_SEC;
+      if (this.meleeT >= 1) this.meleeT = -1;
     }
+    this.meleeSlashTimer = this.meleeT >= 0 ? 1 - this.meleeT : 0;
     if (this.inspectTimer > 0) {
       this.inspectTimer = Math.max(0, this.inspectTimer - dt);
       if (isAds || isReloading || this.muzzleFlash > 0.2) this.inspectTimer = 0;
@@ -354,14 +465,6 @@ export class WeaponViewModel {
     const bobAmp = moveSpeedRatio > 0.05 ? (isAds ? 0.002 : isSprinting ? 0.014 : 0.0075) : 0.0018;
     const bobX = Math.cos(this.bobTime) * bobAmp;
     const bobY = Math.abs(Math.sin(this.bobTime)) * bobAmp * 1.15;
-
-    const hipX = 0.25;
-    const hipY = -0.25;
-    const hipZ = -0.48;
-
-    const adsX = 0.0;
-    const adsY = -0.168;
-    const adsZ = -0.42;
 
     const equipDrop = this.equipBlend * this.equipBlend * 0.24;
 
@@ -405,13 +508,22 @@ export class WeaponViewModel {
       reloadRoll *= this.reloadBlend;
     }
 
-    const slashWave = this.meleeSlashTimer > 0 ? Math.sin(this.meleeSlashTimer * Math.PI) : 0;
-    const slashX = -slashWave * 0.32;
-    const slashY = slashWave * 0.07;
-    const slashZ = -slashWave * 0.14;
-    const slashPitch = -slashWave * 0.46;
-    const slashYaw = slashWave * 0.92;
-    const slashRoll = slashWave * 0.68;
+    const slash = meleePose(this.meleeT);
+    const slashX = slash[0];
+    const slashY = slash[1];
+    const slashZ = slash[2];
+    const slashPitch = slash[3];
+    const slashYaw = slash[4];
+    const slashRoll = slash[5];
+    // The smear shows only while the arm is moving fastest, sweeping right to left
+    const arcOpacity = computeWipeArcOpacity(this.meleeT);
+    this.wipeArc.visible = arcOpacity > 0.02;
+    if (this.wipeArc.visible) {
+      const strikeT = THREE.MathUtils.clamp((this.meleeT - 0.14) / 0.42, 0, 1);
+      this.wipeArcMat.opacity = arcOpacity;
+      // Sweeps wide through impact then thins as it hangs in the air
+      this.wipeArc.scale.y = 0.8 + strikeT * 0.55;
+    }
 
     const inspectWave = this.inspectTimer > 0 ? Math.sin((this.inspectTimer / 1.4) * Math.PI) : 0;
     const inspX = -inspectWave * 0.14;
@@ -423,21 +535,25 @@ export class WeaponViewModel {
     const slideYaw = 0.14 * slideBlend;
     const slideRoll = -0.26 * slideBlend;
 
+    const adsPose = computeAdsViewmodelPose(this.currentId, this.adsBlend);
+    const dampedSwayX = this.swayX * adsPose.swayScale;
+    const dampedSwayY = this.swayY * adsPose.swayScale;
+
     this.swayGroup.position.set(
-      THREE.MathUtils.lerp(hipX, adsX, this.adsBlend) + this.swayX + bobX + reloadShiftX + slashX + inspX,
-      THREE.MathUtils.lerp(hipY, adsY, this.adsBlend) + this.swayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
-      THREE.MathUtils.lerp(hipZ, adsZ, this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
+      adsPose.x + this.hipOffset.x * (1 - this.adsBlend) + dampedSwayX + bobX + reloadShiftX + slashX + inspX,
+      adsPose.y + this.hipOffset.y * (1 - this.adsBlend) + dampedSwayY - bobY - reloadDropY - equipDrop + slashY + inspY - slideDropY,
+      adsPose.z + this.hipOffset.z * (1 - this.adsBlend) + this.recoilZ + reloadShiftZ + slashZ,
     );
 
     const sprintRoll = isSprinting && !isAds ? 0.24 : 0;
     const sprintYaw = isSprinting && !isAds ? 0.28 : 0;
     this.swayGroup.rotation.set(
       this.recoilPitch + reloadPitch - equipDrop * 1.6 + slashPitch,
-      sprintYaw - this.swayX * 1.8 + slashYaw + inspYaw + slideYaw,
-      sprintRoll + this.swayX * 1.2 + reloadRoll + slashRoll + inspRoll + slideRoll,
+      sprintYaw - dampedSwayX * 1.8 + slashYaw + inspYaw + slideYaw,
+      sprintRoll + dampedSwayX * 1.2 + reloadRoll + slashRoll + inspRoll + slideRoll,
     );
 
-    // Tactical laser beam visibility & ADS intensity polish
+    // Tactical laser beam visibility & ADS focus boost
     const laserActive =
       this.laserEnabled &&
       this.reloadBlend < 0.15 &&
@@ -446,8 +562,11 @@ export class WeaponViewModel {
       this.equipBlend < 0.35;
     this.laserBeam.visible = laserActive;
     if (laserActive) {
-      const adsBoost = 1 + this.adsBlend * 0.38;
-      this.laserBeamMat.opacity = Math.min(0.6, this.laserBaseOpacity * adsBoost);
+      const laserBoost = computeAdsLaserBoost(this.laserBaseOpacity, this.adsBlend);
+      this.laserBeamMat.opacity = laserBoost.opacity * (this.currentId === 'squirtBottle' && this.sprayerArt ? 0.4 : 1);
+      const rs = this.laserBaseRadiusScale * laserBoost.radiusScale;
+      this.laserBeam.scale.set(rs, rs, 1);
+      this.laserLensMat.emissiveIntensity = laserBoost.lensEmissive;
     }
   }
 
@@ -566,6 +685,14 @@ export class WeaponViewModel {
     const g = new THREE.Group();
 
     const pap = getPapCamoSpec(tier);
+    if (id === 'squirtBottle' && this.sprayerArt) {
+      const glow = tier > 0 ? { color: getEffectiveEquipment(id, tier).color, emissive: pap.emissiveHex, intensity: pap.emissiveIntensity } : null;
+      const sprayer = buildSprayer(this.sprayerArt, glow);
+      this.activeTrigger = sprayer.trigger;
+      this.triggerRest = 0;
+      this.triggerPull = -0.2;
+      return sprayer.group;
+    }
     const papEmissive = pap.emissiveHex;
     const papIntensity = pap.emissiveIntensity;
 
@@ -1151,6 +1278,84 @@ export class WeaponViewModel {
 
       g.add(this.buildGlovedHand('right', [0.022, -0.1, 0.065], [0.15, -0.08, 0]));
       g.add(this.buildGlovedHand('left', [-0.052, -0.052, -0.24], [0.06, 0.36, -0.18]));
+      return g;
+    }
+
+    if (id === 'arcRailgun') {
+      // Wonder Weapon: UV-C Arc Railgun — twin accelerator rails around a violet arc, with heat vents that flare per shot
+      const chassisMat = new THREE.MeshPhysicalMaterial({
+        color: tier >= 2 ? 0x3b0764 : 0x1e1b2e,
+        roughness: Math.max(0.06, 0.28 * pap.roughnessScale),
+        metalness: Math.min(1, 0.7 + pap.metalnessBoost),
+        emissive: papEmissive,
+        emissiveIntensity: papIntensity * 0.45,
+        clearcoat: pap.clearcoat,
+        clearcoatRoughness: pap.clearcoatRoughness,
+        iridescence: pap.iridescence,
+        iridescenceIOR: pap.iridescenceIOR,
+        envMapIntensity: 1.45,
+      });
+      const arcMat = new THREE.MeshStandardMaterial({
+        color: 0xc4b5fd,
+        emissive: tier >= 2 ? 0xe879f9 : 0x8b5cf6,
+        emissiveIntensity: 2.4,
+        roughness: 0.12,
+      });
+      this.ventMat = new THREE.MeshStandardMaterial({ color: 0x3b0764, emissive: 0xc084fc, emissiveIntensity: 0.4, roughness: 0.4 });
+
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.092, 0.2), chassisMat);
+      receiver.position.set(0, 0, -0.13);
+      // Round breech with a glowing cell, so the back of the gun reads as a machine from the player's eye
+      const breech = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.06, 20), brushedSteel);
+      breech.rotation.x = Math.PI / 2;
+      breech.position.set(0, 0.002, -0.005);
+      const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.066, 20), this.ventMat);
+      cell.rotation.x = Math.PI / 2;
+      cell.position.copy(breech.position);
+      g.add(receiver, breech, cell);
+      for (const sy of [-0.012, 0.062]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.022, 0.54), chassisMat);
+        rail.position.set(0, sy, -0.46);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.005, 0.5), brushedSteel);
+        edge.position.set(0, sy + (sy > 0 ? 0.013 : -0.013), -0.46);
+        g.add(rail, edge);
+      }
+      const arc = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.52, 10), arcMat);
+      arc.rotation.x = Math.PI / 2;
+      arc.position.set(0, 0.025, -0.46);
+      g.add(arc);
+      for (let i = 0; i < 4; i++) {
+        const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.1, 0.018), brushedSteel);
+        clamp.position.set(0, 0.025, -0.27 - i * 0.15);
+        const core = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.034, 0.008), arcMat);
+        core.position.copy(clamp.position);
+        g.add(clamp, core);
+      }
+      for (const sx of [-0.04, 0.04]) {
+        for (let i = 0; i < 4; i++) {
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.05, 0.014), this.ventMat);
+          vent.position.set(sx, 0.004, -0.06 - i * 0.045);
+          vent.rotation.x = 0.35;
+          g.add(vent);
+        }
+      }
+      for (const [w, h, x, y] of [[0.044, 0.004, 0, 0.112], [0.004, 0.036, -0.022, 0.095], [0.004, 0.036, 0.022, 0.095]] as const) {
+        const sight = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.012), brushedSteel);
+        sight.position.set(x, y, -0.16);
+        g.add(sight);
+      }
+
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.021, 0.08, 6, 10), darkPolymer);
+      grip.position.set(0, -0.095, 0.045);
+      grip.rotation.x = 0.24;
+      const trig = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, 0.03, 6, 8), arcMat);
+      trig.position.set(0, -0.062, -0.005);
+      trig.rotation.x = 0.28;
+      this.activeTrigger = trig;
+      g.add(grip, trig);
+
+      g.add(this.buildGlovedHand('right', [0.022, -0.1, 0.065], [0.15, -0.08, 0]));
+      g.add(this.buildGlovedHand('left', [-0.052, -0.066, -0.26], [0.06, 0.36, -0.18]));
       return g;
     }
 

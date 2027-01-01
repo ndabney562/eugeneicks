@@ -1,5 +1,7 @@
 name: Deploy to GitHub Pages
 
+# One job builds the site; every browser test then runs against that exact build, on its own runner, at the same time.
+# Deploy waits for all of them. A manual run on another branch runs the whole gate and deploys nothing.
 on:
   push:
     branches: [main]
@@ -7,18 +9,15 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,26 +29,73 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
       - run: npm run test:bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          include-hidden-files: true
+          retention-days: 3
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist
+          retention-days: 3 # as long as dist, so failed jobs can be rerun the next day
+
+  browser:
+    name: ${{ matrix.suite }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      # Show every failure in one run.
+      fail-fast: false
+      # --fully-parallel shares out single tests, not whole files; each job still runs one test at a time.
+      matrix:
+        include:
+          - { suite: chromium 1 of 6, id: chromium-1, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=1/6' }
+          - { suite: chromium 2 of 6, id: chromium-2, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=2/6' }
+          - { suite: chromium 3 of 6, id: chromium-3, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=3/6' }
+          - { suite: chromium 4 of 6, id: chromium-4, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=4/6' }
+          - { suite: chromium 5 of 6, id: chromium-5, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=5/6' }
+          - { suite: chromium 6 of 6, id: chromium-6, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=6/6' }
+          - { suite: webkit 1 of 3, id: webkit-1, engine: webkit, run: 'npm run test:regression -- --project=webkit --fully-parallel --shard=1/3' }
+          - { suite: webkit 2 of 3, id: webkit-2, engine: webkit, run: 'npm run test:regression -- --project=webkit --fully-parallel --shard=2/3' }
+          - { suite: webkit 3 of 3, id: webkit-3, engine: webkit, run: 'npm run test:regression -- --project=webkit --fully-parallel --shard=3/3' }
+          - { suite: smoke 1 of 3, id: smoke-1, engine: chromium, run: 'SMOKE_PART=1 npm run smoke' }
+          - { suite: smoke 2 of 3, id: smoke-2, engine: chromium, run: 'SMOKE_PART=2 npm run smoke' }
+          - { suite: smoke 3 of 3, id: smoke-3, engine: chromium, run: 'SMOKE_PART=3 npm run smoke' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
       - name: Configure Ubuntu package downloads
         run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" bash scripts/ci-apt.sh
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
         timeout-minutes: 10
-      - run: npm run test:regression
-      - run: npm run smoke
+      - run: ${{ matrix.run }}
+      # The tested files are still the ones the build job made.
       - run: npm run verify:bundle
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: pages-test-results
+          name: pages-test-results-${{ matrix.id }}
           path: test-results
           retention-days: 7
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
 
   deploy:
-    needs: build
+    if: github.ref == 'refs/heads/main'
+    needs: [build, browser]
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
