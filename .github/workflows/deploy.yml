@@ -1,10 +1,14 @@
 name: Deploy to GitHub Pages
 
 # One job builds the site; every browser test then runs against that exact build, on its own runner, at the same time.
-# Deploy waits for all of them. A manual run on another branch runs the whole gate and deploys nothing.
+# Heavy 3D WebGL tests run in dedicated shards, fast 2D Playwright tests run with --workers=2, Playwright browsers are
+# cached across shards, and the smoke suite is balanced into 5 parallel parts. Deploy waits for all of them.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
@@ -49,21 +53,23 @@ jobs:
     strategy:
       # Show every failure in one run.
       fail-fast: false
-      # --fully-parallel shares out single tests, not whole files; each job still runs one test at a time.
       matrix:
         include:
-          - { suite: chromium 1 of 6, id: chromium-1, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=1/6' }
-          - { suite: chromium 2 of 6, id: chromium-2, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=2/6' }
-          - { suite: chromium 3 of 6, id: chromium-3, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=3/6' }
-          - { suite: chromium 4 of 6, id: chromium-4, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=4/6' }
-          - { suite: chromium 5 of 6, id: chromium-5, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=5/6' }
-          - { suite: chromium 6 of 6, id: chromium-6, engine: chromium, run: 'npm run test:regression -- --project=chromium --fully-parallel --shard=6/6' }
-          - { suite: webkit 1 of 3, id: webkit-1, engine: webkit, run: 'npm run test:regression -- --project=webkit --fully-parallel --shard=1/3' }
-          - { suite: webkit 2 of 3, id: webkit-2, engine: webkit, run: 'npm run test:regression -- --project=webkit --fully-parallel --shard=2/3' }
-          - { suite: webkit 3 of 3, id: webkit-3, engine: webkit, run: 'npm run test:regression -- --project=webkit --fully-parallel --shard=3/3' }
-          - { suite: smoke 1 of 3, id: smoke-1, engine: chromium, run: 'SMOKE_PART=1 npm run smoke' }
-          - { suite: smoke 2 of 3, id: smoke-2, engine: chromium, run: 'SMOKE_PART=2 npm run smoke' }
-          - { suite: smoke 3 of 3, id: smoke-3, engine: chromium, run: 'SMOKE_PART=3 npm run smoke' }
+          # Fast 2D Playwright suites run with --workers=2 across 4-vCPU runners; heavy software-WebGL 3D tests run in dedicated shards.
+          - { suite: chromium 2d 1 of 4, id: chromium-2d-1, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=1/4' }
+          - { suite: chromium 2d 2 of 4, id: chromium-2d-2, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=2/4' }
+          - { suite: chromium 2d 3 of 4, id: chromium-2d-3, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=3/4' }
+          - { suite: chromium 2d 4 of 4, id: chromium-2d-4, engine: chromium, run: 'npm run test:regression -- --project=chromium --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=4/4' }
+          - { suite: chromium 3d fps, id: chromium-3d-fps, engine: chromium, run: 'npm run test:regression -- --project=chromium tests/e2e/fps3d.spec.ts' }
+          - { suite: chromium 3d native, id: chromium-3d-native, engine: chromium, run: 'npm run test:regression -- --project=chromium tests/e2e/native.spec.ts --grep "3D clinic"' }
+          - { suite: webkit 2d 1 of 2, id: webkit-2d-1, engine: webkit, run: 'npm run test:regression -- --project=webkit --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=1/2' }
+          - { suite: webkit 2d 2 of 2, id: webkit-2d-2, engine: webkit, run: 'npm run test:regression -- --project=webkit --grep-invert "3D (FPS|clinic)" --workers=2 --fully-parallel --shard=2/2' }
+          - { suite: webkit 3d, id: webkit-3d, engine: webkit, run: 'npm run test:regression -- --project=webkit tests/e2e/fps3d.spec.ts tests/e2e/native.spec.ts --grep "3D (FPS|clinic)" --workers=2 --fully-parallel' }
+          - { suite: smoke 1 of 5, id: smoke-1, engine: chromium, run: 'SMOKE_PART=1 npm run smoke' }
+          - { suite: smoke 2 of 5, id: smoke-2, engine: chromium, run: 'SMOKE_PART=2 npm run smoke' }
+          - { suite: smoke 3 of 5, id: smoke-3, engine: chromium, run: 'SMOKE_PART=3 npm run smoke' }
+          - { suite: smoke 4 of 5, id: smoke-4, engine: chromium, run: 'SMOKE_PART=4 npm run smoke' }
+          - { suite: smoke 5 of 5, id: smoke-5, engine: chromium, run: 'SMOKE_PART=5 npm run smoke' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -75,10 +81,25 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browser
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ matrix.engine }}-${{ steps.pw.outputs.version }}
       - name: Configure Ubuntu package downloads
         run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" bash scripts/ci-apt.sh
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Install Playwright system deps (cache hit)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
         timeout-minutes: 10
+        run: npx playwright install-deps ${{ matrix.engine }}
+      - name: Install Playwright browser & deps (cache miss)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: ${{ matrix.run }}
       # The tested files are still the ones the build job made.
       - run: npm run verify:bundle

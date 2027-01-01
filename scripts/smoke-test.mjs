@@ -6,7 +6,7 @@
  *
  *   npm run build && npm run smoke
  *
- * SMOKE_PART=1, 2 or 3 runs one third, so CI can run them side by side; without it, everything runs.
+ * SMOKE_PART=1..5 runs one fifth, so CI can run them side by side; without it, everything runs.
  */
 import { chromium, expect } from '@playwright/test';
 import { chromiumExecutable } from './browser.mjs';
@@ -18,9 +18,9 @@ const server = await serveWeb({ port });
 const url = `http://localhost:${port}/eugeneicks/`;
 
 const PART = process.env.SMOKE_PART ?? '';
-if (!['', '1', '2', '3'].includes(PART)) {
+if (!['', '1', '2', '3', '4', '5'].includes(PART)) {
   server.httpServer.close();
-  throw new Error(`SMOKE_PART must be 1, 2 or 3, not "${PART}"`);
+  throw new Error(`SMOKE_PART must be 1..5, not "${PART}"`);
 }
 const runsPart = (n) => PART === '' || PART === String(n);
 
@@ -40,12 +40,6 @@ browser.newContext = async (...args) => {
   });
   return c;
 };
-// iPhone 15-ish, landscape
-const context = await browser.newContext({
-  viewport: { width: 852, height: 393 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
-});
-const page = await context.newPage();
-page.setDefaultNavigationTimeout(120000); // slow machines take a while to load the bundle
 /**
  * GitHub's runners draw the game in software at ~5 fps, so game time crawls and every wait there takes a few
  * times longer than on a laptop. On CI, timeouts and fixed pauses stretch by this factor (locally they're as written).
@@ -60,12 +54,8 @@ const labelWaits = (p) => {
     throw new Error(`${e.message.split('\n')[0]} waiting for: ${String(fn).replace(/\s+/g, ' ').slice(0, 160)}`);
   });
 };
-labelWaits(page);
-const errors = [];
 // Page errors say where they came from (the top stack frame), so a CI annotation is enough to find them
 const where = (e) => `${e.message} @ ${(e.stack ?? '').split('\n')[1]?.trim() ?? '?'}`;
-page.on('pageerror', (e) => errors.push(where(e)));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
 /** Screen position (page pixels) of a named game object on a scene, for tapping it. */
 const buttonAtIn = (pg, sceneKey, name) => pg.evaluate(([k, n]) => {
@@ -82,9 +72,51 @@ const buttonAtIn = (pg, sceneKey, name) => pg.evaluate(([k, n]) => {
   return { x: canvas.left + bounds.centerX * s, y: canvas.top + bounds.centerY * s };
 }, [sceneKey, name]);
 
-const startShift = async (pg = page) => {
+const startShift = async (pg) => {
   const at = await buttonAtIn(pg, 'Title', 'tap');
   await pg.touchscreen.tap(at.x, at.y);
+};
+
+/** Opens a fresh landscape mobile context and starts a shift (deviceScaleFactor: 1 matches Playwright & parts 4-5). */
+const openShiftPage = async ({ titleScreenshot = false } = {}) => {
+  const context = await browser.newContext({
+    viewport: { width: 852, height: 393 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true,
+  });
+  const page = await context.newPage();
+  page.setDefaultNavigationTimeout(120000); // slow machines take a while to load the bundle
+  labelWaits(page);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(where(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto(url);
+  await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
+  if (titleScreenshot) await page.screenshot({ path: 'smoke-title.png' });
+  await startShift(page);
+  await page.waitForFunction(() => window.game.scene.isActive('Hud'));
+  await page.waitForTimeout(300);
+  const buttonAt = (name) => page.evaluate((n) => {
+    const b = window.game.scene.getScene('Hud')[n];
+    const canvas = window.game.canvas.getBoundingClientRect();
+    const k = canvas.width / window.game.scale.width;
+    return { x: canvas.left + b.x * k, y: canvas.top + b.y * k };
+  }, name);
+  const panelAt = (what) => page.evaluate((w) => {
+    const p = window.game.scene.getScene('Hud').choicePanel;
+    const o = w === 'appeal' ? p.extra : w === 'cancel' ? p.cancel : p.cards[w].bg;
+    const canvas = window.game.canvas.getBoundingClientRect();
+    const k = canvas.width / window.game.scale.width;
+    return { x: canvas.left + o.x * k, y: canvas.top + o.y * k };
+  }, what);
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  /** Press and hold a screen point until `done()` is true in the page (or 15 s pass), then lift. */
+  const holdAt = async (p, done) => {
+    await touch('touchStart', [{ x: p.x, y: p.y, id: 7 }]);
+    await page.waitForFunction(done, null, { timeout: 15000 }).catch(() => {});
+    await touch('touchEnd', []);
+    await page.waitForTimeout(100);
+  };
+  return { context, page, errors, buttonAt, panelAt, cdp, touch, holdAt };
 };
 
 let failed = false;
@@ -99,14 +131,8 @@ const check = (ok, msg) => {
 };
 
 try {
-  if (runsPart(1)) { // one long shift, then the debug switches
-  await page.goto(url);
-  await page.waitForFunction(() => window.game?.scene?.isActive('Title'));
-  await page.screenshot({ path: 'smoke-title.png' });
-
-  await startShift(page);
-  await page.waitForFunction(() => window.game.scene.isActive('Hud'));
-  await page.waitForTimeout(300);
+  if (runsPart(1)) { // core shift: controls, refill, music, pause, waves, rooms, crates, streak, hints
+  const { context, page, errors, buttonAt, panelAt, touch, holdAt } = await openShiftPage({ titleScreenshot: true });
 
   const pos = () => page.evaluate(() => {
     const p = window.game.scene.getScene('Game').children.list.find((c) => c.texture?.key === 'eugene');
@@ -115,24 +141,7 @@ try {
   const start = await pos();
   const firstHint = await page.evaluate(() => window.game.scene.getScene('Hud').hintText.text);
 
-  // Screen position of a HUD button, in page pixels
-  const buttonAt = (name) => page.evaluate((n) => {
-    const b = window.game.scene.getScene('Hud')[n];
-    const canvas = window.game.canvas.getBoundingClientRect();
-    const k = canvas.width / window.game.scale.width;
-    return { x: canvas.left + b.x * k, y: canvas.top + b.y * k };
-  }, name);
-
   // Drag the left stick up-right with one finger
-  const cdp = await context.newCDPSession(page);
-  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
-  /** Press and hold a screen point until `done()` is true in the page (or 15 s pass), then lift. */
-  const holdAt = async (p, done) => {
-    await touch('touchStart', [{ x: p.x, y: p.y, id: 7 }]);
-    await page.waitForFunction(done, null, { timeout: 15000 }).catch(() => {});
-    await touch('touchEnd', []);
-    await page.waitForTimeout(100);
-  };
   const L = { x: 120, y: 300, id: 1 };
   await touch('touchStart', [L]);
   for (let i = 1; i <= 10; i++) {
@@ -433,13 +442,6 @@ try {
   });
   check(form.open && form.offered.length === 2 && form.offered[0] !== form.offered[1] && form.paused && form.copays === 50,
     `a supply crate opens a Supply Requisition: 2 tools to pick from, game waiting (${JSON.stringify(form)})`);
-  const panelAt = (what) => page.evaluate((w) => {
-    const p = window.game.scene.getScene('Hud').choicePanel;
-    const o = w === 'appeal' ? p.extra : w === 'cancel' ? p.cancel : p.cards[w].bg;
-    const canvas = window.game.canvas.getBoundingClientRect();
-    const k = canvas.width / window.game.scale.width;
-    return { x: canvas.left + o.x * k, y: canvas.top + o.y * k };
-  }, what);
   await page.evaluate(() => {
     const scene = window.game.scene.getScene('Game');
     scene.addCopays(150);
@@ -556,6 +558,37 @@ try {
     return scene.copays - before;
   });
   check(spotless === 40, `a spotless round 4 pays $40 (${spotless})`);
+
+  check(end.x > start.x + 20 && end.y < start.y - 20, `Eugene moved up-right (${start.x | 0},${start.y | 0}) -> (${end.x | 0},${end.y | 0})`);
+  check(Math.abs(end.rotation - -Math.PI / 4) < 0.3, `Eugene faces where he walks (up-right), rotation ${end.rotation.toFixed(2)}`);
+  check(firstHint.includes('MOVE'), `a new player is shown how to move ("${firstHint}")`);
+  // On a slow runner another hint (Sinus Purge, the pour) can take the screen before SPRAY is learned. If so, give
+  // SPRAY its moment now: one held germ in range, and hold the button until the hint is learned.
+  const sprayLearned = () => page.evaluate(() => !!JSON.parse(localStorage.getItem('eugeneicks.settings.v1') ?? '{}').learned?.spray);
+  if (!(await sprayLearned())) {
+    await page.evaluate(() => {
+      const sc = window.game.scene.getScene('Game');
+      sc.spawnGermAt('basic', sc.player.x + 120, sc.player.y, true);
+      for (const g of sc.germs.getChildren()) if (g.active) { g.maxHp = g.hp = 5000; g.freezeFor(sc.time.now, 60000); }
+    });
+    const held = await buttonAt('sprayButton');
+    await touch('touchStart', [{ ...held, id: 4 }]);
+    await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('eugeneicks.settings.v1') ?? '{}').learned?.spray, null, { timeout: 60000 }).catch(() => {});
+    await touch('touchEnd', []);
+  }
+  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem('eugeneicks.settings.v1') ?? '{}').learned ?? {});
+  check(learned.move && learned.spray, `moving and spraying are learned, so those hints are gone (${JSON.stringify(learned)})`);
+  check(errors.length === 0, `no console errors (part 1)${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await context.close();
+  } // part 1
+
+  if (runsPart(2)) { // ecology, arsenal, traps, vents, vending, stairs, stations, patients
+  const { context, page, errors, buttonAt, panelAt, holdAt } = await openShiftPage();
+  await page.evaluate(() => {
+    const scene = window.game.scene.getScene('Game');
+    scene.player.invulnerableUntil = Number.MAX_SAFE_INTEGER;
+    scene.unlockRoom('halls');
+  });
 
   // SPORE POD: front armor blocks, the back takes extra, UV pierces it, Sinus Purge flips it over
   const pod = await page.evaluate(() => {
@@ -1147,7 +1180,20 @@ try {
     return !scene.waves.roundActive;
   }, null, { timeout: 6000 }).then(() => true, () => false);
   check(ended, `the round ends once the last germ is gone (round ${farm.round})`);
+  check(errors.length === 0, `no console errors (part 2)${errors.length ? ': ' + errors.join(' | ') : ''}`);
+  await context.close();
+  } // part 2
 
+  if (runsPart(3)) { // 4 bosses, special round 7, death/restart, auto-pause, residency board, debug switches
+  const { context, page, errors } = await openShiftPage();
+  await page.evaluate(() => {
+    const scene = window.game.scene.getScene('Game');
+    scene.player.invulnerableUntil = Number.MAX_SAFE_INTEGER;
+    // Disinfect a basic germ so firstKill ("Hand Hygiene Compliant"), lifetime basic kills, score and CME are earned.
+    scene.spawnGermAt('basic', scene.player.x + 120, scene.player.y, true);
+    const basic = scene.germs.getChildren().find((g) => g.active && g.def.id === 'basic');
+    if (basic) scene.damageGerm(basic, 99999, 0, 0, 'squirtBottle');
+  });
 
   // Crystal the Practice Manager: spawn her near Eugene and walk her through every move
   await page.evaluate(() => {
@@ -1550,26 +1596,6 @@ try {
   });
   check(t1 - t0 < 1000, `game time stands still while paused (${Math.round(t1 - t0)} ms passed over a 2 s pause)`);
 
-  check(end.x > start.x + 20 && end.y < start.y - 20, `Eugene moved up-right (${start.x | 0},${start.y | 0}) -> (${end.x | 0},${end.y | 0})`);
-  check(Math.abs(end.rotation - -Math.PI / 4) < 0.3, `Eugene faces where he walks (up-right), rotation ${end.rotation.toFixed(2)}`);
-  check(firstHint.includes('MOVE'), `a new player is shown how to move ("${firstHint}")`);
-  // On a slow runner another hint (Sinus Purge, the pour) can take the screen before SPRAY is learned. If so, give
-  // SPRAY its moment now: one held germ in range, and hold the button until the hint is learned.
-  const sprayLearned = () => page.evaluate(() => !!JSON.parse(localStorage.getItem('eugeneicks.settings.v1') ?? '{}').learned?.spray);
-  if (!(await sprayLearned())) {
-    await page.evaluate(() => {
-      const sc = window.game.scene.getScene('Game');
-      sc.spawnGermAt('basic', sc.player.x + 120, sc.player.y, true);
-      for (const g of sc.germs.getChildren()) if (g.active) { g.maxHp = g.hp = 5000; g.freezeFor(sc.time.now, 60000); }
-    });
-    const held = await buttonAt('sprayButton');
-    await touch('touchStart', [{ ...held, id: 4 }]);
-    await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('eugeneicks.settings.v1') ?? '{}').learned?.spray, null, { timeout: 60000 }).catch(() => {});
-    await touch('touchEnd', []);
-  }
-  const learned = await page.evaluate(() => JSON.parse(localStorage.getItem('eugeneicks.settings.v1') ?? '{}').learned ?? {});
-  check(learned.move && learned.spray, `moving and spraying are learned, so those hints are gone (${JSON.stringify(learned)})`);
-
   // RESIDENCY BOARD (M15): from the title, buy a Specialty with CME, read the Atlas, and start a shift with it
   await page.evaluate(() => {
     const sc = window.game.scene;
@@ -1658,7 +1684,7 @@ try {
   check(/p95/.test(dbgState.overlay) && /germs \d+/.test(dbgState.overlay), `debug overlay shows frame times and counts (${dbgState.overlay.split('\n')[0]})`);
   check(dbgErrors.length === 0, `no errors in debug mode${dbgErrors.length ? ': ' + dbgErrors.join(' | ') : ''}`);
   await context.close();
-  } // part 1
+  } // part 3
 
   // TODAY'S SHIFT, MODIFIERS, DIFFICULTY (M17)
   const fresh17 = async (query = '', init) => {
@@ -1688,7 +1714,7 @@ try {
     if (at) await p.touchscreen.tap(at.x, at.y);
     return !!at;
   };
-  if (runsPart(2)) { // daily shift, modifiers, portrait, offline, hiring, the Pals
+  if (runsPart(4)) { // daily shift, modifiers, portrait, offline, hiring, the Pals
   {
     const { c, p, errs } = await fresh17();
     const days = await p.evaluate(() => {
@@ -2046,7 +2072,7 @@ try {
   }
   } // part 2
 
-  if (runsPart(3)) { // scribes, front desk, saving, the Miracle Cure, the iPhone app
+  if (runsPart(5)) { // scribes, front desk, saving, the Miracle Cure, the iPhone app
   // THE SCRIBES (M18): hired on the Residency Board, then their pill drops; ?scribe= brings one for the whole shift.
   // Each one follows Eugene, disinfects a germ and shames a violating patient into cleaning up (with the reward).
   const scribeWorks = async (pg, id) => {
@@ -2541,7 +2567,7 @@ try {
   }
   } // part 3
 } catch (e) {
-  check(false, String(e) + (errors.length ? " | errors: " + errors.join(" | ") : ""));
+  check(false, String(e));
 } finally {
   await browser.close();
   server.httpServer.close();

@@ -1,10 +1,17 @@
 name: CI
 
 # A branch is tested through its pull request. Running on every branch push too tested each commit twice.
+# Docs-only changes skip CI; manual workflow_dispatch always runs.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       full:
@@ -20,8 +27,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Pushes and pull requests: the checks and four shares of the quick browser tests run side by side. The build takes
-  # about 10 s, so each job makes its own instead of waiting for another job's.
+  # Pushes and pull requests: unit/bundle checks and balanced quick browser tests run side by side.
+  # Heavy software-WebGL 3D boot runs in its own shard while fast 2D @smoke tests run with --workers=2.
   checks:
     if: github.event_name != 'workflow_dispatch' || !inputs.full
     runs-on: ubuntu-24.04
@@ -39,14 +46,17 @@ jobs:
       - run: npm run test:bundle
 
   quick-smoke:
-    name: quick smoke ${{ matrix.shard }} of 4
+    name: ${{ matrix.suite }}
     if: github.event_name != 'workflow_dispatch' || !inputs.full
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        include:
+          - { suite: quick smoke 3d, id: 3d, run: 'npm run smoke:quick -- tests/e2e/fps3d.spec.ts' }
+          - { suite: quick smoke 2d 1 of 2, id: 2d-1, run: 'npm run smoke:quick -- --grep-invert "3D FPS" --workers=2 --fully-parallel --shard=1/2' }
+          - { suite: quick smoke 2d 2 of 2, id: 2d-2, run: 'npm run smoke:quick -- --grep-invert "3D FPS" --workers=2 --fully-parallel --shard=2/2' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,17 +65,31 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browser
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-chromium-${{ steps.pw.outputs.version }}
       - name: Configure Ubuntu package downloads
         run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" bash scripts/ci-apt.sh
-      - name: Install the pinned Chromium engine
+      - name: Install Playwright system deps (cache hit)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        timeout-minutes: 10
+        run: npx playwright install-deps chromium
+      - name: Install the pinned Chromium engine (cache miss)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium
       - name: Fast mobile smoke checks
-        run: npm run smoke:quick -- --fully-parallel --shard=${{ matrix.shard }}/4
+        run: ${{ matrix.run }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: web-test-results-${{ matrix.shard }}
+          name: web-test-results-${{ matrix.id }}
           path: test-results
 
   full-gate:
