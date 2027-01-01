@@ -947,24 +947,6 @@ export class FpsHud {
       this.settingsDrawer.hidden = true;
       settingsOpener.focus();
     });
-    this.settingsDrawer.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || this.settingsDrawer.hidden) return;
-      const focusables = Array.from(
-        this.settingsDrawer.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    });
 
     const toggleMute = () => {
       this.muted = this.callbacks.onMuteToggle();
@@ -974,6 +956,28 @@ export class FpsHud {
     this.root.querySelector('#set-sfx-btn')!.addEventListener('click', toggleMute);
     this.root.querySelector('#pause-sfx-btn')!.addEventListener('click', toggleMute);
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && !this.settingsDrawer.hidden) {
+        const focusables = Array.from(
+          this.settingsDrawer.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => !el.closest('[hidden]'));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (!active || !this.settingsDrawer.contains(active)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.key === 'Escape' && !this.settingsDrawer.hidden) {
         e.preventDefault();
         e.stopImmediatePropagation();

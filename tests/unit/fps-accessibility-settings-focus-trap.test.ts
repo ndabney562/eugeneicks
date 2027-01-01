@@ -9,10 +9,11 @@ describe('Wave 34: Settings drawer dialog semantics & Tab focus-trap', () => {
     expect(hudSrc).toContain('<div class="settings-backdrop" role="dialog" aria-modal="true" aria-label="Settings" hidden>');
   });
 
-  it('moves initial focus into the drawer and traps Tab/Shift+Tab within focusables', () => {
+  it('moves initial focus into the drawer and traps Tab/Shift+Tab including after backdrop clicks', () => {
     expect(hudSrc).toContain('setCloseBtn.focus();');
-    expect(hudSrc).toContain("if (e.key !== 'Tab' || this.settingsDrawer.hidden) return;");
-    expect(hudSrc).toContain('if (e.shiftKey && document.activeElement === first)');
-    expect(hudSrc).toContain('else if (!e.shiftKey && document.activeElement === last)');
+    expect(hudSrc).toContain("if (e.key === 'Tab' && !this.settingsDrawer.hidden)");
+    expect(hudSrc).toContain('if (!active || !this.settingsDrawer.contains(active))');
+    expect(hudSrc).toContain('else if (e.shiftKey && active === first)');
+    expect(hudSrc).toContain('else if (!e.shiftKey && active === last)');
   });
 });
