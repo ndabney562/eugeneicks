@@ -142,4 +142,61 @@ describe('Online Leaderboard 15s TTL Cache', () => {
     expect(second.scores).toHaveLength(1);
     expect(second.scores[0].name).toBe('Original');
   });
+
+  it('prevents an older in-flight GET from overwriting a newer GET or post-submit cache invalidation', async () => {
+    let resolveSlow!: (res: Response) => void;
+    let resolveFast!: (res: Response) => void;
+    const slowPromise = new Promise<Response>((r) => { resolveSlow = r; });
+    const fastPromise = new Promise<Response>((r) => { resolveFast = r; });
+
+    const fetchMock = vi
+      .fn()
+      .mockReturnValueOnce(slowPromise)
+      .mockReturnValueOnce(fastPromise);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const p1 = fetchOnlineLeaderboard({ mode: 'standard', difficulty: 'urgent', limit: 10 });
+    const p2 = fetchOnlineLeaderboard({ mode: 'standard', difficulty: 'urgent', limit: 10, force: true });
+
+    // Newer fetch resolves first, older fetch resolves later.
+    resolveFast(jsonRes({ ok: true, scores: [{ name: 'Fresh', score: 900, round: 5, mode: 'standard', difficulty: 'urgent', provider: 'eugene' }] }));
+    await p2;
+    resolveSlow(jsonRes({ ok: true, scores: [{ name: 'Stale', score: 100, round: 1, mode: 'standard', difficulty: 'urgent', provider: 'eugene' }] }));
+    await p1;
+
+    // Cache must still hold the newer response, not the late older one.
+    const cached = await fetchOnlineLeaderboard({ mode: 'standard', difficulty: 'urgent', limit: 10 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(cached.scores[0].name).toBe('Fresh');
+
+    // A GET started before submitOnlineScore completes must not repopulate the cache after submit clears it.
+    clearLeaderboardCache();
+    let resolvePreSubmit!: (res: Response) => void;
+    const preSubmitGet = new Promise<Response>((r) => { resolvePreSubmit = r; });
+    fetchMock
+      .mockReturnValueOnce(preSubmitGet)
+      .mockResolvedValueOnce(jsonRes({ ok: true, submitted: { name: 'After' } }, 201))
+      .mockResolvedValueOnce(jsonRes({ ok: true, scores: [{ name: 'After', score: 999, round: 6, mode: 'standard', difficulty: 'urgent', provider: 'eugene' }] }));
+
+    const pendingGet = fetchOnlineLeaderboard({ mode: 'standard', difficulty: 'urgent', limit: 10 });
+    await submitOnlineScore({ name: 'After', score: 999, round: 6, mode: 'standard', difficulty: 'urgent', provider: 'eugene' });
+    resolvePreSubmit(jsonRes({ ok: true, scores: [{ name: 'Before', score: 50, round: 1, mode: 'standard', difficulty: 'urgent', provider: 'eugene' }] }));
+    await pendingGet;
+
+    const afterSubmit = await fetchOnlineLeaderboard({ mode: 'standard', difficulty: 'urgent', limit: 10 });
+    expect(afterSubmit.scores[0].name).toBe('After');
+  });
+
+  it('bypasses HTTP and edge caches on manual force refresh', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      jsonRes({ ok: true, scores: [{ name: 'Live', score: 500, round: 3, mode: 'standard', difficulty: 'urgent', provider: 'eugene' }] }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchOnlineLeaderboard({ mode: 'standard', difficulty: 'urgent', limit: 10, force: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [reqUrl, reqInit] = fetchMock.mock.calls[0];
+    expect(String(reqUrl)).toContain('refresh=1');
+    expect((reqInit as RequestInit).cache).toBe('no-store');
+  });
 });
