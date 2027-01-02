@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   handleRequest,
   validateName,
@@ -182,5 +182,132 @@ describe('Leaderboard Worker & API', () => {
     expect(executed[0].query).toContain('WHERE mode = ? AND difficulty = ?');
     expect(executed[0].params[0]).toBe('standard');
     expect(executed[0].params[1]).toBe('urgent');
+  });
+
+  it('caches GET /api/scores by canonical key across reordered params and purges on POST', async () => {
+    const store = new Map<string, Response>();
+    const mockCache = {
+      async match(key: RequestInfo | URL) {
+        const k = typeof key === 'string' ? key : key instanceof URL ? key.toString() : key.url;
+        const found = store.get(k);
+        return found ? found.clone() : undefined;
+      },
+      async put(key: RequestInfo | URL, res: Response) {
+        const k = typeof key === 'string' ? key : key instanceof URL ? key.toString() : key.url;
+        store.set(k, res.clone());
+      },
+      async delete(key: RequestInfo | URL) {
+        const k = typeof key === 'string' ? key : key instanceof URL ? key.toString() : key.url;
+        return store.delete(k);
+      },
+    };
+    vi.stubGlobal('caches', { default: mockCache });
+
+    const sample = [
+      { name: 'Player1', score: 9000, round: 8, mode: 'standard', difficulty: 'urgent', provider: 'kaya' },
+    ];
+    const { db, executed } = createMockDb(sample);
+
+    // 1. First GET -> MISS, queries D1 once
+    const res1 = await handleRequest(
+      new Request('https://worker.test/api/scores?mode=standard&difficulty=urgent&limit=10'),
+      { DB: db },
+    );
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get('X-Cache')).toBe('MISS');
+    expect(executed.length).toBe(1);
+
+    // 2. Second GET with reordered query params -> HIT, 0 extra D1 queries
+    const res2 = await handleRequest(
+      new Request('https://worker.test/api/scores?limit=10&difficulty=urgent&mode=standard'),
+      { DB: db },
+    );
+    expect(res2.status).toBe(200);
+    expect(res2.headers.get('X-Cache')).toBe('HIT');
+    expect(executed.length).toBe(1);
+    expect((await res2.json()).scores).toHaveLength(1);
+
+    // 3. Also populate provider-filtered cache key
+    const resProv1 = await handleRequest(
+      new Request('https://worker.test/api/scores?provider=kaya&mode=standard&difficulty=urgent&limit=10'),
+      { DB: db },
+    );
+    expect(resProv1.headers.get('X-Cache')).toBe('MISS');
+    expect(executed.length).toBe(2);
+
+    // 4. POST /api/scores purges both unfiltered & provider-filtered limit=10 keys
+    const postRes = await handleRequest(
+      new Request('https://worker.test/api/scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'NewTop',
+          score: 15000,
+          round: 12,
+          mode: 'standard',
+          difficulty: 'urgent',
+          provider: 'kaya',
+        }),
+      }),
+      { DB: db },
+    );
+    expect(postRes.status).toBe(201);
+    expect(executed.length).toBe(3);
+
+    // 5. Subsequent GETs miss cache and see the newly inserted score
+    const resAfterUnfiltered = await handleRequest(
+      new Request('https://worker.test/api/scores?mode=standard&difficulty=urgent&limit=10'),
+      { DB: db },
+    );
+    expect(resAfterUnfiltered.headers.get('X-Cache')).toBe('MISS');
+    expect((await resAfterUnfiltered.json()).scores).toHaveLength(2);
+
+    const resAfterProvider = await handleRequest(
+      new Request('https://worker.test/api/scores?mode=standard&difficulty=urgent&provider=kaya&limit=10'),
+      { DB: db },
+    );
+    expect(resAfterProvider.headers.get('X-Cache')).toBe('MISS');
+    expect((await resAfterProvider.json()).scores).toHaveLength(2);
+    expect(executed.length).toBe(5);
+  });
+
+  it('never caches 4xx or 5xx responses in caches.default', async () => {
+    const putSpy = vi.fn();
+    vi.stubGlobal('caches', {
+      default: {
+        match: vi.fn().mockResolvedValue(undefined),
+        put: putSpy,
+        delete: vi.fn().mockResolvedValue(false),
+      },
+    });
+
+    const failingDb: D1Database = {
+      prepare() {
+        return {
+          bind() {
+            return this;
+          },
+          async all() {
+            throw new Error('D1 unavailable');
+          },
+          async run() {
+            throw new Error('D1 unavailable');
+          },
+        };
+      },
+    };
+
+    const badModeRes = await handleRequest(
+      new Request('https://worker.test/api/scores?mode=invalidMode'),
+      { DB: failingDb },
+    );
+    expect(badModeRes.status).toBe(400);
+
+    const dbErrRes = await handleRequest(
+      new Request('https://worker.test/api/scores?mode=standard&difficulty=urgent'),
+      { DB: failingDb },
+    );
+    expect(dbErrRes.status).toBe(500);
+    expect(putSpy).not.toHaveBeenCalled();
   });
 });

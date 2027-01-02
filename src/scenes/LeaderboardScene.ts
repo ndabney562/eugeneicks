@@ -176,7 +176,7 @@ export class LeaderboardScene extends Phaser.Scene {
       fontStyle: '900',
       color: '#04242c',
       padding: { x: 28, y: 9 },
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerup', () => this.loadScores());
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true }).on('pointerup', () => this.loadScores(true));
 
     const rb = refreshBtn.getBounds();
     frameGfx.fillStyle(0x03131a, 0.35).fillRoundedRect(rb.x, rb.y + 3, rb.width, rb.height, 18);
@@ -230,7 +230,7 @@ export class LeaderboardScene extends Phaser.Scene {
     });
   }
 
-  private async loadScores(): Promise<void> {
+  private async loadScores(force = false): Promise<void> {
     const request = ++this.requestSerial;
     this.rowsContainer.removeAll(true);
     this.statusText.setText('Fetching scores...').setVisible(true);
@@ -240,6 +240,7 @@ export class LeaderboardScene extends Phaser.Scene {
       mode: this.mode,
       difficulty: this.difficulty,
       limit: 10,
+      force,
     });
 
     if (request !== this.requestSerial || !this.sys.isActive()) return;

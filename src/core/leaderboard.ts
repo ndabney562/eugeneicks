@@ -37,6 +37,22 @@ export interface LeaderboardFilter {
   difficulty?: DifficultyId;
   provider?: string;
   limit?: number;
+  force?: boolean;
+}
+
+const LEADERBOARD_CACHE_TTL_MS = 15_000;
+
+interface LeaderboardCacheEntry {
+  apiUrl: string;
+  expiresAt: number;
+  scores: LeaderboardEntry[];
+}
+
+const leaderboardCache = new Map<string, LeaderboardCacheEntry>();
+
+/** Clear the in-memory leaderboard cache (intended for test isolation). */
+export function clearLeaderboardCache(): void {
+  leaderboardCache.clear();
 }
 
 const NAME_KEY = 'eugeneicks.leaderboard.name';
@@ -123,6 +139,10 @@ export async function submitOnlineScore(submission: ScoreSubmission): Promise<{ 
       return { ok: false, error: (errJson as any)?.error ?? `HTTP ${res.status}` };
     }
 
+    for (const [key, entry] of leaderboardCache.entries()) {
+      if (entry.apiUrl === apiUrl) leaderboardCache.delete(key);
+    }
+
     return { ok: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Network error';
@@ -145,6 +165,16 @@ export async function fetchOnlineLeaderboard(filter: LeaderboardFilter = {}): Pr
 
   const url = `${apiUrl}/api/scores?${params.toString()}`;
 
+  if (!filter.force) {
+    const cached = leaderboardCache.get(url);
+    if (cached) {
+      if (Date.now() < cached.expiresAt) {
+        return { ok: true, scores: cached.scores.map((s) => ({ ...s })) };
+      }
+      leaderboardCache.delete(url);
+    }
+  }
+
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
@@ -162,7 +192,13 @@ export async function fetchOnlineLeaderboard(filter: LeaderboardFilter = {}): Pr
     }
 
     const data = await res.json();
-    return { ok: true, scores: data.scores ?? [] };
+    const scores: LeaderboardEntry[] = Array.isArray(data.scores) ? data.scores : [];
+    leaderboardCache.set(url, {
+      apiUrl,
+      expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS,
+      scores: scores.map((s) => ({ ...s })),
+    });
+    return { ok: true, scores: scores.map((s) => ({ ...s })) };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Network error';
     return { ok: false, scores: [], error: msg };

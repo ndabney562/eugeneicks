@@ -35,7 +35,7 @@ test('late leaderboard responses cannot overwrite a rebuilt table or a closed sc
   await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   expect(await labels()).toContain('Fresh');
   expect(await labels()).not.toContain('Stale');
-  await page.evaluate(() => { void window.game.scene.getScene('Leaderboard').loadScores(); });
+  await page.evaluate(() => { void window.game.scene.getScene('Leaderboard').loadScores(true); });
   await expect.poll(() => requests.length).toBe(3);
   await page.keyboard.press('Escape');
   await active(page, 'Title');
