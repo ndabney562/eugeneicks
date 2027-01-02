@@ -37,6 +37,26 @@ export interface LeaderboardFilter {
   difficulty?: DifficultyId;
   provider?: string;
   limit?: number;
+  force?: boolean;
+}
+
+const LEADERBOARD_CACHE_TTL_MS = 15_000;
+
+interface LeaderboardCacheEntry {
+  apiUrl: string;
+  expiresAt: number;
+  scores: LeaderboardEntry[];
+}
+
+const leaderboardCache = new Map<string, LeaderboardCacheEntry>();
+const latestFetchSeq = new Map<string, number>();
+let submitGeneration = 0;
+
+/** Clear the in-memory leaderboard cache (intended for test isolation). */
+export function clearLeaderboardCache(): void {
+  leaderboardCache.clear();
+  latestFetchSeq.clear();
+  submitGeneration += 1;
 }
 
 const NAME_KEY = 'eugeneicks.leaderboard.name';
@@ -123,6 +143,11 @@ export async function submitOnlineScore(submission: ScoreSubmission): Promise<{ 
       return { ok: false, error: (errJson as any)?.error ?? `HTTP ${res.status}` };
     }
 
+    submitGeneration += 1;
+    for (const [key, entry] of leaderboardCache.entries()) {
+      if (entry.apiUrl === apiUrl) leaderboardCache.delete(key);
+    }
+
     return { ok: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Network error';
@@ -143,17 +168,42 @@ export async function fetchOnlineLeaderboard(filter: LeaderboardFilter = {}): Pr
     return { ok: false, scores: [], error: 'Leaderboard backend pending deployment' };
   }
 
-  const url = `${apiUrl}/api/scores?${params.toString()}`;
+  const cacheKey = `${apiUrl}/api/scores?${params.toString()}`;
+
+  if (!filter.force) {
+    const cached = leaderboardCache.get(cacheKey);
+    if (cached) {
+      if (Date.now() < cached.expiresAt) {
+        return { ok: true, scores: cached.scores.map((s) => ({ ...s })) };
+      }
+      leaderboardCache.delete(cacheKey);
+    }
+  }
+
+  const requestSubmitGen = submitGeneration;
+  const requestSeq = (latestFetchSeq.get(cacheKey) ?? 0) + 1;
+  latestFetchSeq.set(cacheKey, requestSeq);
+
+  const fetchParams = new URLSearchParams(params);
+  if (filter.force) {
+    fetchParams.set('refresh', '1');
+  }
+  const fetchUrl = `${apiUrl}/api/scores?${fetchParams.toString()}`;
 
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
 
-    const res = await fetch(url, {
+    const fetchInit: RequestInit = {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
       signal: controller.signal,
-    });
+    };
+    if (filter.force) {
+      fetchInit.cache = 'no-store';
+    }
+
+    const res = await fetch(fetchUrl, fetchInit);
     clearTimeout(timeoutId);
 
     if (!res.ok) {
@@ -162,7 +212,15 @@ export async function fetchOnlineLeaderboard(filter: LeaderboardFilter = {}): Pr
     }
 
     const data = await res.json();
-    return { ok: true, scores: data.scores ?? [] };
+    const scores: LeaderboardEntry[] = Array.isArray(data.scores) ? data.scores : [];
+    if (submitGeneration === requestSubmitGen && latestFetchSeq.get(cacheKey) === requestSeq) {
+      leaderboardCache.set(cacheKey, {
+        apiUrl,
+        expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS,
+        scores: scores.map((s) => ({ ...s })),
+      });
+    }
+    return { ok: true, scores: scores.map((s) => ({ ...s })) };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Network error';
     return { ok: false, scores: [], error: msg };

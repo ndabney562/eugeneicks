@@ -7,6 +7,10 @@ export interface Env {
   DB: D1Database;
 }
 
+export interface ExecutionContextLike {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
 export interface D1Database {
   prepare(query: string): D1PreparedStatement;
 }
@@ -68,7 +72,26 @@ function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, 
   });
 }
 
-export async function handleRequest(request: Request, env: Env): Promise<Response> {
+function getEdgeCache(): Cache | undefined {
+  return typeof caches !== 'undefined'
+    ? (caches as unknown as { default?: Cache }).default
+    : undefined;
+}
+
+const MAX_SCORES_LIMIT = 50;
+
+function canonicalScoresCacheKey(
+  origin: string,
+  opts: { difficulty: string; mode: string; provider?: string },
+): string {
+  return `${origin}/api/scores?difficulty=${opts.difficulty}&limit=${MAX_SCORES_LIMIT}&mode=${opts.mode}&provider=${opts.provider ?? ''}`;
+}
+
+export async function handleRequest(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContextLike,
+): Promise<Response> {
   const url = new URL(request.url);
 
   // CORS preflight
@@ -99,6 +122,40 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       return jsonResponse({ ok: false, error: 'Invalid provider' }, 400);
     }
 
+    const edgeCache = getEdgeCache();
+    const cacheKey = canonicalScoresCacheKey(url.origin, {
+      difficulty,
+      mode,
+      provider,
+    });
+    const refreshParam = url.searchParams.get('refresh');
+    const reqCacheControl = (request.headers.get('cache-control') ?? '').toLowerCase();
+    const bypassCache =
+      refreshParam === '1'
+      || refreshParam === 'true'
+      || reqCacheControl.includes('no-cache')
+      || reqCacheControl.includes('no-store');
+
+    if (edgeCache && !bypassCache) {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) {
+        try {
+          const cachedData = (await cached.json()) as { ok?: boolean; scores?: unknown[] };
+          const allScores = Array.isArray(cachedData?.scores) ? cachedData.scores : [];
+          return jsonResponse(
+            { ok: true, scores: allScores.slice(0, limit) },
+            200,
+            {
+              'Cache-Control': 'public, max-age=15',
+              'X-Cache': 'HIT',
+            },
+          );
+        } catch {
+          // Fall through to D1 if cached body is unreadable.
+        }
+      }
+    }
+
     try {
       let query: string;
       let params: unknown[];
@@ -108,21 +165,41 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
                  WHERE mode = ? AND difficulty = ? AND provider = ?
                  ORDER BY score DESC, round DESC, id ASC
                  LIMIT ?`;
-        params = [mode, difficulty, provider, limit];
+        params = [mode, difficulty, provider, MAX_SCORES_LIMIT];
       } else {
         query = `SELECT id, name, score, round, mode, difficulty, provider, streak, kills, created_at
                  FROM scores
                  WHERE mode = ? AND difficulty = ?
                  ORDER BY score DESC, round DESC, id ASC
                  LIMIT ?`;
-        params = [mode, difficulty, limit];
+        params = [mode, difficulty, MAX_SCORES_LIMIT];
       }
 
       const { results } = await env.DB.prepare(query).bind(...params).all();
+      const allScores = Array.isArray(results) ? results : [];
+      if (edgeCache) {
+        const cacheableResponse = jsonResponse(
+          { ok: true, scores: allScores },
+          200,
+          {
+            'Cache-Control': 'public, max-age=15', // Edge cache reduces D1 reads
+            'X-Cache': 'MISS',
+          },
+        );
+        const putPromise = edgeCache.put(cacheKey, cacheableResponse).catch(() => undefined);
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(putPromise);
+        } else {
+          await putPromise;
+        }
+      }
       return jsonResponse(
-        { ok: true, scores: results },
+        { ok: true, scores: allScores.slice(0, limit) },
         200,
-        { 'Cache-Control': 'public, max-age=15' } // Edge cache reduces D1 reads
+        {
+          'Cache-Control': bypassCache ? 'no-store' : 'public, max-age=15',
+          'X-Cache': bypassCache ? 'BYPASS' : 'MISS',
+        },
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Database error';
@@ -191,6 +268,18 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         kills,
         now
       ).run();
+
+      const edgeCache = getEdgeCache();
+      if (edgeCache) {
+        const keysToPurge = [
+          canonicalScoresCacheKey(url.origin, { difficulty, mode }),
+          canonicalScoresCacheKey(url.origin, { difficulty, mode, provider }),
+        ];
+        // Await edge invalidation before returning 201 so an immediate follow-up GET sees the new score.
+        await Promise.all(
+          keysToPurge.map((key) => edgeCache.delete(key).catch(() => false)),
+        );
+      }
 
       return jsonResponse({
         ok: true,

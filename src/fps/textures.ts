@@ -7,6 +7,63 @@ export interface PbrTextureSet {
   normalMap: THREE.CanvasTexture;
 }
 
+interface SurfaceCanvasMaps {
+  roughC: HTMLCanvasElement;
+  bumpC: HTMLCanvasElement;
+  normalC: HTMLCanvasElement;
+}
+
+interface PbrCanvasMaps extends SurfaceCanvasMaps {
+  albedoC: HTMLCanvasElement;
+}
+
+const canvasCache = new Map<string, HTMLCanvasElement>();
+const surfaceCache = new Map<string, SurfaceCanvasMaps>();
+const pbrMapsCache = new Map<string, PbrCanvasMaps>();
+
+/** Clear all memoized procedural HTMLCanvasElement bitmaps (intended for tests). */
+export function clearProceduralCanvasCache(): void {
+  canvasCache.clear();
+  surfaceCache.clear();
+  pbrMapsCache.clear();
+}
+
+function getOrCreateCanvas(key: string, build: () => HTMLCanvasElement): HTMLCanvasElement {
+  let c = canvasCache.get(key);
+  if (!c) {
+    c = build();
+    canvasCache.set(key, c);
+  }
+  return c;
+}
+
+function getOrCreateSurfaceMaps(key: string, build: () => SurfaceCanvasMaps): SurfaceCanvasMaps {
+  let entry = surfaceCache.get(key);
+  if (!entry) {
+    entry = build();
+    surfaceCache.set(key, entry);
+  }
+  return entry;
+}
+
+function getOrCreatePbrCanvases(key: string, build: () => PbrCanvasMaps): PbrCanvasMaps {
+  let entry = pbrMapsCache.get(key);
+  if (!entry) {
+    entry = build();
+    pbrMapsCache.set(key, entry);
+  }
+  return entry;
+}
+
+function finalizePbrSet(maps: PbrCanvasMaps, repeatX: number, repeatY: number): PbrTextureSet {
+  return {
+    map: finalizeTexture(maps.albedoC, repeatX, repeatY, true),
+    roughnessMap: finalizeTexture(maps.roughC, repeatX, repeatY, false),
+    bumpMap: finalizeTexture(maps.bumpC, repeatX, repeatY, false),
+    normalMap: finalizeTexture(maps.normalC, repeatX, repeatY, false),
+  };
+}
+
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
@@ -83,376 +140,446 @@ function hash2(x: number, y: number): number {
 /** Clean satin-matte clinical terrazzo/linoleum with waxed traffic specular sheen and mineral flecks. */
 export function createFloorTextures(tintHex = 0xdbece8, repeatX = 12, repeatY = 12): PbrTextureSet {
   const size = 512;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
-
-  // Deep gritty dark clinical terrazzo so flashlight & lights carve dramatic reflections
-  const base = new THREE.Color(tintHex).lerp(new THREE.Color(0x3a4950), 0.58);
-  const light = base.clone().multiplyScalar(1.06);
-  const dark = base.clone().multiplyScalar(0.88);
   const tile = size / 4;
+  const normalizedTint = new THREE.Color(tintHex).getHex();
 
-  for (let gy = 0; gy < 4; gy++) {
-    for (let gx = 0; gx < 4; gx++) {
-      const alt = (gx + gy) % 2 === 0;
-      const jitter = 0.92 + hash2(gx * 7, gy * 11) * 0.16;
-      const col = (alt ? light : dark).clone().multiplyScalar(jitter);
-      aCtx.fillStyle = `#${col.getHexString()}`;
-      aCtx.fillRect(gx * tile, gy * tile, tile, tile);
+  const surface = getOrCreateSurfaceMaps('floor:surface', () => {
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
 
-      // Strong waxed specular vs scuffed matte roughness contrast (55..220)
-      const isWaxedLane = (gx === 1 || gx === 2) || ((gx + gy) % 2 === 0);
-      const rv = isWaxedLane
-        ? Math.round(62 + hash2(gx + 3, gy) * 32)
-        : Math.round(168 + hash2(gx, gy) * 52);
-      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-      rCtx.fillRect(gx * tile, gy * tile, tile, tile);
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        // Strong waxed specular vs scuffed matte roughness contrast (55..220)
+        const isWaxedLane = (gx === 1 || gx === 2) || ((gx + gy) % 2 === 0);
+        const rv = isWaxedLane
+          ? Math.round(62 + hash2(gx + 3, gy) * 32)
+          : Math.round(168 + hash2(gx, gy) * 52);
+        rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+        rCtx.fillRect(gx * tile, gy * tile, tile, tile);
 
-      bCtx.fillStyle = 'rgb(165,165,165)';
-      bCtx.fillRect(gx * tile, gy * tile, tile, tile);
-
-      // Denser terrazzo mineral flecks
-      for (let i = 0; i < 120; i++) {
-        const sx = gx * tile + hash2(gx * 97 + i, gy * 13) * tile;
-        const sy = gy * tile + hash2(gx * 31, gy * 83 + i) * tile;
-        const alpha = 0.035 + hash2(i, gx + gy) * 0.065;
-        aCtx.fillStyle = i % 3 === 0 ? `rgba(255,255,255,${alpha})` : `rgba(20,32,38,${alpha})`;
-        aCtx.fillRect(sx, sy, 2, 2);
+        bCtx.fillStyle = 'rgb(165,165,165)';
+        bCtx.fillRect(gx * tile, gy * tile, tile, tile);
       }
     }
-  }
 
-  // Glossy damp/wax streaks + darker rubber boot scuff arcs
-  for (let i = 0; i < 28; i++) {
-    const x1 = hash2(i, 1.3) * size;
-    const y1 = hash2(2.7, i) * size;
-    const len = 18 + hash2(i, 4.1) * 52;
-    const ang = hash2(i, 9.2) * Math.PI * 2;
-    const isWet = i % 3 === 0;
-    aCtx.strokeStyle = isWet ? 'rgba(12,22,28,0.08)' : 'rgba(14,20,24,0.095)';
-    aCtx.lineWidth = isWet ? 5 : 2.5;
-    aCtx.beginPath();
-    aCtx.moveTo(x1, y1);
-    aCtx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
-    aCtx.stroke();
+    // Glossy damp/wax streaks + darker rubber boot scuff arcs
+    for (let i = 0; i < 28; i++) {
+      const x1 = hash2(i, 1.3) * size;
+      const y1 = hash2(2.7, i) * size;
+      const len = 18 + hash2(i, 4.1) * 52;
+      const ang = hash2(i, 9.2) * Math.PI * 2;
+      const isWet = i % 3 === 0;
 
-    rCtx.strokeStyle = isWet ? 'rgba(55,55,55,0.65)' : 'rgba(220,220,220,0.42)';
-    rCtx.lineWidth = isWet ? 6 : 3;
-    rCtx.beginPath();
-    rCtx.moveTo(x1, y1);
-    rCtx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
-    rCtx.stroke();
-  }
-
-  // Crisp dark matte tile grout lines
-  aCtx.strokeStyle = 'rgba(8, 15, 19, 0.58)';
-  aCtx.lineWidth = 3;
-  rCtx.strokeStyle = 'rgb(240,240,240)';
-  rCtx.lineWidth = 3;
-  bCtx.strokeStyle = 'rgb(75,75,75)';
-  bCtx.lineWidth = 3;
-
-  for (let i = 0; i <= 4; i++) {
-    const p = i * tile;
-    for (const ctx of [aCtx, rCtx, bCtx]) {
-      ctx.beginPath();
-      ctx.moveTo(p, 0);
-      ctx.lineTo(p, size);
-      ctx.moveTo(0, p);
-      ctx.lineTo(size, p);
-      ctx.stroke();
+      rCtx.strokeStyle = isWet ? 'rgba(55,55,55,0.65)' : 'rgba(220,220,220,0.42)';
+      rCtx.lineWidth = isWet ? 6 : 3;
+      rCtx.beginPath();
+      rCtx.moveTo(x1, y1);
+      rCtx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
+      rCtx.stroke();
     }
-  }
 
-  return {
-    map: finalizeTexture(albedoC, repeatX, repeatY, true),
-    roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
-    bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.8), repeatX, repeatY, false),
-  };
+    // Crisp dark matte tile grout lines
+    rCtx.strokeStyle = 'rgb(240,240,240)';
+    rCtx.lineWidth = 3;
+    bCtx.strokeStyle = 'rgb(75,75,75)';
+    bCtx.lineWidth = 3;
+
+    for (let i = 0; i <= 4; i++) {
+      const p = i * tile;
+      for (const ctx of [rCtx, bCtx]) {
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, size);
+        ctx.moveTo(0, p);
+        ctx.lineTo(size, p);
+        ctx.stroke();
+      }
+    }
+
+    return {
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 2.8),
+    };
+  });
+
+  const albedoC = getOrCreateCanvas(`floor:albedo:${normalizedTint}`, () => {
+    const [c, aCtx] = makeCanvas(size, size);
+
+    // Deep gritty dark clinical terrazzo so flashlight & lights carve dramatic reflections
+    const base = new THREE.Color(normalizedTint).lerp(new THREE.Color(0x3a4950), 0.58);
+    const light = base.clone().multiplyScalar(1.06);
+    const dark = base.clone().multiplyScalar(0.88);
+
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const alt = (gx + gy) % 2 === 0;
+        const jitter = 0.92 + hash2(gx * 7, gy * 11) * 0.16;
+        const col = (alt ? light : dark).clone().multiplyScalar(jitter);
+        aCtx.fillStyle = `#${col.getHexString()}`;
+        aCtx.fillRect(gx * tile, gy * tile, tile, tile);
+
+        // Denser terrazzo mineral flecks
+        for (let i = 0; i < 120; i++) {
+          const sx = gx * tile + hash2(gx * 97 + i, gy * 13) * tile;
+          const sy = gy * tile + hash2(gx * 31, gy * 83 + i) * tile;
+          const alpha = 0.035 + hash2(i, gx + gy) * 0.065;
+          aCtx.fillStyle = i % 3 === 0 ? `rgba(255,255,255,${alpha})` : `rgba(20,32,38,${alpha})`;
+          aCtx.fillRect(sx, sy, 2, 2);
+        }
+      }
+    }
+
+    // Glossy damp/wax streaks + darker rubber boot scuff arcs
+    for (let i = 0; i < 28; i++) {
+      const x1 = hash2(i, 1.3) * size;
+      const y1 = hash2(2.7, i) * size;
+      const len = 18 + hash2(i, 4.1) * 52;
+      const ang = hash2(i, 9.2) * Math.PI * 2;
+      const isWet = i % 3 === 0;
+      aCtx.strokeStyle = isWet ? 'rgba(12,22,28,0.08)' : 'rgba(14,20,24,0.095)';
+      aCtx.lineWidth = isWet ? 5 : 2.5;
+      aCtx.beginPath();
+      aCtx.moveTo(x1, y1);
+      aCtx.lineTo(x1 + Math.cos(ang) * len, y1 + Math.sin(ang) * len);
+      aCtx.stroke();
+    }
+
+    // Crisp dark matte tile grout lines
+    aCtx.strokeStyle = 'rgba(8, 15, 19, 0.58)';
+    aCtx.lineWidth = 3;
+    for (let i = 0; i <= 4; i++) {
+      const p = i * tile;
+      aCtx.beginPath();
+      aCtx.moveTo(p, 0);
+      aCtx.lineTo(p, size);
+      aCtx.moveTo(0, p);
+      aCtx.lineTo(size, p);
+      aCtx.stroke();
+    }
+
+    return c;
+  });
+
+  return finalizePbrSet({ albedoC, ...surface }, repeatX, repeatY);
 }
 
 /** Architectural clinic drywall with recessed chair rail, muted slate-sage wainscot, vertical panel seams, and grime. */
 export function createWallTextures(repeatX = 4): PbrTextureSet {
-  const size = 512;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
+  const maps = getOrCreatePbrCanvases('wall', () => {
+    const size = 512;
+    const [albedoC, aCtx] = makeCanvas(size, size);
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
 
-  // Readable moody clinical drywall with gentle ceiling/floor AO (no crushed black voids)
-  const grad = aCtx.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, '#506470');
-  grad.addColorStop(0.12, '#7b919d');
-  grad.addColorStop(0.56, '#879ea9');
-  grad.addColorStop(0.585, '#3e515c');
-  grad.addColorStop(0.615, '#556c78');
-  grad.addColorStop(0.625, '#617a86');
-  grad.addColorStop(0.88, '#4a5f6b');
-  grad.addColorStop(0.93, '#2b3942');
-  grad.addColorStop(1, '#202c34');
-  aCtx.fillStyle = grad;
-  aCtx.fillRect(0, 0, size, size);
+    // Readable moody clinical drywall with gentle ceiling/floor AO (no crushed black voids)
+    const grad = aCtx.createLinearGradient(0, 0, 0, size);
+    grad.addColorStop(0, '#506470');
+    grad.addColorStop(0.12, '#7b919d');
+    grad.addColorStop(0.56, '#879ea9');
+    grad.addColorStop(0.585, '#3e515c');
+    grad.addColorStop(0.615, '#556c78');
+    grad.addColorStop(0.625, '#617a86');
+    grad.addColorStop(0.88, '#4a5f6b');
+    grad.addColorStop(0.93, '#2b3942');
+    grad.addColorStop(1, '#202c34');
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(0, 0, size, size);
 
-  // Matte paint upper, satin vinyl wainscot lower
-  rCtx.fillStyle = 'rgb(225,225,225)';
-  rCtx.fillRect(0, 0, size, size * 0.6);
-  rCtx.fillStyle = 'rgb(160,160,160)';
-  rCtx.fillRect(0, size * 0.6, size, size * 0.33);
-  rCtx.fillStyle = 'rgb(115,115,115)';
-  rCtx.fillRect(0, size * 0.93, size, size * 0.07);
+    // Matte paint upper, satin vinyl wainscot lower
+    rCtx.fillStyle = 'rgb(225,225,225)';
+    rCtx.fillRect(0, 0, size, size * 0.6);
+    rCtx.fillStyle = 'rgb(160,160,160)';
+    rCtx.fillRect(0, size * 0.6, size, size * 0.33);
+    rCtx.fillStyle = 'rgb(115,115,115)';
+    rCtx.fillRect(0, size * 0.93, size, size * 0.07);
 
-  // Stronger normal bevel contrast on chair rail & rubber cove base
-  bCtx.fillStyle = 'rgb(128,128,128)';
-  bCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(245,245,245)';
-  bCtx.fillRect(0, size * 0.58, size, 17);
-  bCtx.fillStyle = 'rgb(75,75,75)';
-  bCtx.fillRect(0, size * 0.613, size, 4);
-  bCtx.fillStyle = 'rgb(228,228,228)';
-  bCtx.fillRect(0, size * 0.928, size, size * 0.072);
+    // Stronger normal bevel contrast on chair rail & rubber cove base
+    bCtx.fillStyle = 'rgb(128,128,128)';
+    bCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = 'rgb(245,245,245)';
+    bCtx.fillRect(0, size * 0.58, size, 17);
+    bCtx.fillStyle = 'rgb(75,75,75)';
+    bCtx.fillRect(0, size * 0.613, size, 4);
+    bCtx.fillStyle = 'rgb(228,228,228)';
+    bCtx.fillRect(0, size * 0.928, size, size * 0.072);
 
-  // Faint vertical drywall panel joints every 128px
-  for (let x = 0; x < size; x += 128) {
-    aCtx.fillStyle = 'rgba(10,16,20,0.2)';
-    aCtx.fillRect(x, 0, 2, size);
-    bCtx.fillStyle = 'rgb(96,96,96)';
-    bCtx.fillRect(x, 0, 2, size);
-  }
+    // Faint vertical drywall panel joints every 128px
+    for (let x = 0; x < size; x += 128) {
+      aCtx.fillStyle = 'rgba(10,16,20,0.2)';
+      aCtx.fillRect(x, 0, 2, size);
+      bCtx.fillStyle = 'rgb(96,96,96)';
+      bCtx.fillRect(x, 0, 2, size);
+    }
 
-  // Subtle ceiling leak stains & lower wainscot scuffs
-  for (let i = 0; i < 24; i++) {
-    const sx = hash2(i, 6.1) * size;
-    const w = 4 + hash2(i, 8.4) * 14;
-    const h = 30 + hash2(2.1, i) * 60;
-    const stain = aCtx.createLinearGradient(0, 0, 0, h);
-    stain.addColorStop(0, 'rgba(12,18,22,0.24)');
-    stain.addColorStop(1, 'rgba(12,18,22,0)');
-    aCtx.fillStyle = stain;
-    aCtx.fillRect(sx, 0, w, h);
+    // Subtle ceiling leak stains & lower wainscot scuffs
+    for (let i = 0; i < 24; i++) {
+      const sx = hash2(i, 6.1) * size;
+      const w = 4 + hash2(i, 8.4) * 14;
+      const h = 30 + hash2(2.1, i) * 60;
+      const stain = aCtx.createLinearGradient(0, 0, 0, h);
+      stain.addColorStop(0, 'rgba(12,18,22,0.24)');
+      stain.addColorStop(1, 'rgba(12,18,22,0)');
+      aCtx.fillStyle = stain;
+      aCtx.fillRect(sx, 0, w, h);
 
-    const scX = hash2(i, 11.7) * size;
-    const scY = size * 0.64 + hash2(3.5, i) * (size * 0.25);
-    aCtx.strokeStyle = 'rgba(10,15,18,0.16)';
-    aCtx.lineWidth = 2;
-    aCtx.beginPath();
-    aCtx.moveTo(scX, scY);
-    aCtx.lineTo(scX + (hash2(i, 0.4) - 0.5) * 32, scY + hash2(0.9, i) * 10);
-    aCtx.stroke();
-  }
+      const scX = hash2(i, 11.7) * size;
+      const scY = size * 0.64 + hash2(3.5, i) * (size * 0.25);
+      aCtx.strokeStyle = 'rgba(10,15,18,0.16)';
+      aCtx.lineWidth = 2;
+      aCtx.beginPath();
+      aCtx.moveTo(scX, scY);
+      aCtx.lineTo(scX + (hash2(i, 0.4) - 0.5) * 32, scY + hash2(0.9, i) * 10);
+      aCtx.stroke();
+    }
 
-  for (let i = 0; i < 750; i++) {
-    const x = hash2(i, 0.7) * size;
-    const y = hash2(1.9, i) * size;
-    const v = Math.round(118 + hash2(i, 3.3) * 28);
-    bCtx.fillStyle = `rgb(${v},${v},${v})`;
-    bCtx.fillRect(x, y, 2, 2);
-    aCtx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.025)' : 'rgba(255,255,255,0.02)';
-    aCtx.fillRect(x, y, 3, 3);
-  }
+    for (let i = 0; i < 750; i++) {
+      const x = hash2(i, 0.7) * size;
+      const y = hash2(1.9, i) * size;
+      const v = Math.round(118 + hash2(i, 3.3) * 28);
+      bCtx.fillStyle = `rgb(${v},${v},${v})`;
+      bCtx.fillRect(x, y, 2, 2);
+      aCtx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.025)' : 'rgba(255,255,255,0.02)';
+      aCtx.fillRect(x, y, 3, 3);
+    }
 
-  return {
-    map: finalizeTexture(albedoC, repeatX, 1, true),
-    roughnessMap: finalizeTexture(roughC, repeatX, 1, false),
-    bumpMap: finalizeTexture(bumpC, repeatX, 1, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 3.1), repeatX, 1, false),
-  };
+    return {
+      albedoC,
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 3.1),
+    };
+  });
+
+  return finalizePbrSet(maps, repeatX, 1);
 }
 
 /** Warm architectural walnut/oak wood grain with vertical slat seams for reception desks & trim. */
 export function createWoodTexture(repeatX = 2, repeatY = 1): PbrTextureSet {
-  const size = 256;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
+  const maps = getOrCreatePbrCanvases('wood', () => {
+    const size = 256;
+    const [albedoC, aCtx] = makeCanvas(size, size);
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
 
-  aCtx.fillStyle = '#5c402c';
-  aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(155,155,155)';
-  rCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(135,135,135)';
-  bCtx.fillRect(0, 0, size, size);
+    aCtx.fillStyle = '#5c402c';
+    aCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = 'rgb(155,155,155)';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = 'rgb(135,135,135)';
+    bCtx.fillRect(0, 0, size, size);
 
-  // Organic wood grain streaks
-  for (let i = 0; i < 160; i++) {
-    const y = hash2(i, 4.7) * size;
-    const h = 1 + hash2(2.3, i) * 4;
-    const dark = i % 2 === 0;
-    aCtx.fillStyle = dark ? 'rgba(34, 20, 11, 0.22)' : 'rgba(138, 98, 66, 0.16)';
-    aCtx.fillRect(0, y, size, h);
-    rCtx.fillStyle = dark ? 'rgba(185,185,185,0.28)' : 'rgba(130,130,130,0.22)';
-    rCtx.fillRect(0, y, size, h);
-  }
+    // Organic wood grain streaks
+    for (let i = 0; i < 160; i++) {
+      const y = hash2(i, 4.7) * size;
+      const h = 1 + hash2(2.3, i) * 4;
+      const dark = i % 2 === 0;
+      aCtx.fillStyle = dark ? 'rgba(34, 20, 11, 0.22)' : 'rgba(138, 98, 66, 0.16)';
+      aCtx.fillRect(0, y, size, h);
+      rCtx.fillStyle = dark ? 'rgba(185,185,185,0.28)' : 'rgba(130,130,130,0.22)';
+      rCtx.fillRect(0, y, size, h);
+    }
 
-  // Subtle modern architectural vertical slat grooves
-  const slats = 8;
-  const slatW = size / slats;
-  aCtx.fillStyle = 'rgba(22, 13, 8, 0.42)';
-  bCtx.fillStyle = 'rgb(55,55,55)';
-  for (let i = 0; i < slats; i++) {
-    const x = i * slatW;
-    aCtx.fillRect(x, 0, 2, size);
-    bCtx.fillRect(x, 0, 3, size);
-  }
+    // Subtle modern architectural vertical slat grooves
+    const slats = 8;
+    const slatW = size / slats;
+    aCtx.fillStyle = 'rgba(22, 13, 8, 0.42)';
+    bCtx.fillStyle = 'rgb(55,55,55)';
+    for (let i = 0; i < slats; i++) {
+      const x = i * slatW;
+      aCtx.fillRect(x, 0, 2, size);
+      bCtx.fillRect(x, 0, 3, size);
+    }
 
-  return {
-    map: finalizeTexture(albedoC, repeatX, repeatY, true),
-    roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
-    bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.2), repeatX, repeatY, false),
-  };
+    return {
+      albedoC,
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 2.2),
+    };
+  });
+
+  return finalizePbrSet(maps, repeatX, repeatY);
 }
 
 /** Woven muted clinical upholstery fabric texture for modern waiting-room chairs. */
 export function createFabricTexture(baseHex = '#2c4252', repeatX = 2, repeatY = 2): PbrTextureSet {
   const size = 128;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
+  const surface = getOrCreateSurfaceMaps('fabric:surface', () => {
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
 
-  aCtx.fillStyle = baseHex;
-  aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(218,218,218)';
-  rCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(128,128,128)';
-  bCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = 'rgb(218,218,218)';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = 'rgb(128,128,128)';
+    bCtx.fillRect(0, 0, size, size);
 
-  for (let y = 0; y < size; y += 4) {
-    for (let x = 0; x < size; x += 4) {
-      const alt = ((x + y) / 4) % 2 === 0;
-      aCtx.fillStyle = alt ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
-      aCtx.fillRect(x, y, 2, 2);
-      bCtx.fillStyle = alt ? 'rgb(155,155,155)' : 'rgb(102,102,102)';
-      bCtx.fillRect(x, y, 2, 2);
+    for (let y = 0; y < size; y += 4) {
+      for (let x = 0; x < size; x += 4) {
+        const alt = ((x + y) / 4) % 2 === 0;
+        bCtx.fillStyle = alt ? 'rgb(155,155,155)' : 'rgb(102,102,102)';
+        bCtx.fillRect(x, y, 2, 2);
+      }
     }
-  }
 
-  return {
-    map: finalizeTexture(albedoC, repeatX, repeatY, true),
-    roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
-    bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 1.8), repeatX, repeatY, false),
-  };
+    return {
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 1.8),
+    };
+  });
+
+  const albedoC = getOrCreateCanvas(`fabric:albedo:${baseHex}`, () => {
+    const [c, aCtx] = makeCanvas(size, size);
+    aCtx.fillStyle = baseHex;
+    aCtx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 4) {
+      for (let x = 0; x < size; x += 4) {
+        const alt = ((x + y) / 4) % 2 === 0;
+        aCtx.fillStyle = alt ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
+        aCtx.fillRect(x, y, 2, 2);
+      }
+    }
+    return c;
+  });
+
+  return finalizePbrSet({ albedoC, ...surface }, repeatX, repeatY);
 }
 
 /** Acoustic drop-ceiling 2x4 tile grid. */
 export function createCeilingTextures(repeatX = 16, repeatY = 10): PbrTextureSet {
-  const size = 256;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
+  const maps = getOrCreatePbrCanvases('ceiling', () => {
+    const size = 256;
+    const [albedoC, aCtx] = makeCanvas(size, size);
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
 
-  aCtx.fillStyle = '#7c8f99';
-  aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(235,235,235)';
-  rCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(140,140,140)';
-  bCtx.fillRect(0, 0, size, size);
+    aCtx.fillStyle = '#7c8f99';
+    aCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = 'rgb(235,235,235)';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = 'rgb(140,140,140)';
+    bCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 420; i++) {
-    const x = hash2(i, 5.1) * size;
-    const y = hash2(7.3, i) * size;
-    aCtx.fillStyle = 'rgba(28,40,48,0.12)';
-    aCtx.fillRect(x, y, 2, 2);
-    bCtx.fillStyle = 'rgb(122,122,122)';
-    bCtx.fillRect(x, y, 2, 2);
-  }
+    for (let i = 0; i < 420; i++) {
+      const x = hash2(i, 5.1) * size;
+      const y = hash2(7.3, i) * size;
+      aCtx.fillStyle = 'rgba(28,40,48,0.12)';
+      aCtx.fillRect(x, y, 2, 2);
+      bCtx.fillStyle = 'rgb(122,122,122)';
+      bCtx.fillRect(x, y, 2, 2);
+    }
 
-  aCtx.strokeStyle = '#3b4c56';
-  aCtx.lineWidth = 7;
-  rCtx.strokeStyle = 'rgb(95,95,95)';
-  rCtx.lineWidth = 6;
-  bCtx.strokeStyle = 'rgb(230,230,230)';
-  bCtx.lineWidth = 6;
-  for (const ctx of [aCtx, rCtx, bCtx]) {
-    ctx.strokeRect(0, 0, size, size / 2);
-    ctx.strokeRect(0, size / 2, size, size / 2);
-  }
+    aCtx.strokeStyle = '#3b4c56';
+    aCtx.lineWidth = 7;
+    rCtx.strokeStyle = 'rgb(95,95,95)';
+    rCtx.lineWidth = 6;
+    bCtx.strokeStyle = 'rgb(230,230,230)';
+    bCtx.lineWidth = 6;
+    for (const ctx of [aCtx, rCtx, bCtx]) {
+      ctx.strokeRect(0, 0, size, size / 2);
+      ctx.strokeRect(0, size / 2, size, size / 2);
+    }
 
-  return {
-    map: finalizeTexture(albedoC, repeatX, repeatY, true),
-    roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
-    bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.5), repeatX, repeatY, false),
-  };
+    return {
+      albedoC,
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 2.5),
+    };
+  });
+
+  return finalizePbrSet(maps, repeatX, repeatY);
 }
 
 /** Gritty outdoor ambulance-bay asphalt with painted hazard striping. */
 export function createAsphaltTextures(repeatX = 4, repeatY = 3): PbrTextureSet {
-  const size = 256;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
+  const maps = getOrCreatePbrCanvases('asphalt', () => {
+    const size = 256;
+    const [albedoC, aCtx] = makeCanvas(size, size);
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
 
-  aCtx.fillStyle = '#1f262b';
-  aCtx.fillRect(0, 0, size, size);
-  rCtx.fillStyle = 'rgb(210,210,210)';
-  rCtx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = 'rgb(128,128,128)';
-  bCtx.fillRect(0, 0, size, size);
+    aCtx.fillStyle = '#1f262b';
+    aCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = 'rgb(210,210,210)';
+    rCtx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = 'rgb(128,128,128)';
+    bCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 1200; i++) {
-    const x = hash2(i, 1.7) * size;
-    const y = hash2(5.3, i) * size;
-    const v = Math.round(90 + hash2(i, 8.9) * 80);
-    aCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.16)';
-    aCtx.fillRect(x, y, 2, 2);
-    bCtx.fillStyle = `rgb(${v},${v},${v})`;
-    bCtx.fillRect(x, y, 2, 2);
-  }
+    for (let i = 0; i < 1200; i++) {
+      const x = hash2(i, 1.7) * size;
+      const y = hash2(5.3, i) * size;
+      const v = Math.round(90 + hash2(i, 8.9) * 80);
+      aCtx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.16)';
+      aCtx.fillRect(x, y, 2, 2);
+      bCtx.fillStyle = `rgb(${v},${v},${v})`;
+      bCtx.fillRect(x, y, 2, 2);
+    }
 
-  return {
-    map: finalizeTexture(albedoC, repeatX, repeatY, true),
-    roughnessMap: finalizeTexture(roughC, repeatX, repeatY, false),
-    bumpMap: finalizeTexture(bumpC, repeatX, repeatY, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 3.0), repeatX, repeatY, false),
-  };
+    return {
+      albedoC,
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 3.0),
+    };
+  });
+
+  return finalizePbrSet(maps, repeatX, repeatY);
 }
 
 /** Organic bumpy normal texture for 3D microbes & bosses. */
 export function createOrganicNormalTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = 'rgb(128,128,128)';
-  ctx.fillRect(0, 0, size, size);
+  const c = getOrCreateCanvas('organic:normal', () => {
+    const size = 256;
+    const [bumpC, ctx] = makeCanvas(size, size);
+    ctx.fillStyle = 'rgb(128,128,128)';
+    ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 160; i++) {
-    const x = hash2(i, 2.1) * size;
-    const y = hash2(8.4, i) * size;
-    const r = 6 + hash2(i, 6.7) * 18;
-    const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
-    const peak = i % 3 === 0 ? 235 : 40;
-    grad.addColorStop(0, `rgba(${peak},${peak},${peak},0.75)`);
-    grad.addColorStop(1, 'rgba(128,128,128,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
+    for (let i = 0; i < 160; i++) {
+      const x = hash2(i, 2.1) * size;
+      const y = hash2(8.4, i) * size;
+      const r = 6 + hash2(i, 6.7) * 18;
+      const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
+      const peak = i % 3 === 0 ? 235 : 40;
+      grad.addColorStop(0, `rgba(${peak},${peak},${peak},0.75)`);
+      grad.addColorStop(1, 'rgba(128,128,128,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-  return finalizeTexture(bumpToNormalCanvas(c, 3.2), 2, 2, false);
+    return bumpToNormalCanvas(bumpC, 3.2);
+  });
+
+  return finalizeTexture(c, 2, 2, false);
 }
 
 /** Organic bumpy bump+roughness texture for 3D microbes & bosses. */
 export function createOrganicBumpTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = 'rgb(128,128,128)';
-  ctx.fillRect(0, 0, size, size);
+  const c = getOrCreateCanvas('organic:bump', () => {
+    const size = 256;
+    const [bumpC, ctx] = makeCanvas(size, size);
+    ctx.fillStyle = 'rgb(128,128,128)';
+    ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 160; i++) {
-    const x = hash2(i, 2.1) * size;
-    const y = hash2(8.4, i) * size;
-    const r = 6 + hash2(i, 6.7) * 18;
-    const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
-    const peak = i % 3 === 0 ? 235 : 40;
-    grad.addColorStop(0, `rgba(${peak},${peak},${peak},0.75)`);
-    grad.addColorStop(1, 'rgba(128,128,128,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
+    for (let i = 0; i < 160; i++) {
+      const x = hash2(i, 2.1) * size;
+      const y = hash2(8.4, i) * size;
+      const r = 6 + hash2(i, 6.7) * 18;
+      const grad = ctx.createRadialGradient(x, y, 1, x, y, r);
+      const peak = i % 3 === 0 ? 235 : 40;
+      grad.addColorStop(0, `rgba(${peak},${peak},${peak},0.75)`);
+      grad.addColorStop(1, 'rgba(128,128,128,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return bumpC;
+  });
 
   return finalizeTexture(c, 2, 2, false);
 }
@@ -1225,156 +1352,166 @@ export function createWetPuddleTexture(): THREE.CanvasTexture {
 
 /** Waiting-room wall: warm cream paint, honey-oak chair rail, teal wainscot, dark cove base. One repeat = 3.2 m wide, floor to ceiling. */
 export function createWaitingWallTextures(): PbrTextureSet {
-  const size = 512;
-  const [albedoC, aCtx] = makeCanvas(size, size);
-  const [roughC, rCtx] = makeCanvas(size, size);
-  const [bumpC, bCtx] = makeCanvas(size, size);
-  const railTop = Math.round(size * 0.615);
-  const railH = 17;
-  const dadoTop = railTop + railH;
-  const baseTop = Math.round(size * 0.945);
+  const maps = getOrCreatePbrCanvases('waitingWall', () => {
+    const size = 512;
+    const [albedoC, aCtx] = makeCanvas(size, size);
+    const [roughC, rCtx] = makeCanvas(size, size);
+    const [bumpC, bCtx] = makeCanvas(size, size);
+    const railTop = Math.round(size * 0.615);
+    const railH = 17;
+    const dadoTop = railTop + railH;
+    const baseTop = Math.round(size * 0.945);
 
-  const paint = aCtx.createLinearGradient(0, 0, 0, railTop);
-  paint.addColorStop(0, '#b79f7c');
-  paint.addColorStop(0.1, '#dcc6a0');
-  paint.addColorStop(0.55, '#ecd9b5');
-  paint.addColorStop(1, '#dfc9a2');
-  aCtx.fillStyle = paint;
-  aCtx.fillRect(0, 0, size, railTop);
-  const dado = aCtx.createLinearGradient(0, dadoTop, 0, baseTop);
-  dado.addColorStop(0, '#1d6f6b');
-  dado.addColorStop(0.2, '#2b8a83');
-  dado.addColorStop(1, '#1c625f');
-  aCtx.fillStyle = dado;
-  aCtx.fillRect(0, dadoTop, size, baseTop - dadoTop);
-  aCtx.fillStyle = '#3a2d27';
-  aCtx.fillRect(0, baseTop, size, size - baseTop);
+    const paint = aCtx.createLinearGradient(0, 0, 0, railTop);
+    paint.addColorStop(0, '#b79f7c');
+    paint.addColorStop(0.1, '#dcc6a0');
+    paint.addColorStop(0.55, '#ecd9b5');
+    paint.addColorStop(1, '#dfc9a2');
+    aCtx.fillStyle = paint;
+    aCtx.fillRect(0, 0, size, railTop);
+    const dado = aCtx.createLinearGradient(0, dadoTop, 0, baseTop);
+    dado.addColorStop(0, '#1d6f6b');
+    dado.addColorStop(0.2, '#2b8a83');
+    dado.addColorStop(1, '#1c625f');
+    aCtx.fillStyle = dado;
+    aCtx.fillRect(0, dadoTop, size, baseTop - dadoTop);
+    aCtx.fillStyle = '#3a2d27';
+    aCtx.fillRect(0, baseTop, size, size - baseTop);
 
-  rCtx.fillStyle = 'rgb(228,228,228)';
-  rCtx.fillRect(0, 0, size, railTop);
-  rCtx.fillStyle = 'rgb(120,120,120)';
-  rCtx.fillRect(0, railTop, size, size - railTop);
-  bCtx.fillStyle = 'rgb(128,128,128)';
-  bCtx.fillRect(0, 0, size, size);
+    rCtx.fillStyle = 'rgb(228,228,228)';
+    rCtx.fillRect(0, 0, size, railTop);
+    rCtx.fillStyle = 'rgb(120,120,120)';
+    rCtx.fillRect(0, railTop, size, size - railTop);
+    bCtx.fillStyle = 'rgb(128,128,128)';
+    bCtx.fillRect(0, 0, size, size);
 
-  // Honey-oak chair rail with long grain
-  aCtx.fillStyle = '#b57a3e';
-  aCtx.fillRect(0, railTop, size, railH);
-  for (let i = 0; i < 26; i++) {
-    aCtx.fillStyle = i % 2 ? 'rgba(84,46,16,0.22)' : 'rgba(255,214,150,0.16)';
-    aCtx.fillRect(hash2(i, 2.2) * size, railTop + hash2(3.1, i) * railH, 60 + hash2(i, 5.5) * 160, 1);
-  }
-  aCtx.fillStyle = 'rgba(30,18,8,0.5)';
-  aCtx.fillRect(0, dadoTop, size, 4);
-  bCtx.fillStyle = 'rgb(236,236,236)';
-  bCtx.fillRect(0, railTop, size, railH);
-  bCtx.fillStyle = 'rgb(205,205,205)';
-  bCtx.fillRect(0, baseTop, size, size - baseTop);
+    // Honey-oak chair rail with long grain
+    aCtx.fillStyle = '#b57a3e';
+    aCtx.fillRect(0, railTop, size, railH);
+    for (let i = 0; i < 26; i++) {
+      aCtx.fillStyle = i % 2 ? 'rgba(84,46,16,0.22)' : 'rgba(255,214,150,0.16)';
+      aCtx.fillRect(hash2(i, 2.2) * size, railTop + hash2(3.1, i) * railH, 60 + hash2(i, 5.5) * 160, 1);
+    }
+    aCtx.fillStyle = 'rgba(30,18,8,0.5)';
+    aCtx.fillRect(0, dadoTop, size, 4);
+    bCtx.fillStyle = 'rgb(236,236,236)';
+    bCtx.fillRect(0, railTop, size, railH);
+    bCtx.fillStyle = 'rgb(205,205,205)';
+    bCtx.fillRect(0, baseTop, size, size - baseTop);
 
-  // Tongue-and-groove boards on the wainscot (0.4 m apart), single drywall joint above
-  for (let x = 0; x < size; x += 64) {
-    aCtx.fillStyle = 'rgba(4,28,28,0.42)';
-    aCtx.fillRect(x, dadoTop, 3, baseTop - dadoTop);
-    aCtx.fillStyle = 'rgba(180,255,240,0.1)';
-    aCtx.fillRect(x + 3, dadoTop + 4, 2, baseTop - dadoTop - 4);
-    bCtx.fillStyle = 'rgb(82,82,82)';
-    bCtx.fillRect(x, dadoTop, 3, baseTop - dadoTop);
-  }
-  aCtx.fillStyle = 'rgba(92,70,42,0.14)';
-  aCtx.fillRect(size / 2, 0, 2, railTop);
+    // Tongue-and-groove boards on the wainscot (0.4 m apart), single drywall joint above
+    for (let x = 0; x < size; x += 64) {
+      aCtx.fillStyle = 'rgba(4,28,28,0.42)';
+      aCtx.fillRect(x, dadoTop, 3, baseTop - dadoTop);
+      aCtx.fillStyle = 'rgba(180,255,240,0.1)';
+      aCtx.fillRect(x + 3, dadoTop + 4, 2, baseTop - dadoTop - 4);
+      bCtx.fillStyle = 'rgb(82,82,82)';
+      bCtx.fillRect(x, dadoTop, 3, baseTop - dadoTop);
+    }
+    aCtx.fillStyle = 'rgba(92,70,42,0.14)';
+    aCtx.fillRect(size / 2, 0, 2, railTop);
 
-  // Lived-in wear: a few soft leak stains, chair-back scuffs, chipped paint
-  for (let i = 0; i < 9; i++) {
-    const w = 10 + hash2(i, 8.4) * 26;
-    const h = 24 + hash2(2.1, i) * 74;
-    const x = hash2(i, 6.1) * (size - w);
-    const stain = aCtx.createLinearGradient(0, 0, 0, h);
-    stain.addColorStop(0, 'rgba(104,70,30,0.2)');
-    stain.addColorStop(1, 'rgba(104,70,30,0)');
-    aCtx.fillStyle = stain;
-    aCtx.fillRect(x, 0, w, h);
-  }
-  for (let i = 0; i < 22; i++) {
-    const x = hash2(i, 11.7) * size;
-    const y = dadoTop + 14 + hash2(3.5, i) * (baseTop - dadoTop - 24);
-    aCtx.strokeStyle = i % 3 ? 'rgba(6,30,30,0.2)' : 'rgba(210,240,228,0.16)';
-    aCtx.lineWidth = 1.5;
-    aCtx.beginPath();
-    aCtx.moveTo(x, y);
-    aCtx.lineTo(x + (hash2(i, 0.4) - 0.5) * 40, y + (hash2(0.9, i) - 0.5) * 8);
-    aCtx.stroke();
-  }
-  for (let i = 0; i < 900; i++) {
-    const x = hash2(i, 0.7) * size;
-    const y = hash2(1.9, i) * railTop;
-    const v = Math.round(121 + hash2(i, 3.3) * 14);
-    bCtx.fillStyle = `rgb(${v},${v},${v})`;
-    bCtx.fillRect(x, y, 2, 2);
-  }
+    // Lived-in wear: a few soft leak stains, chair-back scuffs, chipped paint
+    for (let i = 0; i < 9; i++) {
+      const w = 10 + hash2(i, 8.4) * 26;
+      const h = 24 + hash2(2.1, i) * 74;
+      const x = hash2(i, 6.1) * (size - w);
+      const stain = aCtx.createLinearGradient(0, 0, 0, h);
+      stain.addColorStop(0, 'rgba(104,70,30,0.2)');
+      stain.addColorStop(1, 'rgba(104,70,30,0)');
+      aCtx.fillStyle = stain;
+      aCtx.fillRect(x, 0, w, h);
+    }
+    for (let i = 0; i < 22; i++) {
+      const x = hash2(i, 11.7) * size;
+      const y = dadoTop + 14 + hash2(3.5, i) * (baseTop - dadoTop - 24);
+      aCtx.strokeStyle = i % 3 ? 'rgba(6,30,30,0.2)' : 'rgba(210,240,228,0.16)';
+      aCtx.lineWidth = 1.5;
+      aCtx.beginPath();
+      aCtx.moveTo(x, y);
+      aCtx.lineTo(x + (hash2(i, 0.4) - 0.5) * 40, y + (hash2(0.9, i) - 0.5) * 8);
+      aCtx.stroke();
+    }
+    for (let i = 0; i < 900; i++) {
+      const x = hash2(i, 0.7) * size;
+      const y = hash2(1.9, i) * railTop;
+      const v = Math.round(121 + hash2(i, 3.3) * 14);
+      bCtx.fillStyle = `rgb(${v},${v},${v})`;
+      bCtx.fillRect(x, y, 2, 2);
+    }
 
-  return {
-    map: finalizeTexture(albedoC, 1, 1, true),
-    roughnessMap: finalizeTexture(roughC, 1, 1, false),
-    bumpMap: finalizeTexture(bumpC, 1, 1, false),
-    normalMap: finalizeTexture(bumpToNormalCanvas(bumpC, 2.4), 1, 1, false),
-  };
+    return {
+      albedoC,
+      roughC,
+      bumpC,
+      normalC: bumpToNormalCanvas(bumpC, 2.4),
+    };
+  });
+
+  return finalizePbrSet(maps, 1, 1);
 }
 
 /** Warm off-white acoustic tiles (0.61 x 1.22 m) with pale T-bars and the odd water stain. One repeat = 4.88 m square. */
 export function createWaitingCeilingTexture(): THREE.CanvasTexture {
-  const size = 1024;
-  const [c, ctx] = makeCanvas(size, size);
-  const tw = size / 4;
-  const th = size / 8;
-  for (let gy = 0; gy < 8; gy++) {
-    for (let gx = 0; gx < 4; gx++) {
-      const j = 0.93 + hash2(gx * 5 + 1, gy * 3 + 2) * 0.09;
-      ctx.fillStyle = `rgb(${Math.round(222 * j)},${Math.round(208 * j)},${Math.round(182 * j)})`;
-      ctx.fillRect(gx * tw, gy * th, tw, th);
+  const c = getOrCreateCanvas('waitingCeiling', () => {
+    const size = 1024;
+    const [out, ctx] = makeCanvas(size, size);
+    const tw = size / 4;
+    const th = size / 8;
+    for (let gy = 0; gy < 8; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        const j = 0.93 + hash2(gx * 5 + 1, gy * 3 + 2) * 0.09;
+        ctx.fillStyle = `rgb(${Math.round(222 * j)},${Math.round(208 * j)},${Math.round(182 * j)})`;
+        ctx.fillRect(gx * tw, gy * th, tw, th);
+      }
     }
-  }
-  for (let i = 0; i < 5200; i++) {
-    ctx.fillStyle = i % 4 ? 'rgba(92,74,50,0.2)' : 'rgba(255,250,236,0.25)';
-    ctx.fillRect(hash2(i, 5.1) * size, hash2(7.3, i) * size, 2, 2);
-  }
-  for (const [x, y, r] of [[330, 190, 62], [790, 700, 78], [120, 850, 44]]) {
-    const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
-    g.addColorStop(0, 'rgba(140,92,38,0.2)');
-    g.addColorStop(0.82, 'rgba(130,82,32,0.34)');
-    g.addColorStop(1, 'rgba(130,82,32,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  for (let gx = 0; gx <= 4; gx++) {
-    ctx.fillStyle = 'rgba(70,56,40,0.55)';
-    ctx.fillRect(gx * tw - 5, 0, 10, size);
-    ctx.fillStyle = '#cbbd9f';
-    ctx.fillRect(gx * tw - 3, 0, 6, size);
-  }
-  for (let gy = 0; gy <= 8; gy++) {
-    ctx.fillStyle = 'rgba(70,56,40,0.55)';
-    ctx.fillRect(0, gy * th - 5, size, 10);
-    ctx.fillStyle = '#cbbd9f';
-    ctx.fillRect(0, gy * th - 3, size, 6);
-  }
+    for (let i = 0; i < 5200; i++) {
+      ctx.fillStyle = i % 4 ? 'rgba(92,74,50,0.2)' : 'rgba(255,250,236,0.25)';
+      ctx.fillRect(hash2(i, 5.1) * size, hash2(7.3, i) * size, 2, 2);
+    }
+    for (const [x, y, r] of [[330, 190, 62], [790, 700, 78], [120, 850, 44]]) {
+      const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+      g.addColorStop(0, 'rgba(140,92,38,0.2)');
+      g.addColorStop(0.82, 'rgba(130,82,32,0.34)');
+      g.addColorStop(1, 'rgba(130,82,32,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let gx = 0; gx <= 4; gx++) {
+      ctx.fillStyle = 'rgba(70,56,40,0.55)';
+      ctx.fillRect(gx * tw - 5, 0, 10, size);
+      ctx.fillStyle = '#cbbd9f';
+      ctx.fillRect(gx * tw - 3, 0, 6, size);
+    }
+    for (let gy = 0; gy <= 8; gy++) {
+      ctx.fillStyle = 'rgba(70,56,40,0.55)';
+      ctx.fillRect(0, gy * th - 5, size, 10);
+      ctx.fillStyle = '#cbbd9f';
+      ctx.fillRect(0, gy * th - 3, size, 6);
+    }
+    return out;
+  });
   return finalizeTexture(c, 1, 1, true);
 }
 
 /** Honey-oak laminate for the waiting-room doors. */
 export function createOakTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const [c, ctx] = makeCanvas(size, size);
-  ctx.fillStyle = '#b9793c';
-  ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 190; i++) {
-    const x = hash2(i, 1.1) * size;
-    ctx.strokeStyle = i % 3 ? `rgba(92,48,14,${0.06 + hash2(i, 4.2) * 0.16})` : 'rgba(255,206,140,0.13)';
-    ctx.lineWidth = 0.6 + hash2(2.4, i) * 1.8;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + (hash2(i, 7) - 0.5) * 16, size * 0.33, x + (hash2(i, 8) - 0.5) * 16, size * 0.66, x, size);
-    ctx.stroke();
-  }
+  const c = getOrCreateCanvas('oak', () => {
+    const size = 256;
+    const [out, ctx] = makeCanvas(size, size);
+    ctx.fillStyle = '#b9793c';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 190; i++) {
+      const x = hash2(i, 1.1) * size;
+      ctx.strokeStyle = i % 3 ? `rgba(92,48,14,${0.06 + hash2(i, 4.2) * 0.16})` : 'rgba(255,206,140,0.13)';
+      ctx.lineWidth = 0.6 + hash2(2.4, i) * 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.bezierCurveTo(x + (hash2(i, 7) - 0.5) * 16, size * 0.33, x + (hash2(i, 8) - 0.5) * 16, size * 0.66, x, size);
+      ctx.stroke();
+    }
+    return out;
+  });
   return finalizeTexture(c, 1, 1, true);
 }
 
