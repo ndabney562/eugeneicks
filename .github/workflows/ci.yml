@@ -107,9 +107,23 @@ jobs:
       - run: npm run test:unit
       - run: npm run build
       - run: npm run test:bundle
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-chromium-webkit-${{ steps.pw.outputs.version }}
       - name: Configure Ubuntu package downloads
         run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" bash scripts/ci-apt.sh
-      - name: Install both browser engines for the full gate
+      - name: Install Playwright system deps (cache hit)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        timeout-minutes: 10
+        run: npx playwright install-deps chromium webkit
+      - name: Install both browser engines for the full gate (cache miss)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         timeout-minutes: 10
         run: npx playwright install --with-deps chromium webkit
       - name: Full browser and gameplay regression gate
