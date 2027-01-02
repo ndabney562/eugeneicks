@@ -51,7 +51,20 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Xcode version
-        run: xcodebuild -version
+        id: xcode
+        run: |
+          xcodebuild -version
+          swift --version
+          VER=$({ xcodebuild -version; swift --version; } 2>&1 | shasum -a 256 | cut -c1-12)
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Cache EugeneicksKit SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: ios/EugeneicksKit/.build
+          key: ${{ runner.os }}-eugeneickskit-${{ steps.xcode.outputs.ver }}-${{ hashFiles('ios/EugeneicksKit/Package.swift', 'ios/EugeneicksKit/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-eugeneickskit-${{ steps.xcode.outputs.ver }}-
 
       - name: Unit tests (EugeneicksKit, on macOS)
         run: swift test --package-path ios/EugeneicksKit
